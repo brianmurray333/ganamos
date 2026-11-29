@@ -143,4 +143,22 @@ describe('LocationEditorModal', () => {
     expect(onLocationChange).not.toHaveBeenCalled()
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
+
+  it('clearing cancels a place lookup still in flight', async () => {
+    const { onLocationChange, onPendingChange } = setup(null)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'dolores' } })
+    fireEvent.click(await screen.findByText('Dolores Park'))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear location' }))
+    act(() => detailsCallback!(geo(1, 1), 'OK'))
+    expect(onLocationChange).not.toHaveBeenCalled()
+    expect(onPendingChange).toHaveBeenLastCalledWith(null)
+  })
+
+  it('can still clear a saved location when Maps fails to load', () => {
+    delete (window as any).google
+    const { onLocationChange } = setup({ name: 'Somewhere', lat: 1, lng: 2 })
+    fireEvent.click(screen.getByRole('button', { name: 'Clear location' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onLocationChange).toHaveBeenCalledWith(null)
+  })
 })

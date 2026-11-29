@@ -166,6 +166,7 @@ export function LocationEditorModal({
   }
 
   const handleClear = () => {
+    cancelPendingLookup() // a place picked a moment ago mustn't come back
     setSearchQuery("")
     setSearchResults([])
     setShowResults(false)
@@ -174,9 +175,9 @@ export function LocationEditorModal({
 
   // Closing with the field cleared removes the location
   const handleOpenChange = (open: boolean) => {
-    if (!open && !searchQuery.trim() && currentLocation) {
+    if (!open && !searchQuery.trim()) {
       cancelPendingLookup()
-      onLocationChange(null)
+      if (currentLocation) onLocationChange(null)
     }
     onOpenChange(open)
   }
@@ -206,7 +207,8 @@ export function LocationEditorModal({
               disabled={!isLoaded}
               enterKeyHint="search"
             />
-            {isLoaded && searchQuery && (
+            {/* Shown even if Maps failed to load, so a saved location can still be removed */}
+            {searchQuery && (
               <button
                 type="button"
                 onClick={handleClear}
@@ -218,7 +220,7 @@ export function LocationEditorModal({
                 </span>
               </button>
             )}
-            {!isLoaded && (
+            {!isLoaded && !searchQuery && (
               <div className="absolute right-3 top-1/2 -translate-y-1/2">
                 <svg
                   className="animate-spin h-4 w-4 text-gray-400"
