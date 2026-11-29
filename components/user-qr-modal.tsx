@@ -112,7 +112,7 @@ export function UserQRModal({ open, onOpenChange }: UserQRModalProps) {
           ;(e.currentTarget as HTMLElement | null)?.focus()
         }}
         header={
-          <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+          <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
             <BottomSheetTitle className="pr-10 text-xl font-bold">My QR Code</BottomSheetTitle>
             <BottomSheetDescription className="text-sm text-muted-foreground">
               Share this QR code to connect accounts

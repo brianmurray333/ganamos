@@ -230,7 +230,7 @@ export function CreateGroupDialog({ open, onOpenChange, userId, onSuccess }: Cre
         onDismiss={handleClose}
         aria-describedby={undefined}
         header={
-          <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+          <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
             <BottomSheetTitle className="pr-10 text-xl font-bold">
               {step === "create" ? "Create New Group" : `Share ${createdGroup?.name} group`}
             </BottomSheetTitle>

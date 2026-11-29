@@ -110,7 +110,7 @@ export function WalletConnectionModal({
 
   // One sheet; the header follows the step
   const header = (
-    <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+    <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
       {step === "intro" && (
         <>
           <BottomSheetTitle className="flex items-center gap-2 pr-10 text-xl font-bold">

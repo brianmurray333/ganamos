@@ -146,7 +146,7 @@ export function AvatarSelector({ isOpen, onOpenChange }: AvatarSelectorProps) {
         }}
         aria-describedby={undefined}
         header={
-          <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+          <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
             <BottomSheetTitle className="pr-10 text-xl font-bold">Update Profile Picture</BottomSheetTitle>
           </div>
         }

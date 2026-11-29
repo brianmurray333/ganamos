@@ -60,7 +60,7 @@ export function ShareGroupModal({ open, onOpenChange, group, onDone }: ShareGrou
         }}
         aria-describedby={undefined}
         header={
-          <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+          <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
             <BottomSheetTitle className="flex items-center gap-2 pr-10 text-xl font-bold">
               <Users className="w-5 h-5 text-blue-600" />
               Share "{group.name}"

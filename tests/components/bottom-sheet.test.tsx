@@ -121,4 +121,36 @@ describe('BottomSheet', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
+
+  it('rests on the on-screen keyboard and fits in what is still visible', async () => {
+    const listeners: Record<string, () => void> = {}
+    const vv = {
+      height: 800,
+      offsetTop: 0,
+      addEventListener: (t: string, f: () => void) => { listeners[t] = f },
+      removeEventListener: vi.fn(),
+    }
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true })
+    Object.defineProperty(document.documentElement, 'clientHeight', { value: 800, configurable: true })
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: any) => { cb(0); return 0 })
+
+    render(<Sheet onOpenChange={() => {}} />)
+    const content = screen.getByRole('dialog')
+    expect(content.style.getPropertyValue('--sheet-kb')).toBe('')
+
+    // Keyboard opens: 340 px of the screen is covered
+    vv.height = 460
+    listeners.resize()
+    expect(content.style.getPropertyValue('--sheet-kb')).toBe('340px')
+    expect(content.style.getPropertyValue('--sheet-vh')).toBe('460px')
+    expect(content.className).toContain('bottom-[var(--sheet-kb,0px)]')
+
+    // Keyboard closes
+    vv.height = 800
+    listeners.resize()
+    expect(content.style.getPropertyValue('--sheet-kb')).toBe('')
+
+    raf.mockRestore()
+    delete (window as any).visualViewport
+  })
 })

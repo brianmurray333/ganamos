@@ -115,4 +115,50 @@ describe('LocationEditorModal', () => {
     expect(onLocationChange).toHaveBeenCalledTimes(1)
     expect(onLocationChange.mock.calls[0][0]).toMatchObject({ lat: 1, lng: 1 })
   })
+
+  it('has a clear button in the field, and no current-location or remove buttons', () => {
+    setup({ name: 'Somewhere', lat: 1, lng: 2 })
+    const input = screen.getByRole('textbox') as HTMLInputElement
+    expect(input.value).toBe('Somewhere')
+    expect(screen.queryByText(/use current location/i)).toBeNull()
+    expect(screen.queryByText(/remove location/i)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear location' }))
+    expect(input.value).toBe('')
+    expect(screen.queryByRole('button', { name: 'Clear location' })).toBeNull()
+  })
+
+  it('closing with the field cleared removes the location', () => {
+    const { onOpenChange, onLocationChange } = setup({ name: 'Somewhere', lat: 1, lng: 2 })
+    fireEvent.click(screen.getByRole('button', { name: 'Clear location' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onLocationChange).toHaveBeenCalledWith(null)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('closing with a half-typed search keeps the saved location', () => {
+    const { onOpenChange, onLocationChange } = setup({ name: 'Somewhere', lat: 1, lng: 2 })
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'dolo' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onLocationChange).not.toHaveBeenCalled()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('clearing cancels a place lookup still in flight', async () => {
+    const { onLocationChange, onPendingChange } = setup(null)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'dolores' } })
+    fireEvent.click(await screen.findByText('Dolores Park'))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear location' }))
+    act(() => detailsCallback!(geo(1, 1), 'OK'))
+    expect(onLocationChange).not.toHaveBeenCalled()
+    expect(onPendingChange).toHaveBeenLastCalledWith(null)
+  })
+
+  it('can still clear a saved location when Maps fails to load', () => {
+    delete (window as any).google
+    const { onLocationChange } = setup({ name: 'Somewhere', lat: 1, lng: 2 })
+    fireEvent.click(screen.getByRole('button', { name: 'Clear location' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onLocationChange).toHaveBeenCalledWith(null)
+  })
 })
