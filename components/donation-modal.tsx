@@ -240,7 +240,7 @@ export function DonationModal({ open, onOpenChange, preSelectedLocation }: Donat
           ;(e.currentTarget as HTMLElement | null)?.focus()
         }}
         header={
-          <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+          <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
             <BottomSheetTitle className="flex items-center gap-3 pr-10 text-xl font-bold">
               {/* Same Bitcoin logo treatment as the wallet balance */}
               <span className="shrink-0 rounded-full bg-amber-100 p-1.5 dark:bg-amber-950/50">

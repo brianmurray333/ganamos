@@ -1734,7 +1734,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                       onDismiss={() => setShowNoteDialog(false)}
                       aria-describedby={undefined}
                       header={
-                        <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+                        <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
                           <BottomSheetTitle className="pr-10 text-xl font-bold">Add a note</BottomSheetTitle>
                         </div>
                       }
@@ -2655,7 +2655,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
               }}
               aria-describedby={undefined}
               header={
-                <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+                <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
                   <BottomSheetTitle className="pr-10 text-xl font-bold">Fix Approved!</BottomSheetTitle>
                 </div>
               }
@@ -2798,7 +2798,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                 ;(e.currentTarget as HTMLElement | null)?.focus()
               }}
               header={
-                <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+                <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
                   <BottomSheetTitle className="pr-10 text-xl font-bold">{deadline ? "Change deadline" : "Add deadline"}</BottomSheetTitle>
                   <BottomSheetDescription className="text-sm text-muted-foreground">The post closes and the reward is refunded if nobody fixes it in time.</BottomSheetDescription>
                 </div>
@@ -2867,7 +2867,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
             ;(e.currentTarget as HTMLElement | null)?.focus()
           }}
           header={
-            <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+            <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
               <BottomSheetTitle className="pr-10 text-xl font-bold">Close issue</BottomSheetTitle>
               <BottomSheetDescription className="text-sm text-muted-foreground">
                 Who fixed it? They will get the {formatSatsValue(post?.reward || 0)} reward.

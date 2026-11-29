@@ -1200,7 +1200,7 @@ export default function GroupPage({ params }: { params: { id: string } }) {
           }}
           aria-describedby={undefined}
           header={
-            <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+            <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
               <BottomSheetTitle className="pr-10 text-xl font-bold">Share {group?.name} group</BottomSheetTitle>
             </div>
           }
@@ -1346,7 +1346,7 @@ export default function GroupPage({ params }: { params: { id: string } }) {
           onDismiss={() => setShowRenameDialog(false)}
           aria-describedby={undefined}
           header={
-            <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+            <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
               <BottomSheetTitle className="pr-10 text-xl font-bold">Rename Group</BottomSheetTitle>
             </div>
           }
@@ -1383,7 +1383,7 @@ export default function GroupPage({ params }: { params: { id: string } }) {
             ;(e.currentTarget as HTMLElement | null)?.focus()
           }}
           header={
-            <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+            <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
               <BottomSheetTitle className="pr-10 text-xl font-bold">Appoint Admin</BottomSheetTitle>
               <BottomSheetDescription className="text-sm text-muted-foreground">Select a member to make admin:</BottomSheetDescription>
             </div>

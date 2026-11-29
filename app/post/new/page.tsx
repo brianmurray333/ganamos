@@ -1243,7 +1243,7 @@ export default function NewPostPage() {
                     onDismiss={closeUsernameSearch}
                     aria-describedby={undefined}
                     header={
-                      <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+                      <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
                         <BottomSheetTitle className="pr-10 text-xl font-bold">Find by username</BottomSheetTitle>
                       </div>
                     }
@@ -1592,8 +1592,6 @@ export default function NewPostPage() {
         onOpenChange={setShowLocationModal}
         currentLocation={currentLocation}
         onLocationChange={setCurrentLocation}
-        onGetCurrentLocation={handleGetLocation}
-        isGettingLocation={isGettingLocation}
         onPendingChange={setPendingPlaceName}
       />
 

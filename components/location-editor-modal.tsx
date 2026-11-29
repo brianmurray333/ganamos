@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react"
 import { toast } from "@/components/ui/toast"
 import { BottomSheet, BottomSheetContent, BottomSheetTitle } from "@/components/ui/bottom-sheet"
-import { Button } from "@/components/ui/button"
+import { X } from "lucide-react"
 import { Input } from "@/components/ui/input"
 
 interface LocationEditorModalProps {
@@ -11,8 +11,6 @@ interface LocationEditorModalProps {
   onOpenChange: (open: boolean) => void
   currentLocation: { name: string; lat: number; lng: number; displayName?: string } | null
   onLocationChange: (location: { name: string; lat: number; lng: number; displayName?: string } | null) => void
-  onGetCurrentLocation?: () => void
-  isGettingLocation?: boolean
   /**
    * Called with the selected place's name while its coordinates are being
    * looked up (the modal is already closed), and with null when done. Lets
@@ -32,8 +30,6 @@ export function LocationEditorModal({
   onOpenChange,
   currentLocation,
   onLocationChange,
-  onGetCurrentLocation,
-  isGettingLocation = false,
   onPendingChange,
 }: LocationEditorModalProps) {
   const [searchQuery, setSearchQuery] = useState(currentLocation?.displayName || currentLocation?.name || "")
@@ -46,8 +42,9 @@ export function LocationEditorModal({
   // billed Places session.
   const sessionTokenRef = useRef<google.maps.places.AutocompleteSessionToken | null>(null)
   // Only the most recent selection may apply; a slower earlier lookup (or one
-  // superseded by "remove"/"use current location") is discarded.
+  // superseded by clearing the field) is discarded.
   const lookupIdRef = useRef(0)
+  const inputRef = useRef<HTMLInputElement>(null)
 
   // Initialize Google Maps services
   useEffect(() => {
@@ -88,12 +85,14 @@ export function LocationEditorModal({
     }
   }, [isOpen])
 
-  // Update search query when currentLocation changes
+  // Each time the sheet opens (or the location changes), start from the saved
+  // location; a half-typed search from last time is dropped.
   useEffect(() => {
-    if (currentLocation) {
-      setSearchQuery(currentLocation.displayName || currentLocation.name)
-    }
-  }, [currentLocation])
+    if (!isOpen) return
+    setSearchQuery(currentLocation?.displayName || currentLocation?.name || "")
+    setSearchResults([])
+    setShowResults(false)
+  }, [isOpen, currentLocation])
 
   const handleSearchInput = (query: string) => {
     setSearchQuery(query)
@@ -166,29 +165,29 @@ export function LocationEditorModal({
     onPendingChange?.(null)
   }
 
-  const handleRemoveLocation = () => {
-    cancelPendingLookup()
-    onLocationChange(null)
+  const handleClear = () => {
     setSearchQuery("")
+    setSearchResults([])
     setShowResults(false)
-    onOpenChange(false)
+    inputRef.current?.focus()
   }
 
-  const handleUseCurrentLocation = () => {
-    if (onGetCurrentLocation) {
+  // Closing with the field cleared removes the location
+  const handleOpenChange = (open: boolean) => {
+    if (!open && !searchQuery.trim() && currentLocation) {
       cancelPendingLookup()
-      onGetCurrentLocation()
-      // Don't close modal - let user see the location being fetched
+      onLocationChange(null)
     }
+    onOpenChange(open)
   }
 
   return (
-    <BottomSheet open={isOpen} onOpenChange={onOpenChange}>
+    <BottomSheet open={isOpen} onOpenChange={handleOpenChange}>
       <BottomSheetContent
-        onDismiss={() => onOpenChange(false)}
+        onDismiss={() => handleOpenChange(false)}
         aria-describedby={undefined}
         header={
-          <div className="border-b px-5 pb-3 pt-1 text-left lg:pt-6">
+          <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
             <BottomSheetTitle className="pr-10 text-xl font-bold">Edit Location</BottomSheetTitle>
           </div>
         }
@@ -197,6 +196,7 @@ export function LocationEditorModal({
           {/* Search Input */}
           <div className="relative">
             <Input
+              ref={inputRef}
               type="text"
               placeholder={isLoaded ? "Search for a location..." : "Loading Google Maps..."}
               value={searchQuery}
@@ -204,7 +204,20 @@ export function LocationEditorModal({
               className="w-full pr-10"
               autoFocus
               disabled={!isLoaded}
+              enterKeyHint="search"
             />
+            {isLoaded && searchQuery && (
+              <button
+                type="button"
+                onClick={handleClear}
+                aria-label="Clear location"
+                className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted-foreground/25">
+                  <X className="h-3.5 w-3.5" strokeWidth={2.5} />
+                </span>
+              </button>
+            )}
             {!isLoaded && (
               <div className="absolute right-3 top-1/2 -translate-y-1/2">
                 <svg
@@ -270,97 +283,6 @@ export function LocationEditorModal({
               ))}
             </div>
           )}
-
-          {/* Action Buttons */}
-          <div className="flex flex-col gap-2">
-            {onGetCurrentLocation && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleUseCurrentLocation}
-                disabled={isGettingLocation}
-                size="xl"
-                className="w-full"
-              >
-                {isGettingLocation ? (
-                  <>
-                    <svg
-                      className="animate-spin -ml-1 mr-2 h-4 w-4"
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                    >
-                      <circle
-                        className="opacity-25"
-                        cx="12"
-                        cy="12"
-                        r="10"
-                        stroke="currentColor"
-                        strokeWidth="4"
-                      />
-                      <path
-                        className="opacity-75"
-                        fill="currentColor"
-                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                      />
-                    </svg>
-                    Getting location...
-                  </>
-                ) : (
-                  <>
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="mr-2"
-                    >
-                      <circle cx="12" cy="12" r="10" />
-                      <circle cx="12" cy="12" r="3" />
-                      <path d="M12 2v4" />
-                      <path d="M12 18v4" />
-                      <path d="M2 12h4" />
-                      <path d="M18 12h4" />
-                    </svg>
-                    Use Current Location
-                  </>
-                )}
-              </Button>
-            )}
-
-            {currentLocation && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleRemoveLocation}
-                size="xl"
-                className="w-full text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="mr-2"
-                >
-                  <path d="M3 6h18" />
-                  <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                  <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                </svg>
-                Remove Location
-              </Button>
-            )}
-          </div>
         </div>
       </BottomSheetContent>
     </BottomSheet>

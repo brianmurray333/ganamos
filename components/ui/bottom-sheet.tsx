@@ -8,6 +8,13 @@
  * On desktop (lg, where the desktop header shows) it becomes a full-height
  * drawer that slides in from the right.
  *
+ * The on-screen keyboard: iOS (Safari and the home-screen PWA) doesn't shrink
+ * the layout viewport when the keyboard opens, so a sheet pinned to bottom: 0
+ * sits behind the keyboard, and when its content grows (search results) it
+ * grows up past the top of the visible area. The sheet follows the visual
+ * viewport instead: its bottom sits on top of the keyboard and its max height
+ * is a share of what's still visible.
+ *
  * Only the handle/header area starts a drag; the scrolling body (and anything
  * in it, e.g. a map) never moves the sheet. Pass `dismissible={false}` to
  * block every dismiss path (X, drag, Escape, outside tap) while something
@@ -55,6 +62,53 @@ export const BottomSheetContent = React.forwardRef<React.ElementRef<typeof Dialo
   ) => {
     const [dragY, setDragY] = React.useState(0)
     const start = React.useRef<number | null>(null)
+    const innerRef = React.useRef<React.ElementRef<typeof DialogPrimitive.Content> | null>(null)
+    const scheduleRef = React.useRef<() => void>(() => {})
+    const setRefs = React.useCallback(
+      (node: React.ElementRef<typeof DialogPrimitive.Content> | null) => {
+        innerRef.current = node
+        if (node) scheduleRef.current()
+        if (typeof ref === "function") ref(node)
+        else if (ref) ref.current = node
+      },
+      [ref]
+    )
+
+    // Keep the sheet inside the visible area while the keyboard is open
+    React.useEffect(() => {
+      const vv = window.visualViewport
+      if (!vv) return
+      let raf = 0
+      const update = () => {
+        raf = 0
+        const el = innerRef.current
+        if (!el) return
+        const layoutH = document.documentElement.clientHeight
+        const kb = Math.max(0, Math.round(layoutH - vv.height - vv.offsetTop))
+        if (kb > 40) {
+          el.style.setProperty("--sheet-kb", `${kb}px`)
+          el.style.setProperty("--sheet-vh", `${Math.round(vv.height)}px`)
+          el.style.setProperty("--sheet-pb", "0px")
+        } else {
+          el.style.removeProperty("--sheet-kb")
+          el.style.removeProperty("--sheet-vh")
+          el.style.removeProperty("--sheet-pb")
+        }
+      }
+      const schedule = () => {
+        if (!raf) raf = requestAnimationFrame(update)
+      }
+      scheduleRef.current = schedule
+      update()
+      vv.addEventListener("resize", schedule)
+      vv.addEventListener("scroll", schedule)
+      return () => {
+        scheduleRef.current = () => {}
+        vv.removeEventListener("resize", schedule)
+        vv.removeEventListener("scroll", schedule)
+        if (raf) cancelAnimationFrame(raf)
+      }
+    }, [])
 
     const onPointerDown = (e: React.PointerEvent) => {
       if (!dismissible) return
@@ -79,14 +133,14 @@ export const BottomSheetContent = React.forwardRef<React.ElementRef<typeof Dialo
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
-          ref={ref}
+          ref={setRefs}
           className={cn(
-            // Phone: bottom sheet
-            "fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[88dvh] w-full flex-col rounded-t-[20px] border-t bg-background shadow-2xl outline-none sm:max-w-md sm:border-x",
-            "pb-[env(safe-area-inset-bottom)]",
+            // Phone: bottom sheet, resting on the keyboard when it's open
+            "fixed inset-x-0 bottom-[var(--sheet-kb,0px)] z-50 mx-auto flex max-h-[calc(var(--sheet-vh,100dvh)*0.88)] w-full flex-col rounded-t-[20px] border-t bg-background shadow-2xl outline-none sm:max-w-md sm:border-x",
+            "pb-[var(--sheet-pb,env(safe-area-inset-bottom))]",
             "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-bottom data-[state=closed]:slide-out-to-bottom data-[state=open]:duration-300 data-[state=closed]:duration-200 ease-out",
             // Desktop: right-hand drawer
-            "lg:inset-y-0 lg:left-auto lg:right-0 lg:mx-0 lg:h-[100dvh] lg:max-h-none lg:w-[420px] lg:max-w-[420px] lg:rounded-none lg:border-y-0 lg:border-l lg:border-r-0 lg:pb-0",
+            "lg:inset-y-0 lg:bottom-0 lg:left-auto lg:right-0 lg:mx-0 lg:h-[100dvh] lg:max-h-none lg:w-[420px] lg:max-w-[420px] lg:rounded-none lg:border-y-0 lg:border-l lg:border-r-0 lg:pb-0",
             "lg:data-[state=open]:slide-in-from-bottom-0 lg:data-[state=open]:slide-in-from-right lg:data-[state=closed]:slide-out-to-bottom-0 lg:data-[state=closed]:slide-out-to-right",
             className
           )}
