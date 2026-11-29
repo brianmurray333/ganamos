@@ -10,6 +10,7 @@
  *   feed        the food menu, then the pet eating
  *   flappy      Flappy Pet, playable (same physics as the firmware)
  *   satcatcher  Sat Catcher, playable (same rules as the firmware)
+ *   pickleball  Pickleball solo rally, playable (same rules as the firmware)
  * Tap / click / Space is the pet's button.
  */
 import { useEffect, useRef, useState } from "react"
@@ -26,7 +27,9 @@ import {
   type Sprite,
 } from "./pet-sprites"
 
-export type PetScreenMode = "home" | "feed" | "flappy" | "satcatcher"
+export type PetScreenMode = "home" | "feed" | "flappy" | "satcatcher" | "pickleball"
+
+const INTERACTIVE_MODES: PetScreenMode[] = ["flappy", "satcatcher", "pickleball"]
 
 const W = 128
 const H = 64
@@ -378,11 +381,125 @@ function satCatcherScene(): Scene {
   }
 }
 
+/**
+ * Pickleball solo rally, ported from handlePickleballPractice in pickleball.cpp:
+ * the CPU returns every ball; when it lands in your top zone tap once, in the
+ * bottom zone tap twice, inside a window that shrinks as the rally grows.
+ * Too few or too many taps ends the rally. Score = returns in a row.
+ */
+function pickleballScene(): Scene {
+  const COURT_X = 4, COURT_Y = 12, COURT_W = 120, COURT_H = 48, NET_X = 64, MID_Y = COURT_Y + COURT_H / 2
+  const TRAVEL = 350, REACT_START = 900, REACT_STEP = 50, REACT_MIN = 320, CONFIRM = 250
+  type Phase = "fly" | "cpu" | "react"
+  let state: "ready" | "play" | "over" = "ready"
+  let phase: Phase = "fly"
+  let phaseAt = 0, streak = 0, toPlayer = true, zone = 0, presses = 0, confirmAt = 0, overAt = 0
+  let missLabel = "MISSED"
+  let best = readBest("sp-pickleball-best")
+  const launch = (now: number, towardPlayer: boolean) => {
+    toPlayer = towardPlayer
+    zone = Math.random() < 0.5 ? 0 : 1
+    phase = "fly"
+    phaseAt = now
+  }
+  const end = (now: number, label: string) => {
+    state = "over"
+    overAt = now
+    missLabel = label
+    if (streak > best) { best = streak; saveBest("sp-pickleball-best", best) }
+  }
+  const ball = (o: Oled, x: number, y: number) => {
+    o.rect(x - 1, y - 2, 3, 5)
+    o.rect(x - 2, y - 1, 5, 3)
+  }
+  const court = (o: Oled) => {
+    o.text(`Rally ${streak}`, 2, 0)
+    o.line(COURT_X, COURT_Y, COURT_X + COURT_W, COURT_Y)
+    o.line(COURT_X, COURT_Y + COURT_H, COURT_X + COURT_W, COURT_Y + COURT_H)
+    o.line(COURT_X, COURT_Y, COURT_X, COURT_Y + COURT_H)
+    o.line(COURT_X + COURT_W, COURT_Y, COURT_X + COURT_W, COURT_Y + COURT_H)
+    o.line(NET_X, COURT_Y, NET_X, COURT_Y + COURT_H)
+    o.line(COURT_X, MID_Y, COURT_X + COURT_W, MID_Y)
+  }
+  // Text over the court gets a black backing, as on the OLED it overwrites the lines
+  const status = (o: Oled, t: string) => {
+    o.ctx.fillStyle = "#000"
+    o.rect(34, 50, 60, 12)
+    o.ctx.fillStyle = "#fff"
+    o.text(t, 64, 50, 10, "center")
+  }
+  return {
+    interactive: true,
+    press(now) {
+      if (state === "ready") { streak = 0; state = "play"; launch(now, true); return }
+      if (state === "over") { if (now - overAt > 600) state = "ready"; return }
+      if (phase !== "react") return // early taps don't count
+      presses++
+      const required = zone === 0 ? 1 : 2
+      if (presses === required) confirmAt = now
+      if (presses > required) end(now, "TOO MANY")
+    },
+    frame(o, now) {
+      o.clear()
+      if (state === "ready") {
+        o.text("Rally!", 64, 2, 16, "center")
+        o.text("Top zone: tap once", 64, 24, 10, "center")
+        o.text("Bottom: tap twice", 64, 36, 10, "center")
+        o.text(best ? `Best: ${best}` : "Don't miss!", 64, 50, 10, "center")
+        return
+      }
+      court(o)
+      const required = zone === 0 ? 1 : 2
+      const landY = zone === 0 ? 23 : 48
+      if (state === "over") {
+        status(o, missLabel)
+        o.ctx.fillStyle = "#000"
+        o.rect(14, 14, 100, 34)
+        o.ctx.fillStyle = "#fff"
+        o.text("Game Over!", 64, 15, 16, "center")
+        o.text(`Rally ${streak}   Best: ${best}`, 64, 34, 10, "center")
+        return
+      }
+      if (phase === "fly") {
+        const t = Math.min(1, (now - phaseAt) / TRAVEL)
+        const sx = toPlayer ? 99 : 29, ex = toPlayer ? 29 : 99
+        const f = t * 8
+        const bx = sx + (ex - sx) * t
+        const by = MID_Y + (landY - MID_Y) * t - (8 * f * (8 - f)) / 16
+        ball(o, bx, by)
+        if (t >= 1) {
+          phaseAt = now
+          if (toPlayer) { phase = "react"; presses = 0; confirmAt = 0 } else phase = "cpu"
+        }
+        return
+      }
+      if (phase === "cpu") {
+        // The CPU always returns, a little sooner as the rally grows
+        ball(o, 99, landY)
+        if (now - phaseAt >= Math.max(160, 520 - streak * 25)) launch(now, true)
+        return
+      }
+      // react: the ball sits in your court with the number of taps it needs
+      ball(o, 29, landY)
+      o.text(String(required), 35, landY - 6)
+      status(o, required === 1 ? "PRESS 1" : "PRESS 2")
+      const windowMs = Math.max(REACT_MIN, REACT_START - streak * REACT_STEP)
+      const inWindow = now - phaseAt < windowMs
+      const inConfirm = confirmAt > 0 && now - confirmAt < CONFIRM
+      if (!inWindow && !inConfirm) {
+        if (presses === required) { streak++; launch(now, false) }
+        else end(now, "MISSED")
+      }
+    },
+  }
+}
+
 function makeScene(mode: PetScreenMode): Scene {
   switch (mode) {
     case "feed": return feedScene()
     case "flappy": return flappyScene()
     case "satcatcher": return satCatcherScene()
+    case "pickleball": return pickleballScene()
     default: return homeScene()
   }
 }
@@ -391,7 +508,18 @@ function makeScene(mode: PetScreenMode): Scene {
 // Component
 // ---------------------------------------------------------------------------
 
-export function PetScreen({ mode, label, className = "" }: { mode: PetScreenMode; label: string; className?: string }) {
+export function PetScreen({
+  mode,
+  label,
+  className = "",
+  showHint = true,
+}: {
+  mode: PetScreenMode
+  label: string
+  className?: string
+  /** The "Tap the pet to play" line under the device */
+  showHint?: boolean
+}) {
   const screenRef = useRef<HTMLCanvasElement>(null)
   const sceneRef = useRef<Scene | null>(null)
   const [focused, setFocused] = useState(false)
@@ -434,7 +562,7 @@ export function PetScreen({ mode, label, className = "" }: { mode: PetScreenMode
 
   const press = () => sceneRef.current?.press?.(performance.now())
 
-  const interactive = mode === "flappy" || mode === "satcatcher"
+  const interactive = INTERACTIVE_MODES.includes(mode)
   return (
     <div className={className}>
       {/* The device, straight on (rendered from the case STLs); the screen sits in its window */}
@@ -488,9 +616,11 @@ export function PetScreen({ mode, label, className = "" }: { mode: PetScreenMode
         )}
       </div>
       {/* Always takes its line, so the device doesn't shift when a game comes on */}
-      <p className={`mt-1 text-center text-xs text-white/45 ${interactive ? "" : "invisible"}`} aria-hidden={!interactive}>
-        {focused ? "Space or tap to play" : "Tap the pet to play"}
-      </p>
+      {showHint && (
+        <p className={`mt-1 text-center text-xs text-white/45 ${interactive ? "" : "invisible"}`} aria-hidden={!interactive}>
+          {focused ? "Space or tap to play" : "Tap the pet to play"}
+        </p>
+      )}
     </div>
   )
 }

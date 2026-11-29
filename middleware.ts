@@ -108,6 +108,10 @@ export async function middleware(req: NextRequest) {
     if (path === "/" || path === "") {
       return NextResponse.rewrite(new URL("/satoshi-pet", req.url))
     }
+    // The leaderboard page
+    if (path === "/leaderboard") {
+      return NextResponse.rewrite(new URL("/satoshi-pet/leaderboard", req.url))
+    }
     // If at /setup, redirect to main page with #setup hash to scroll to section
     if (path === "/setup") {
       return NextResponse.redirect(new URL("/#setup", req.url))

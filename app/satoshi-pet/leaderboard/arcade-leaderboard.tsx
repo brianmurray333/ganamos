@@ -1,0 +1,192 @@
+"use client"
+
+/**
+ * The leaderboard page: one section per game, each with the game playable on
+ * the pet's screen and, under it, an arcade-style high score table (top 10
+ * pets, each pet's best score) from the same leaderboards the pets show.
+ */
+import { useEffect, useState } from "react"
+import { ArrowLeft } from "lucide-react"
+import { PetScreen, type PetScreenMode } from "../pet-screen"
+import { useSpPath } from "../sp-path"
+
+type Game = "flappy" | "satcatcher" | "pickleball"
+type Entry = { rank: number; petName: string; score: number }
+type Board = { entries: Entry[]; plays: number } | "error"
+
+const GAMES: { id: Game; name: string; unit: string; how: string; label: string }[] = [
+  { id: "flappy", name: "Flappy Pet", unit: "WALLS", how: "Tap to flap through the gaps.", label: "Play Flappy Pet: tap to flap" },
+  { id: "satcatcher", name: "Sat Catcher", unit: "SATS", how: "Tap to turn around. Catch sats, dodge rocks.", label: "Play Sat Catcher: tap to turn around" },
+  {
+    id: "pickleball",
+    name: "Pickleball",
+    unit: "RALLY",
+    how: "Tap once for the top zone, twice for the bottom.",
+    label: "Play Pickleball: tap once for the top zone, twice for the bottom",
+  },
+]
+
+// Classic cabinet rows: every rank its own color
+const ROW_COLORS = ["#ff3b3b", "#ff9f1a", "#ffe23b", "#3bff74", "#3bd9ff", "#5b8cff", "#c06bff", "#ff6bcb", "#f4f4f4", "#a5abb8"]
+const ORDINAL = ["1ST", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH", "9TH", "10TH"]
+
+function useBoard(game: Game): Board | undefined {
+  const [board, setBoard] = useState<Board>()
+  useEffect(() => {
+    let cancelled = false
+    fetch(`/api/leaderboard?game=${game}&best=1`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((d) => {
+        if (!cancelled) setBoard({ entries: (d.leaderboard as Entry[]) ?? [], plays: d.totalEntries ?? 0 })
+      })
+      .catch(() => {
+        if (!cancelled) setBoard("error")
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [game])
+  return board
+}
+
+function HighScores({ game, unit }: { game: Game; unit: string }) {
+  const board = useBoard(game)
+  return (
+    <div className="arcade-panel relative mx-auto w-full max-w-md rounded-sm border-4 border-double border-[#F7931A]/70 bg-black px-4 py-5 sm:px-6">
+      <p className="text-center text-[11px] text-[#3bd9ff] sm:text-xs">TOP 10 PETS</p>
+      <div className="mt-4 grid grid-cols-[3.8em_1fr_4.6em] gap-x-3 text-[9px] text-white/50 sm:text-[10px]">
+        <span>RANK</span>
+        <span>NAME</span>
+        <span className="text-right">{unit}</span>
+      </div>
+      {board === undefined ? (
+        <p className="arcade-blink py-10 text-center text-xs text-white/80" aria-busy="true">
+          LOADING...
+        </p>
+      ) : board === "error" ? (
+        <p className="py-10 text-center text-[10px] leading-5 text-[#ff3b3b]">
+          SIGNAL LOST
+          <br />
+          <span className="text-white/60">TRY AGAIN SOON</span>
+        </p>
+      ) : board.entries.length === 0 ? (
+        <p className="py-10 text-center text-[10px] leading-6 text-white/70">
+          NO SCORES YET
+          <br />
+          <span className="arcade-blink text-[#ffe23b]">BE THE FIRST!</span>
+        </p>
+      ) : (
+        <ol className="mt-2 space-y-2.5 text-[10px] sm:text-xs" aria-label={`Top ${unit.toLowerCase()} scores`}>
+          {board.entries.map((e, i) => (
+            <li
+              key={e.rank}
+              className="grid grid-cols-[3.8em_1fr_4.6em] items-baseline gap-x-3"
+              style={{ color: ROW_COLORS[i] ?? "#f4f4f4", textShadow: `0 0 8px ${ROW_COLORS[i] ?? "#f4f4f4"}66` }}
+            >
+              <span>{ORDINAL[e.rank - 1] ?? e.rank}</span>
+              <span className="truncate" title={e.petName}>
+                {e.petName.toUpperCase()}
+              </span>
+              <span className="text-right tabular-nums">{String(e.score).padStart(5, "0")}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {board && board !== "error" && board.plays > 0 && (
+        <p className="mt-5 text-center text-[9px] text-white/40">{board.plays.toLocaleString()} GAMES PLAYED</p>
+      )}
+    </div>
+  )
+}
+
+const ARCADE_CSS = `
+        @keyframes arcade-blink { 0%, 49% { opacity: 1 } 50%, 100% { opacity: 0 } }
+        .arcade-blink { animation: arcade-blink 1.1s steps(1) infinite; }
+        .arcade-glow { text-shadow: 0 0 6px #F7931A, 0 0 22px rgba(247,147,26,.55), 3px 3px 0 #7a3b00; }
+        .arcade-panel { box-shadow: 0 0 0 1px rgba(247,147,26,.15), 0 0 40px rgba(247,147,26,.12), inset 0 0 40px rgba(59,217,255,.05); }
+        /* CRT scanlines over the whole page */
+        .arcade-root::after {
+          content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 60;
+          background: repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0 2px, rgba(0,0,0,.22) 2px 3px);
+        }
+        @media (prefers-reduced-motion: reduce) { .arcade-blink { animation: none; } }
+      `
+
+export function ArcadeLeaderboard({ fontClass }: { fontClass: string }) {
+  const home = useSpPath("/")
+  return (
+    <div className="arcade-root relative min-h-screen overflow-x-clip bg-[#05060b] text-white">
+      <style dangerouslySetInnerHTML={{ __html: ARCADE_CSS }} />
+
+      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#05060b]/85 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
+          <a href={home} className="flex items-center gap-2 text-sm text-white/70 hover:text-white">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <img src="/images/bitcoin-logo.png" alt="" width={24} height={24} className="h-6 w-6 drop-shadow-[0_0_10px_rgba(247,147,26,0.6)]" />
+            <span className="font-bold tracking-tight">Satoshi Pet</span>
+          </a>
+          <nav aria-label="Games" className={`${fontClass} hidden gap-4 text-[10px] sm:flex`}>
+            {GAMES.map((g) => (
+              <a key={g.id} href={`#${g.id}`} className="text-white/60 hover:text-[#ffe23b]">
+                {g.name.toUpperCase()}
+              </a>
+            ))}
+          </nav>
+        </div>
+      </header>
+
+      <main>
+        <div className="px-4 pb-6 pt-12 text-center sm:pt-16">
+          <h1 className={`${fontClass} arcade-glow text-3xl leading-tight text-[#F7931A] sm:text-5xl`}>HIGH SCORES</h1>
+          <p className="mx-auto mt-5 max-w-md text-sm text-white/60 sm:text-base">
+            The best pets in every game. Scores come straight from the pets. Warm up here, then beat them on yours.
+          </p>
+          <p className={`${fontClass} arcade-blink mt-6 text-[10px] text-[#ffe23b] sm:text-xs`}>INSERT COIN</p>
+          <nav aria-label="Games" className={`${fontClass} mt-8 flex flex-wrap justify-center gap-2 sm:hidden`}>
+            {GAMES.map((g) => (
+              <a key={g.id} href={`#${g.id}`} className="rounded-sm border border-white/20 px-3 py-2 text-[9px] text-white/70">
+                {g.name.toUpperCase()}
+              </a>
+            ))}
+          </nav>
+        </div>
+
+        {GAMES.map((g, i) => (
+          <section
+            key={g.id}
+            id={g.id}
+            aria-labelledby={`${g.id}-title`}
+            className={`scroll-mt-16 px-4 py-14 sm:py-20 ${i > 0 ? "border-t border-dashed border-white/10" : ""}`}
+          >
+            <div className="mx-auto max-w-3xl">
+              <p className={`${fontClass} text-center text-[10px] text-white/40`}>GAME {i + 1}</p>
+              <h2 id={`${g.id}-title`} className={`${fontClass} mt-3 text-center text-xl text-[#3bd9ff] sm:text-2xl`} style={{ textShadow: "0 0 14px rgba(59,217,255,.5)" }}>
+                {g.name.toUpperCase()}
+              </h2>
+              <p className="mt-4 text-center text-sm text-white/60">{g.how}</p>
+              {/* Phones: zoom in on the device so the 128x64 screen isn't shrunk below its own pixels */}
+              <div className="mt-6 overflow-hidden sm:overflow-visible">
+                <PetScreen
+                  mode={g.id as PetScreenMode}
+                  label={g.label}
+                  showHint={false}
+                  className="ml-[-45%] w-[175%] max-w-none sm:mx-auto sm:w-full sm:max-w-3xl"
+                />
+              </div>
+              <p className="mt-1 text-center text-xs text-white/45">Tap the pet to play</p>
+              <div className={`${fontClass} mt-8`}>
+                <HighScores game={g.id} unit={g.unit} />
+              </div>
+            </div>
+          </section>
+        ))}
+
+        <footer className="border-t border-white/10 px-4 py-10 text-center text-sm text-white/50">
+          <a href={home} className="hover:text-white hover:underline">
+            Get your own Satoshi Pet
+          </a>
+        </footer>
+      </main>
+    </div>
+  )
+}

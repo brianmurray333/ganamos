@@ -30,4 +30,10 @@ describe('middleware on satoshipet.com', () => {
     const res = await middleware(req('https://satoshipet.com/'))
     expect(res.headers.get('x-middleware-rewrite')).toContain('/satoshi-pet')
   })
+
+  it('serves the leaderboard page at /leaderboard', async () => {
+    const res = await middleware(req('https://satoshipet.com/leaderboard'))
+    expect(res.headers.get('location')).toBeNull()
+    expect(res.headers.get('x-middleware-rewrite')).toContain('/satoshi-pet/leaderboard')
+  })
 })
