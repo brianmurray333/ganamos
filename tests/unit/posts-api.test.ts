@@ -499,6 +499,7 @@ describe('POST /api/posts Integration Tests', () => {
       // API uses location as city when both are provided (see route.ts line 140)
       expect(postActions.createFundedAnonymousPostAction).toHaveBeenCalledWith({
         description: 'Fix streetlight',
+        title: mockPostData.title ?? null,
         reward: 1500,
         image_url: 'https://example.com/image.jpg',
         has_image: true,
@@ -959,6 +960,7 @@ describe('POST /api/posts Integration Tests', () => {
 
       expect(postActions.createFundedAnonymousPostAction).toHaveBeenCalledWith({
         description: 'Fix issue',
+        title: null,
         reward: 1000,
         image_url: null,
         has_image: false,
@@ -969,6 +971,44 @@ describe('POST /api/posts Integration Tests', () => {
         funding_r_hash: paymentHash,
         funding_payment_request: '',
       })
+    })
+  })
+
+  describe('Agent API additions', () => {
+    const paid = () => {
+      vi.mocked(l402.parseL402Header).mockReturnValue({ macaroon: 'mac', preimage: 'pre' } as any)
+      vi.mocked(l402.verifyL402Token).mockResolvedValue({
+        success: true,
+        paymentHash: 'hash-agent',
+        macaroon: { identifier: 'hash-agent', location: 'ganamos-posts', signature: 's', caveats: [{ condition: 'amount', value: '1010' }] },
+      } as any)
+      mockInsert.mockResolvedValue({ error: null })
+      vi.mocked(postActions.createFundedAnonymousPostAction).mockResolvedValue({ success: true, postId: 'p1' })
+    }
+
+    it('passes an explicit title through to the stored post', async () => {
+      paid()
+      await POST(createMockRequest({ description: 'Pick up litter in the park', title: 'Park cleanup', reward: 1000 }, 'L402 mac:pre'))
+      expect(postActions.createFundedAnonymousPostAction).toHaveBeenCalledWith(expect.objectContaining({ title: 'Park cleanup' }))
+    })
+
+    it('only accepts tokens issued for the posts endpoint', async () => {
+      paid()
+      await POST(createMockRequest({ description: 'x', reward: 1000 }, 'L402 mac:pre'))
+      expect(l402.verifyL402Token).toHaveBeenCalledWith(expect.anything(), { service: 'ganamos-posts' })
+    })
+
+    it('caps unpaid challenges per IP', async () => {
+      vi.mocked(l402.createL402Challenge).mockResolvedValue({ success: true, challenge: { macaroon: 'm', invoice: 'lnbc' } })
+      const req = () => {
+        const r = createMockRequest({ description: 'x', reward: 1 })
+        r.headers.set('x-forwarded-for', '203.0.113.77')
+        return r
+      }
+      const statuses: number[] = []
+      for (let i = 0; i < 21; i++) statuses.push((await POST(req())).status)
+      expect(statuses.slice(0, 20).every((st) => st === 402)).toBe(true)
+      expect(statuses[20]).toBe(429)
     })
   })
 })

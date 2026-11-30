@@ -612,6 +612,7 @@ export async function checkPostFundingStatusAction(rHash: string): Promise<{
  */
 export async function createFundedAnonymousPostAction(postDetails: {
   description: string
+  title?: string | null // Optional; defaults to the start of the description
   reward: number
   image_url: string | null // Renamed from image to image_url to match DB
   has_image?: boolean // Optional: whether post has an image
@@ -692,6 +693,8 @@ export async function createFundedAnonymousPostAction(postDetails: {
       return { success: false, error: "This payment has already been used to fund a post." }
     }
 
+    const title = (typeof postDetails.title === 'string' && postDetails.title.trim() ? postDetails.title.trim() : postDetails.description).substring(0, 50)
+
     // Service role: funding fields are reset for browser-role inserts.
     const { data, error } = await admin
       .from("posts")
@@ -700,7 +703,7 @@ export async function createFundedAnonymousPostAction(postDetails: {
         user_id: null, // Anonymous post
         created_by: "Anonymous",
         created_by_avatar: null,
-        title: postDetails.description.substring(0, 50),
+        title: title,
         description: postDetails.description,
         image_url: postDetails.image_url || null,
         has_image: postDetails.has_image ?? (postDetails.image_url != null && postDetails.image_url.length > 0),
@@ -730,7 +733,7 @@ export async function createFundedAnonymousPostAction(postDetails: {
     console.log("Funded anonymous post created successfully:", data.id)
     
     // SECURITY: Send SMS alert for large anonymous post bounties
-    alertLargePostBounty('anonymous', postDetails.reward, postDetails.description.substring(0, 50))
+    alertLargePostBounty('anonymous', postDetails.reward, title)
       .catch(err => console.error("[Security Alert] SMS for large anonymous bounty failed:", err))
 
     if (data && data.id) {
@@ -741,7 +744,7 @@ export async function createFundedAnonymousPostAction(postDetails: {
         related_id: data.id,
         related_table: "posts",
         timestamp: now.toISOString(),
-        metadata: { title: postDetails.description.substring(0, 50) },
+        metadata: { title: title },
       });
 
       // Publish to Nostr asynchronously (anonymous posts are always public, so publish to Nostr)
@@ -752,7 +755,7 @@ export async function createFundedAnonymousPostAction(postDetails: {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: postDetails.description.substring(0, 50),
+          title: title,
           description: postDetails.description,
           location: postDetails.location,
           city: postDetails.city,
@@ -772,7 +775,7 @@ export async function createFundedAnonymousPostAction(postDetails: {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: postDetails.description.substring(0, 50),
+          title: title,
           description: postDetails.description,
           location: postDetails.location,
           city: postDetails.city,

@@ -36,6 +36,13 @@ export async function POST(request: NextRequest) {
     
     // If no Authorization header, issue L402 challenge
     if (!authHeader) {
+      const limit = checkRateLimit(`l402-challenge:${l402ClientIp(request.headers)}`, { maxRequests: L402_CHALLENGES_PER_MINUTE, windowMs: 60_000 })
+      if (!limit.allowed) {
+        return NextResponse.json(
+          { error: 'Too many payment requests. Try again in a minute.' },
+          { status: 429, headers: { 'Retry-After': String(Math.max(1, Math.ceil((limit.resetTime - Date.now()) / 1000))) } }
+        )
+      }
       // Parse request body to get job reward
       const body = await request.json()
       const { reward } = body
@@ -160,6 +167,7 @@ export async function POST(request: NextRequest) {
     // Create the post using existing logic
     const postResult = await createFundedAnonymousPostAction({
       description,
+      title: typeof title === 'string' ? title : null,
       reward: jobReward, // Use the validated job reward
       image_url: image_url || null,
       has_image: typeof image_url === 'string' && image_url.length > 0,
