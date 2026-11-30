@@ -108,6 +108,10 @@ export async function middleware(req: NextRequest) {
     if (path === "/" || path === "") {
       return NextResponse.rewrite(new URL("/satoshi-pet", req.url))
     }
+    // The leaderboard page
+    if (path === "/leaderboard") {
+      return NextResponse.rewrite(new URL("/satoshi-pet/leaderboard", req.url))
+    }
     // If at /setup, redirect to main page with #setup hash to scroll to section
     if (path === "/setup") {
       return NextResponse.redirect(new URL("/#setup", req.url))
@@ -122,6 +126,12 @@ export async function middleware(req: NextRequest) {
     }
     // For any other path on satoshi pet domain, redirect to root
     return NextResponse.redirect(new URL("/", req.url))
+  }
+
+  // The Satoshi Pet leaderboard links to /leaderboard (its satoshipet.com URL);
+  // on other hosts (Vercel previews, ganamos.earth) the page lives under /satoshi-pet
+  if (path === "/leaderboard") {
+    return NextResponse.redirect(new URL("/satoshi-pet/leaderboard", req.url))
   }
 
   // Handle /pet and the retired /pet-store page on main domain: redirect to satoshipet.com

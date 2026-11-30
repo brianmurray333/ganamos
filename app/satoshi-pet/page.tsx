@@ -15,7 +15,6 @@ import {
 } from "lucide-react"
 import { toast } from "@/components/ui/toast"
 import { PetStory } from "./pet-story"
-import { LeaderboardSection } from "./leaderboard-section"
 import { 
   createPetOrder, 
   calculateShippingCost,
@@ -347,8 +346,7 @@ export default function SatoshiPetPage() {
               Setup
             </a>
             <a
-              href="#leaderboard"
-              onClick={(e) => goToSection(e, 'leaderboard')}
+              href="/leaderboard"
               className="px-2 py-1.5 rounded-md text-sm text-white/70 hover:text-white hover:bg-white/10"
             >
               Leaderboard
@@ -483,8 +481,6 @@ export default function SatoshiPetPage() {
 
             {/* How it works: one pinned device whose screen follows Earn → Play → Care as you scroll */}
             <PetStory />
-
-            <LeaderboardSection />
 
             {/* Setup Guide */}
             <section ref={setupRef} id="setup" className="py-16 sm:py-24 scroll-mt-20">
