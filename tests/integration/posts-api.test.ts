@@ -6,7 +6,8 @@ import { getServiceClient } from './helpers/db-client'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 // Mock external services (L402 and Lightning) but not database
-vi.mock('@/lib/l402', () => ({
+vi.mock('@/lib/l402', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/l402')>()),
   verifyL402Token: vi.fn(),
   parseL402Header: vi.fn(),
 }))

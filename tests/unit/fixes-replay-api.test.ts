@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 
-vi.mock('@/lib/l402', () => ({
+vi.mock('@/lib/l402', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/l402')>()),
   createL402Challenge: vi.fn(),
   verifyL402Token: vi.fn(),
   parseL402Header: vi.fn(),
@@ -12,6 +13,7 @@ vi.mock('@/app/actions/post-actions', () => ({
 }))
 
 const mockInsert = vi.fn()
+const mockTokenDelete = vi.fn()
 const mockPostsUpdate = vi.fn()
 let postsUpdateResult: any = { data: [{ id: 'post' }], error: null }
 function chain(result: any): any {
@@ -25,7 +27,23 @@ vi.mock('@/lib/supabase', () => ({
   createServerSupabaseClient: vi.fn(() => ({
     from: vi.fn((table: string) => {
       if (table === 'l402_used_tokens') {
-        return { insert: mockInsert }
+        return {
+          insert: mockInsert,
+          delete: () => {
+            const filters: Record<string, unknown> = {}
+            const c: any = {
+              eq: (k: string, v: unknown) => {
+                filters[k] = v
+                if (Object.keys(filters).length === 2) {
+                  mockTokenDelete(filters)
+                  return Promise.resolve({ error: null })
+                }
+                return c
+              },
+            }
+            return c
+          },
+        }
       }
       if (table === 'posts') {
         return {
@@ -162,24 +180,36 @@ describe('POST /api/fixes - Replay Protection', () => {
     expect(data.error).toContain('proof_text or proof_image_url')
   })
 
-  it('should reject replay before validating request body', async () => {
-    const mockToken = { macaroon: 'mock-mac', preimage: 'mock-pre' }
-    vi.mocked(l402.parseL402Header).mockReturnValue(mockToken as any)
-    vi.mocked(l402.verifyL402Token).mockResolvedValue({
-      success: true,
-      paymentHash: 'replayed-hash',
-      macaroon: {} as any,
-    })
+  it('does not spend the token on a malformed request', async () => {
+    vi.mocked(l402.parseL402Header).mockReturnValue({ macaroon: 'mock-mac', preimage: 'mock-pre' } as any)
+    vi.mocked(l402.verifyL402Token).mockResolvedValue({ success: true, paymentHash: 'hash-1', macaroon: {} as any })
 
-    mockInsert.mockResolvedValue({ error: { code: '23505', message: 'duplicate key' } })
+    const response = await POST(createMockRequest({}, 'L402 mock-mac:mock-pre')) // no post_id
+    expect(response.status).toBe(400)
+    expect(mockInsert).not.toHaveBeenCalled()
+    expect(postActions.submitAnonymousFixForReviewAction).not.toHaveBeenCalled()
+  })
 
-    const body = {} // intentionally invalid body
-    const request = createMockRequest(body, 'L402 mock-mac:mock-pre')
-    const response = await POST(request)
+  it('gives the token back when the submission is refused', async () => {
+    vi.mocked(l402.parseL402Header).mockReturnValue({ macaroon: 'mock-mac', preimage: 'mock-pre' } as any)
+    vi.mocked(l402.verifyL402Token).mockResolvedValue({ success: true, paymentHash: 'hash-2', macaroon: {} as any })
+    vi.mocked(postActions.submitAnonymousFixForReviewAction).mockResolvedValue({ success: false, error: 'Post already fixed' } as any)
+
+    const response = await POST(createMockRequest({ post_id: 'post-1', proof_text: 'done' }, 'L402 mock-mac:mock-pre'))
     const data = await response.json()
+    expect(response.status).toBe(400)
+    expect(data).toMatchObject({ error: 'Post already fixed', token_reusable: true })
+    expect(mockInsert).toHaveBeenCalledTimes(1)
+    expect(mockTokenDelete).toHaveBeenCalledWith({ payment_hash: 'hash-2', endpoint: 'POST /api/fixes' })
+  })
 
-    expect(response.status).toBe(409)
-    expect(data.error).toContain('already been used')
+  it('only accepts tokens issued for the fixes endpoint', async () => {
+    vi.mocked(l402.parseL402Header).mockReturnValue({ macaroon: 'mock-mac', preimage: 'mock-pre' } as any)
+    vi.mocked(l402.verifyL402Token).mockResolvedValue({ success: true, paymentHash: 'hash-3', macaroon: {} as any })
+    vi.mocked(postActions.submitAnonymousFixForReviewAction).mockResolvedValue({ success: true } as any)
+
+    await POST(createMockRequest({ post_id: 'post-1', proof_text: 'done' }, 'L402 mock-mac:mock-pre'))
+    expect(l402.verifyL402Token).toHaveBeenCalledWith(expect.anything(), { service: 'ganamos-fixes' })
   })
 
   it('does not report success when the L402 token could not be linked to the fix', async () => {
