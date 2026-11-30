@@ -8,7 +8,6 @@
 import { useEffect, useState } from "react"
 import { ArrowLeft } from "lucide-react"
 import { PetScreen, type PetScreenMode } from "../pet-screen"
-import { useSpPath } from "../sp-path"
 
 type Game = "flappy" | "satcatcher" | "pickleball"
 type Entry = { rank: number; petName: string; score: number }
@@ -113,7 +112,9 @@ const ARCADE_CSS = `
       `
 
 export function ArcadeLeaderboard({ fontClass }: { fontClass: string }) {
-  const home = useSpPath("/")
+  // "." is the landing page on both satoshipet.com (/leaderboard -> /) and
+  // other hosts (/satoshi-pet/leaderboard -> /satoshi-pet/)
+  const home = "."
   return (
     <div className="arcade-root relative min-h-screen overflow-x-clip bg-[#05060b] text-white">
       <style dangerouslySetInnerHTML={{ __html: ARCADE_CSS }} />

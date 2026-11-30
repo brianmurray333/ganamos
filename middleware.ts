@@ -128,6 +128,12 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(new URL("/", req.url))
   }
 
+  // The Satoshi Pet leaderboard links to /leaderboard (its satoshipet.com URL);
+  // on other hosts (Vercel previews, ganamos.earth) the page lives under /satoshi-pet
+  if (path === "/leaderboard") {
+    return NextResponse.redirect(new URL("/satoshi-pet/leaderboard", req.url))
+  }
+
   // Handle /pet and the retired /pet-store page on main domain: redirect to satoshipet.com
   if ((path === "/pet" || path === "/pet-store") && !isSatoshiPetDomain) {
     return NextResponse.redirect(new URL("https://satoshipet.com"))
