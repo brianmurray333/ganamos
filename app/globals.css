@@ -42,7 +42,7 @@
     --input: 214.3 31.8% 91.4%;
     --ring: 142.1 76.2% 36.3%;
 
-    --radius: 0.5rem;
+    --radius: 0.8125rem; /* 13px: a golden-ratio step; softer corners everywhere */
   }
 
   .dark {

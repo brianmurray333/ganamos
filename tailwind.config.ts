@@ -58,6 +58,26 @@ const config = {
           foreground: "hsl(var(--card-foreground))",
         },
       },
+      // Golden-ratio steps (each ×1.618): 5, 8, 13, 21, 34, 55 px
+      spacing: {
+        "phi-1": "5px",
+        "phi-2": "8px",
+        "phi-3": "13px",
+        "phi-4": "21px",
+        "phi-5": "34px",
+        "phi-6": "55px",
+      },
+      // Type on half-steps of the same ratio (×√1.618 ≈ 1.272): 13, 16, 21, 26, 34
+      fontSize: {
+        "phi-sm": ["13px", { lineHeight: "1.4" }],
+        "phi-base": ["16px", { lineHeight: "1.5" }],
+        "phi-lg": ["21px", { lineHeight: "1.3" }],
+        "phi-xl": ["26px", { lineHeight: "1.2" }],
+        "phi-2xl": ["34px", { lineHeight: "1.1" }],
+      },
+      aspectRatio: {
+        golden: "1.618 / 1",
+      },
       borderRadius: {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
@@ -72,6 +92,15 @@ const config = {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
         },
+        // Calm waiting states: one full cycle every 10 s (6 slow breaths a minute)
+        breathe: {
+          "0%, 100%": { transform: "scale(0.55)", opacity: "0.6" },
+          "50%": { transform: "scale(1)", opacity: "1" },
+        },
+        glimmer: {
+          "0%, 100%": { backgroundPosition: "100% 0" },
+          "50%": { backgroundPosition: "0% 0" },
+        },
         // Slow, faint sheen across the map placeholder canvas
         "map-sheen": {
           from: { transform: "translateX(-100%)" },
@@ -82,6 +111,8 @@ const config = {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
         "map-sheen": "map-sheen 2.4s ease-in-out infinite",
+        breathe: "breathe 10s ease-in-out infinite",
+        glimmer: "glimmer 10s ease-in-out infinite",
       },
     },
   },

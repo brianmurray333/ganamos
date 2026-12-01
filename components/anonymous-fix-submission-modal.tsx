@@ -115,7 +115,7 @@ export function AnonymousFixSubmissionModal({
         }
       >
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-3 space-y-4">
-          <div className="p-4 bg-blue-50 dark:bg-blue-950/20 rounded-lg">
+          <div className="p-4 bg-muted rounded-lg">
             <p className="text-sm text-center text-muted-foreground mb-3">
               Your fix has been submitted for manual review. To receive your reward when approved, please provide a payment method.
             </p>
