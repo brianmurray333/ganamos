@@ -197,7 +197,8 @@ function MapViewComponent({
     
     const fetchLocation = async () => {
       try {
-        const location = await getCurrentLocationWithName({ useCache: true, preferCached: true })
+        // Background centring (desktop home map): never prompt
+        const location = await getCurrentLocationWithName({ useCache: true, preferCached: true, noPrompt: true })
         if (location) {
           setInternalUserLocation({
             latitude: location.latitude,

@@ -290,12 +290,41 @@ export async function getStandardizedLocation(
   }
 }
 
+/**
+ * What the browser itself says about location access, without prompting.
+ * 'unknown' where the Permissions API isn't available.
+ */
+export async function queryBrowserLocationPermission(): Promise<'granted' | 'prompt' | 'denied' | 'unknown'> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.permissions?.query) return 'unknown'
+    const status = await navigator.permissions.query({ name: 'geolocation' as PermissionName })
+    return status.state
+  } catch {
+    return 'unknown'
+  }
+}
+
 export async function getCurrentLocationWithName(options?: { 
   forceRefresh?: boolean 
   useCache?: boolean 
-  preferCached?: boolean // When true, returns cached location without calling browser API if cache is fresh (< 1 hour)
+  preferCached?: boolean // When true, returns cached location without calling browser API if cache is fresh (< 4 hours)
+  /**
+   * Never show the browser's permission prompt: use the live position only
+   * if the browser already grants it, otherwise the saved location (any age)
+   * or null. For background extras like travel times on job cards. iOS
+   * home-screen apps don't reliably keep the permission between launches, so
+   * asking from the feed meant a prompt on most launches.
+   */
+  noPrompt?: boolean
 }): Promise<LocationData | null> {
-  const { forceRefresh = false, useCache = true, preferCached = false } = options || {}
+  const { forceRefresh = false, useCache = true, preferCached = false, noPrompt = false } = options || {}
+
+  if (noPrompt && !forceRefresh) {
+    const browserState = await queryBrowserLocationPermission()
+    if (browserState !== 'granted') {
+      return getCachedLocation()
+    }
+  }
 
   // Check permission state first
   const permissionState = getLocationPermissionState()

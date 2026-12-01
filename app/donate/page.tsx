@@ -119,7 +119,7 @@ export default function DonatePage() {
         setIsLoadingLocations(true)
         let userLocation = undefined
         try {
-          const currentLocation = await getCurrentLocationWithName({ useCache: true, preferCached: true })
+          const currentLocation = await getCurrentLocationWithName({ useCache: true, preferCached: true, noPrompt: true })
           if (currentLocation) {
             userLocation = {
               locality: currentLocation.locality,

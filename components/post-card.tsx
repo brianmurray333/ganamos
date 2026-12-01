@@ -142,7 +142,7 @@ export function PostCard({
   useEffect(() => {
     const getUserLocation = async () => {
       try {
-        const locationData = await getCurrentLocationWithName({ useCache: true, preferCached: true })
+        const locationData = await getCurrentLocationWithName({ useCache: true, preferCached: true, noPrompt: true })
         if (locationData) {
           setUserLocation({
             lat: locationData.latitude,
