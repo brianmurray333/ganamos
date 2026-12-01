@@ -805,3 +805,42 @@ describe('getTravelTimes()', () => {
     expect(result).toEqual({ walking: null, driving: null })
   })
 })
+
+describe('getCurrentLocationWithName({ noPrompt })', () => {
+  const saved = { name: 'Danville, CA', latitude: 37.82, longitude: -121.99 }
+  const getCurrentPosition = vi.fn()
+  const setPermission = (state: string | null) => {
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: state === null ? undefined : { query: vi.fn().mockResolvedValue({ state }) },
+    })
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    getCurrentPosition.mockReset()
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } })
+  })
+
+  it.each(['prompt', 'denied', null])('never asks the browser when permission is %s, and returns the saved location', async (state) => {
+    setPermission(state)
+    saveCachedLocation(saved as any)
+    const result = await getCurrentLocationWithName({ preferCached: true, noPrompt: true })
+    expect(getCurrentPosition).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ latitude: 37.82, longitude: -121.99 })
+  })
+
+  it('returns null without prompting when nothing is saved', async () => {
+    setPermission('prompt')
+    const result = await getCurrentLocationWithName({ noPrompt: true })
+    expect(getCurrentPosition).not.toHaveBeenCalled()
+    expect(result).toBeNull()
+  })
+
+  it('uses the live position when the browser already grants it', async () => {
+    setPermission('granted')
+    getCurrentPosition.mockImplementation((ok: PositionCallback) => ok({ coords: { latitude: 1, longitude: 2 } } as any))
+    await getCurrentLocationWithName({ noPrompt: true }).catch(() => null)
+    expect(getCurrentPosition).toHaveBeenCalled()
+  })
+})
