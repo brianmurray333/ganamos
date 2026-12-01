@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { headers } from "next/headers"
 import { Press_Start_2P } from "next/font/google"
 import { ArcadeLeaderboard } from "./arcade-leaderboard"
 
@@ -18,5 +19,9 @@ export const metadata: Metadata = {
 }
 
 export default function LeaderboardPage() {
-  return <ArcadeLeaderboard fontClass={arcade.className} />
+  // satoshipet.com serves the landing page at "/"; elsewhere (ganamos.earth,
+  // previews) it lives at /satoshi-pet
+  const host = headers().get("host") ?? ""
+  const homeHref = /(^|\.)(satoshipet\.com|satoshi\.pet)(:\d+)?$/.test(host) ? "/" : "/satoshi-pet"
+  return <ArcadeLeaderboard fontClass={arcade.className} homeHref={homeHref} />
 }

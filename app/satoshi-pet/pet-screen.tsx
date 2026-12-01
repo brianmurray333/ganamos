@@ -126,7 +126,7 @@ function homeScene(): Scene {
   const start = performance.now()
   return {
     frame(o, now) {
-      const t = now - start
+      const t = Math.max(0, now - start)
       const cycle = t % 9000
       o.clear()
       if (cycle > 6000) {
@@ -161,7 +161,7 @@ function feedScene(): Scene {
   const start = performance.now()
   return {
     frame(o, now) {
-      const t = (now - start) % 8000
+      const t = Math.max(0, now - start) % 8000
       o.clear()
       if (t < 4200) {
         // Food menu: the cursor walks down the list
@@ -508,17 +508,27 @@ function makeScene(mode: PetScreenMode): Scene {
 // Component
 // ---------------------------------------------------------------------------
 
+/**
+ * frame:
+ *   device      the screen inside a render of the device (marketing sections)
+ *   bezel       just the screen in a simple dark bezel (games, small screens)
+ *   responsive  bezel on phones, device from md up
+ */
+export type PetScreenFrame = "device" | "bezel" | "responsive"
+
 export function PetScreen({
   mode,
   label,
   className = "",
   showHint = true,
+  frame = "device",
 }: {
   mode: PetScreenMode
   label: string
   className?: string
   /** The "Tap the pet to play" line under the device */
   showHint?: boolean
+  frame?: PetScreenFrame
 }) {
   const screenRef = useRef<HTMLCanvasElement>(null)
   const sceneRef = useRef<Scene | null>(null)
@@ -561,63 +571,95 @@ export function PetScreen({
   }, [mode])
 
   const press = () => sceneRef.current?.press?.(performance.now())
-
   const interactive = INTERACTIVE_MODES.includes(mode)
+
+  // One frame-sized tap target. touch-action: manipulation turns off
+  // double-tap-to-zoom, which otherwise swallows quick second taps (Pickleball
+  // needs two) on iOS browsers; pointerdown reacts without the click delay.
+  const tapProps = interactive
+    ? {
+        onPointerDown: (e: React.PointerEvent) => {
+          if (e.pointerType === "mouse" && e.button !== 0) return
+          e.preventDefault()
+          press()
+        },
+        style: { touchAction: "manipulation", WebkitTapHighlightColor: "transparent" } as React.CSSProperties,
+      }
+    : {}
+
+  const device = frame === "device"
+  const responsive = frame === "responsive"
+  // Literal class strings so Tailwind generates them
+  const FRAME = {
+    device: "aspect-[2/1]",
+    bezel: "rounded-2xl bg-[#0c0c12] p-3 ring-1 ring-white/10 shadow-[0_0_48px_rgba(139,92,246,0.18)]",
+    responsive:
+      "md:aspect-[2/1] max-md:rounded-2xl max-md:bg-[#0c0c12] max-md:p-3 max-md:ring-1 max-md:ring-white/10 max-md:shadow-[0_0_48px_rgba(139,92,246,0.18)]",
+  }[frame]
+  const GLASS = { device: "", bezel: "rounded-lg bg-black p-[3%]", responsive: "max-md:rounded-lg max-md:bg-black max-md:p-[3%]" }[frame]
+  const CANVAS = {
+    device: "absolute left-[43.24%] top-[32.20%] w-[22.15%] h-[22.15%]",
+    bezel: "block aspect-[2/1] w-full",
+    responsive: "max-md:block max-md:aspect-[2/1] max-md:w-full md:absolute md:left-[43.24%] md:top-[32.20%] md:w-[22.15%] md:h-[22.15%]",
+  }[frame]
+
   return (
     <div className={className}>
-      {/* The device, straight on (rendered from the case STLs); the screen sits in its window */}
-      <div className="relative w-full aspect-[2/1]">
-        <img
-          src="/satoshi-pet/pet-frame.webp"
-          alt=""
-          aria-hidden="true"
-          width={1400}
-          height={700}
-          className="absolute inset-0 h-full w-full select-none"
-          draggable={false}
-        />
-        {/* The OLED's black glass: fills the window so the pixels sit inset from the bezel */}
-        <div aria-hidden="true" className="absolute z-10 left-[40.12%] top-[29.08%] w-[28.39%] h-[28.39%] rounded-[2px] bg-black" />
-        <canvas
-          ref={screenRef}
-          width={W * 4}
-          height={H * 4}
-          role={interactive ? "button" : "img"}
-          aria-label={label}
-          tabIndex={interactive ? 0 : -1}
-          onPointerDown={(e) => {
-            if (!interactive) return
-            e.preventDefault()
-            press()
-          }}
-          onKeyDown={(e) => {
-            if (!interactive) return
-            if (e.key === " " || e.key === "Enter" || e.key === "ArrowUp") {
-              e.preventDefault()
-              press()
-            }
-          }}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          className={`absolute z-10 left-[43.24%] top-[32.20%] w-[22.15%] h-[22.15%] bg-black [image-rendering:pixelated] select-none
-            ${interactive ? "touch-none cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#F7931A]" : ""}`}
-        />
-        {interactive && (
-          <button
-            type="button"
+      <div
+        {...tapProps}
+        className={[
+          "relative w-full select-none",
+          interactive ? "cursor-pointer" : "",
+          FRAME,
+        ].join(" ")}
+      >
+        {/* The device, straight on (rendered from the case STLs); the screen sits in its window */}
+        {(device || responsive) && (
+          <img
+            src="/satoshi-pet/pet-frame.webp"
+            alt=""
             aria-hidden="true"
-            tabIndex={-1}
-            onPointerDown={(e) => {
-              e.preventDefault()
-              press()
-            }}
-            className="absolute inset-0 cursor-pointer bg-transparent"
+            width={1400}
+            height={700}
+            className={`absolute inset-0 h-full w-full select-none ${responsive ? "max-md:hidden" : ""}`}
+            draggable={false}
           />
         )}
+        {/* The OLED's black glass: fills the window so the pixels sit inset from the bezel */}
+        {(device || responsive) && (
+          <div
+            aria-hidden="true"
+            className={`absolute z-10 left-[40.12%] top-[29.08%] w-[28.39%] h-[28.39%] rounded-[2px] bg-black ${responsive ? "max-md:hidden" : ""}`}
+          />
+        )}
+        <div className={GLASS}>
+          <canvas
+            ref={screenRef}
+            width={W * 4}
+            height={H * 4}
+            role={interactive ? "button" : "img"}
+            aria-label={label}
+            tabIndex={interactive ? 0 : -1}
+            onKeyDown={(e) => {
+              if (!interactive) return
+              if (e.key === " " || e.key === "Enter" || e.key === "ArrowUp") {
+                e.preventDefault()
+                press()
+              }
+            }}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            className={[
+              "z-10 bg-black [image-rendering:pixelated] select-none outline-none",
+              interactive ? "focus-visible:ring-2 focus-visible:ring-[#F7931A]" : "",
+              CANVAS,
+            ].join(" ")}
+          />
+        </div>
       </div>
       {/* Always takes its line, so the device doesn't shift when a game comes on */}
       {showHint && (
-        <p className={`mt-1 text-center text-xs text-white/45 ${interactive ? "" : "invisible"}`} aria-hidden={!interactive}>
+        <p className={`mt-2 text-center text-xs text-white/45 ${interactive ? "" : "invisible"}`} aria-hidden={!interactive}>
           {focused ? "Space or tap to play" : "Tap the pet to play"}
         </p>
       )}

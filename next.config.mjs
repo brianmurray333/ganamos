@@ -9,6 +9,18 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  // satoshipet.com's own icons where browsers look without reading the page
+  // (history, typeahead, bookmarks). The middleware skips these file paths.
+  async rewrites() {
+    const satoshiPet = [{ type: 'host', value: '(www\\.)?(satoshipet\\.com|satoshi\\.pet)' }]
+    return {
+      beforeFiles: [
+        { source: '/favicon.ico', has: satoshiPet, destination: '/satoshi-pet/favicon.ico' },
+        { source: '/apple-touch-icon.png', has: satoshiPet, destination: '/satoshi-pet/apple-touch-icon.png' },
+        { source: '/apple-touch-icon-precomposed.png', has: satoshiPet, destination: '/satoshi-pet/apple-touch-icon.png' },
+      ],
+    }
+  },
   async redirects() {
     return [
       { source: '/dashboard', destination: '/', permanent: true },

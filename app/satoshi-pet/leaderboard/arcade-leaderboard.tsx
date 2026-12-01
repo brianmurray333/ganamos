@@ -6,6 +6,7 @@
  * pets, each pet's best score) from the same leaderboards the pets show.
  */
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { ArrowLeft } from "lucide-react"
 import { PetScreen, type PetScreenMode } from "../pet-screen"
 
@@ -111,21 +112,19 @@ const ARCADE_CSS = `
         @media (prefers-reduced-motion: reduce) { .arcade-blink { animation: none; } }
       `
 
-export function ArcadeLeaderboard({ fontClass }: { fontClass: string }) {
-  // "." is the landing page on both satoshipet.com (/leaderboard -> /) and
-  // other hosts (/satoshi-pet/leaderboard -> /satoshi-pet/)
-  const home = "."
+export function ArcadeLeaderboard({ fontClass, homeHref }: { fontClass: string; homeHref: string }) {
+  const home = homeHref
   return (
     <div className="arcade-root relative min-h-screen overflow-x-clip bg-[#05060b] text-white">
       <style dangerouslySetInnerHTML={{ __html: ARCADE_CSS }} />
 
       <header className="sticky top-0 z-50 border-b border-white/10 bg-[#05060b]/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-          <a href={home} className="flex items-center gap-2 text-sm text-white/70 hover:text-white">
+          <Link href={home} className="flex items-center gap-2 text-sm text-white/70 hover:text-white">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <img src="/images/bitcoin-logo.png" alt="" width={24} height={24} className="h-6 w-6 drop-shadow-[0_0_10px_rgba(247,147,26,0.6)]" />
+            <img src="/satoshi-pet-favicon.svg" alt="" width={28} height={28} className="h-7 w-7 drop-shadow-[0_0_10px_rgba(139,92,246,0.55)]" />
             <span className="font-bold tracking-tight">Satoshi Pet</span>
-          </a>
+          </Link>
           <nav aria-label="Games" className={`${fontClass} hidden gap-4 text-[10px] sm:flex`}>
             {GAMES.map((g) => (
               <a key={g.id} href={`#${g.id}`} className="text-white/60 hover:text-[#ffe23b]">
@@ -165,16 +164,12 @@ export function ArcadeLeaderboard({ fontClass }: { fontClass: string }) {
                 {g.name.toUpperCase()}
               </h2>
               <p className="mt-4 text-center text-sm text-white/60">{g.how}</p>
-              {/* Phones: zoom in on the device so the 128x64 screen isn't shrunk below its own pixels */}
-              <div className="mt-6 overflow-hidden sm:overflow-visible">
-                <PetScreen
-                  mode={g.id as PetScreenMode}
-                  label={g.label}
-                  showHint={false}
-                  className="ml-[-45%] w-[175%] max-w-none sm:mx-auto sm:w-full sm:max-w-3xl"
-                />
-              </div>
-              <p className="mt-1 text-center text-xs text-white/45">Tap the pet to play</p>
+              <PetScreen
+                mode={g.id as PetScreenMode}
+                label={g.label}
+                frame="bezel"
+                className="mx-auto mt-6 w-full max-w-xl"
+              />
               <div className={`${fontClass} mt-8`}>
                 <HighScores game={g.id} unit={g.unit} />
               </div>
@@ -183,9 +178,9 @@ export function ArcadeLeaderboard({ fontClass }: { fontClass: string }) {
         ))}
 
         <footer className="border-t border-white/10 px-4 py-10 text-center text-sm text-white/50">
-          <a href={home} className="hover:text-white hover:underline">
+          <Link href={home} className="hover:text-white hover:underline">
             Get your own Satoshi Pet
-          </a>
+          </Link>
         </footer>
       </main>
     </div>

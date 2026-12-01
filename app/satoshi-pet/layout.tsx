@@ -8,9 +8,14 @@ export const metadata: Metadata = {
   description: "A cute hardware companion that reacts to your Bitcoin activity. Perfect for making Bitcoin tangible for the whole family.",
   keywords: ["bitcoin", "hardware", "education", "kids", "satoshi", "pet", "lightning"],
   authors: [{ name: "Ganamos" }],
+  // PNG first: iOS (Safari and Chrome) can't use SVG icons
   icons: {
-    icon: "/satoshi-pet-favicon.svg",
-    apple: "/satoshi-pet-favicon.svg",
+    icon: [
+      { url: "/satoshi-pet/icon-48.png", type: "image/png", sizes: "48x48" },
+      { url: "/satoshi-pet-favicon.svg", type: "image/svg+xml" },
+    ],
+    shortcut: "/satoshi-pet/favicon.ico",
+    apple: "/satoshi-pet/apple-touch-icon.png",
   },
   openGraph: {
     title: "Satoshi Pet - Make Bitcoin Physical & Fun",
