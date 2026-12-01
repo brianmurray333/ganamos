@@ -274,11 +274,11 @@ describe('PostDetailPage - AI Review metadata card', () => {
       expect(screen.getByText(longAnalysis)).toBeInTheDocument()
     })
 
-    it('applies the blue card styling', async () => {
+    it('shows the AI review on a neutral card', async () => {
       await renderWithPost(underReview({ title: 'Styling' }))
-      const card = screen.getByText('AI Review').closest('.bg-blue-50')
+      const card = screen.getByText('AI Review').closest('.bg-muted')
       expect(card).toBeInTheDocument()
-      expect(card).toHaveClass('bg-blue-50')
+      expect(card).toHaveClass('bg-muted')
     })
   })
 

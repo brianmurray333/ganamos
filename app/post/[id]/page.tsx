@@ -2391,7 +2391,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                 ) : (
                   <>
                     <div className="flex items-center whitespace-nowrap">
-                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500 mr-1.5"></span>
+                      <span className="w-1.5 h-1.5 rounded-full bg-primary mr-1.5"></span>
                       <span>Open</span>
                     </div>
                     <span className="hidden sm:inline">•</span>
@@ -2549,7 +2549,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           user &&
           post.user_id != null &&
           (post.userId === user.id || post.user_id === user.id || post.user_id === activeUserId || (!!post.user_id && myChildIds.includes(post.user_id)) || isGroupAdmin) && (
-            <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg mb-6">
+            <div className="p-3 bg-muted rounded-lg mb-6">
               <p className="text-sm font-medium mb-1">AI Review</p>
               <p className="text-sm text-muted-foreground whitespace-pre-line">{post.ai_analysis}</p>
               {post.ai_confidence_score && (

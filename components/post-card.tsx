@@ -89,19 +89,20 @@ function getPostStatus(post: Post): "fixed" | "in_review" | "open" {
 
 // Status badge configuration
 const statusConfig = {
+  // Colour trio: green = open to act on, bitcoin gold = reward pending review, neutral = done
   fixed: {
     label: "Fixed",
-    className: "bg-green-500/90 hover:bg-green-500/90 text-white border-0",
+    className: "bg-gray-900/75 hover:bg-gray-900/75 text-white border-0 backdrop-blur-sm",
     icon: CheckCircle,
   },
   in_review: {
     label: "In Review",
-    className: "bg-amber-500/90 hover:bg-amber-500/90 text-white border-0",
+    className: "bg-[#F7931A]/90 hover:bg-[#F7931A]/90 text-white border-0",
     icon: Clock,
   },
   open: {
     label: "Open",
-    className: "bg-blue-500/90 hover:bg-blue-500/90 text-white border-0",
+    className: "bg-green-600/90 hover:bg-green-600/90 text-white border-0",
     icon: Circle,
   },
 }
@@ -391,7 +392,7 @@ export function PostCard({
         onClick={handleClick} 
         onMouseEnter={handleMouseEnter}
       >
-        <div className="image-frame relative w-full h-48 bg-gray-100 dark:bg-gray-800">
+        <div className="image-frame relative w-full aspect-golden bg-gray-100 dark:bg-gray-800">
           {isImageless ? (
             <div className="w-full h-full flex items-start p-5 bg-gray-900 rounded-t-2xl">
               <p className="text-white text-base leading-relaxed line-clamp-5 break-all">
@@ -446,14 +447,14 @@ export function PostCard({
           })()}
         </div>
 
-        <CardFooter className="p-4 pt-4 h-[104px] relative">
+        <CardFooter className="px-phi-4 pt-phi-3 pb-phi-3 h-[104px] relative">
           <div className="flex items-start justify-between w-full h-full">
             {/* Left side: Fixed positioned content to prevent shifting */}
             <div className="flex-1 relative h-full">
               {/* Description - fixed position (hidden for imageless posts since text is in image area) */}
               {!isImageless && (
                 <div className="absolute top-0 left-0 right-0 pr-4">
-                  <p className="text-base truncate">{renderTextWithLinks(post.description)}</p>
+                  <p className="text-phi-base font-medium truncate">{renderTextWithLinks(post.description)}</p>
                 </div>
               )}
 
@@ -476,7 +477,7 @@ export function PostCard({
                       <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
                       <circle cx="12" cy="10" r="3" />
                     </svg>
-                    <span className="text-xs text-muted-foreground truncate">
+                    <span className="text-phi-sm text-muted-foreground truncate">
                       {abbreviateLocation(locationName)}
                     </span>
                   </div>
@@ -509,7 +510,7 @@ export function PostCard({
                     {walkMin !== null && walkMin < 30 && (
                       <div className={`flex items-center ml-2 flex-shrink-0 transition-opacity duration-500 ${showTravelTimes ? 'opacity-100' : 'opacity-0'}`}>
                         <Footprints size={14} className="mr-1 text-muted-foreground" />
-                        <span className="text-xs text-muted-foreground whitespace-nowrap">{travelTimes.walking}</span>
+                        <span className="text-phi-sm text-muted-foreground whitespace-nowrap">{travelTimes.walking}</span>
                       </div>
                     )}
                     {showDriveTime && driveMin !== null && driveMin < 60 && (
@@ -517,12 +518,12 @@ export function PostCard({
                         href={`https://www.google.com/maps/dir/?api=1&origin=${userLocation?.lat},${userLocation?.lng}&destination=${post.latitude},${post.longitude}&travelmode=driving`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className={`flex items-center ml-2 flex-shrink-0 transition-opacity duration-500 ${showTravelTimes ? 'opacity-100' : 'opacity-0'} cursor-pointer hover:text-blue-600`}
+                        className={`flex items-center ml-2 flex-shrink-0 transition-opacity duration-500 ${showTravelTimes ? 'opacity-100' : 'opacity-0'} cursor-pointer hover:text-primary`}
                         onClick={e => e.stopPropagation()}
                         title="Open driving directions in Google Maps"
                       >
                         <Car size={14} strokeWidth={2} className="mr-1 text-muted-foreground" />
-                        <span className="text-xs text-muted-foreground whitespace-nowrap">{travelTimes.driving}</span>
+                        <span className="text-phi-sm text-muted-foreground whitespace-nowrap">{travelTimes.driving}</span>
                       </a>
                     )}
                   </>
@@ -547,7 +548,7 @@ export function PostCard({
                     <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
                     <circle cx="12" cy="7" r="4" />
                   </svg>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-phi-sm text-muted-foreground">
                     {(() => {
                       const name = post.created_by || "Anonymous"
                       if (name === "Anonymous") return name
@@ -576,13 +577,13 @@ export function PostCard({
                     <circle cx="12" cy="12" r="10" />
                     <polyline points="12 6 12 12 16 14" />
                   </svg>
-                  <span className="text-xs text-muted-foreground">{formatAbbreviatedTimeAgo()}</span>
+                  <span className="text-phi-sm text-muted-foreground">{formatAbbreviatedTimeAgo()}</span>
                 </div>
                 {/* Expiration info - only show if post has expires_at set */}
                 {post.expires_at && (
                   <div className="flex items-center ml-2">
                     <Timer width={14} height={14} className="mr-1 text-muted-foreground" />
-                    <span className="text-xs text-muted-foreground whitespace-nowrap">
+                    <span className="text-phi-sm text-muted-foreground whitespace-nowrap">
                       {formatExpiresIn(post.expires_at)}
                     </span>
                   </div>
@@ -605,7 +606,7 @@ export function PostCard({
                       <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
                       <path d="m7 11V7a5 5 0 0 1 10 0v4" />
                     </svg>
-                    <span className="text-xs text-muted-foreground truncate max-w-20">
+                    <span className="text-phi-sm text-muted-foreground truncate max-w-20">
                       {post.group.name}
                     </span>
                   </div>
@@ -628,7 +629,7 @@ export function PostCard({
                       <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
                       <path d="m7 11V7a5 5 0 0 1 10 0v4" />
                     </svg>
-                    <span className="text-xs text-muted-foreground truncate max-w-20">
+                    <span className="text-phi-sm text-muted-foreground truncate max-w-20">
                       {post.assigned_to_user.name?.split(" ")[0] || "Assigned"}
                     </span>
                   </div>
@@ -750,7 +751,7 @@ export function PostCard({
             rgba(255, 255, 255, 0) 70%
           );
           transform: rotate(0deg);
-          animation: shine 2.5s infinite ease-in-out;
+          animation: shine 10s infinite ease-in-out; /* the calm 10 s beat */
           z-index: 2;
           pointer-events: none;
         }

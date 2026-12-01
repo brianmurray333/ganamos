@@ -24,7 +24,7 @@ export function LocationPrompt({ onPermissionGranted }: { onPermissionGranted: (
           <CardDescription>Select a location to see nearby issues in your area</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="p-4 mb-4 bg-blue-100 rounded-full mx-auto w-16 h-16 flex items-center justify-center">
+          <div className="p-4 mb-4 bg-primary/10 rounded-full mx-auto w-16 h-16 flex items-center justify-center">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               width="32"
@@ -35,7 +35,7 @@ export function LocationPrompt({ onPermissionGranted }: { onPermissionGranted: (
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="text-blue-600"
+              className="text-primary"
             >
               <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
               <circle cx="12" cy="10" r="3" />

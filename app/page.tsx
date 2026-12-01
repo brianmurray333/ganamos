@@ -8,6 +8,7 @@ import { useDashboardCache } from "@/components/dashboard-cache-provider"
 import { Button } from "@/components/ui/button"
 import { PendingReviewsButton, usePendingReviews, type PendingReview } from "@/components/pending-reviews"
 import { PostCard } from "@/components/post-card"
+import { BreathingLoader } from "@/components/breathing-loader"
 import { getCurrentLocation, saveSelectedLocation } from "@/lib/mock-location"
 import { formatSatsValue } from "@/lib/utils"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
@@ -707,7 +708,7 @@ export default function DashboardPage() {
                       {/* Main Account */}
                       <DropdownMenuItem
                         onClick={resetToMainAccount}
-                        className={`flex items-center gap-3 py-3 px-3 text-base ${!isConnectedAccount ? "bg-blue-50 dark:bg-blue-950" : ""}`}
+                        className={`flex items-center gap-3 py-3 px-3 text-base ${!isConnectedAccount ? "bg-primary/10" : ""}`}
                       >
                         <Avatar className="h-8 w-8">
                           <AvatarImage 
@@ -719,7 +720,7 @@ export default function DashboardPage() {
                           </AvatarFallback>
                         </Avatar>
                         <span className="flex-1 font-medium">{user?.user_metadata?.full_name || "Main Account"}</span>
-                        {!isConnectedAccount && <span className="text-blue-600">✓</span>}
+                        {!isConnectedAccount && <span className="text-primary">✓</span>}
                       </DropdownMenuItem>
 
                       {/* Connected Accounts */}
@@ -727,7 +728,7 @@ export default function DashboardPage() {
                         <DropdownMenuItem
                           key={account.id}
                           onClick={() => switchToAccount(account.id)}
-                          className={`flex items-center gap-3 py-3 px-3 text-base ${activeUserId === account.id ? "bg-blue-50 dark:bg-blue-950" : ""}`}
+                          className={`flex items-center gap-3 py-3 px-3 text-base ${activeUserId === account.id ? "bg-primary/10" : ""}`}
                         >
                           <Avatar className="h-8 w-8">
                             <AvatarImage src={account.avatar_url ?? undefined} alt={account.name ?? undefined} />
@@ -736,7 +737,7 @@ export default function DashboardPage() {
                             </AvatarFallback>
                           </Avatar>
                           <span className="flex-1 font-medium">{account.name}</span>
-                          {activeUserId === account.id && <span className="text-blue-600">✓</span>}
+                          {activeUserId === account.id && <span className="text-primary">✓</span>}
                         </DropdownMenuItem>
                       ))}
                     </>
@@ -750,7 +751,7 @@ export default function DashboardPage() {
                           Account
                         </p>
                       </div>
-                      <DropdownMenuItem className="flex items-center gap-3 py-3 px-3 text-base bg-blue-50 dark:bg-blue-950">
+                      <DropdownMenuItem className="flex items-center gap-3 py-3 px-3 text-base bg-primary/10">
                         <Avatar className="h-8 w-8">
                           <AvatarImage 
                             src={profile?.avatar_url ?? undefined} 
@@ -761,7 +762,7 @@ export default function DashboardPage() {
                           </AvatarFallback>
                         </Avatar>
                         <span className="flex-1 font-medium">{user?.user_metadata?.full_name || "Account"}</span>
-                        <span className="text-blue-600">✓</span>
+                        <span className="text-primary">✓</span>
                       </DropdownMenuItem>
                     </>
                   )}
@@ -780,13 +781,14 @@ export default function DashboardPage() {
             <div className="relative w-full max-w-md lg:max-w-none pb-20 lg:pb-8 px-4" data-launch-feed>
               {/* Feed content */}
           {posts.length === 0 && isLoading ? (
-            <div className="space-y-6">
+            <div className="space-y-phi-4">
+              <BreathingLoader message="Finding jobs near you" size="sm" className="pt-phi-2" />
               {[1, 2, 3].map((i) => (
-                <div key={i} className="border rounded-lg dark:border-gray-800 overflow-hidden relative">
+                <div key={i} className="border rounded-2xl dark:border-gray-800 overflow-hidden relative">
                   {/* Image skeleton */}
-                  <div className="w-full h-48 bg-gray-200 dark:bg-gray-800 animate-pulse"></div>
+                  <div className="w-full aspect-golden bg-gray-200 dark:bg-gray-800 animate-pulse"></div>
                   {/* Details skeleton - matches CardFooter */}
-                  <div className="p-4 pt-4 h-[104px] flex items-start justify-between w-full relative">
+                  <div className="px-phi-4 pt-phi-3 pb-phi-3 h-[104px] flex items-start justify-between w-full relative">
                     {/* Left side: Description, Location, Travel Times, Poster info */}
                     <div className="flex flex-col space-y-2 flex-1">
                       {/* Title skeleton */}
@@ -821,7 +823,7 @@ export default function DashboardPage() {
               ))}
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="space-y-phi-4">
               {posts.length > 0 ? (
                 <>
                   {posts.map((post: any) => {

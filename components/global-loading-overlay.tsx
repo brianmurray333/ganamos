@@ -7,7 +7,7 @@ import { useState, useEffect } from "react"
 // Home renders its own skeleton layout while auth resolves, so it never gets
 // the full-screen spinner (it's also the PWA launch screen).
 const PAGES_WITH_OWN_LOADING = ["/"]
-import { Loader2 } from "lucide-react"
+import { BreathingLoader } from "@/components/breathing-loader"
 
 export function GlobalLoadingOverlay() {
   const { loading, sessionLoaded } = useAuth()
@@ -45,7 +45,7 @@ export function GlobalLoadingOverlay() {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background">
-      <Loader2 className="h-10 w-10 animate-spin text-primary" />
+      <BreathingLoader message="Loading" />
     </div>
   )
 }

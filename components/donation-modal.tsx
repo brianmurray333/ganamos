@@ -358,7 +358,7 @@ export function DonationModal({ open, onOpenChange, preSelectedLocation }: Donat
                 <p className="text-sm text-muted-foreground">
                   Donating {selectedAmount.toLocaleString()} sats to {locationName}
                 </p>
-                {isCheckingPayment && <p className="text-xs text-blue-600">Waiting for payment confirmation...</p>}
+                {isCheckingPayment && <p className="text-xs text-primary">Waiting for payment confirmation...</p>}
                 <Button size="xl" onClick={() => setStep("success")} variant="outline" className="mt-4 w-full">
                   I've Paid (Manual)
                 </Button>
@@ -374,7 +374,7 @@ export function DonationModal({ open, onOpenChange, preSelectedLocation }: Donat
               Your {selectedAmount.toLocaleString()} sats will help boost community fixes in {locationName}.
             </p>
 
-            <div className="bg-blue-50 dark:bg-blue-950/30 p-4 rounded-lg">
+            <div className="bg-muted p-4 rounded-lg">
               <p className="text-sm mb-3">Want to be notified when your donation helps fix an issue?</p>
               <div className="flex flex-col gap-2">
                 <Button size="xl" asChild className="w-full">

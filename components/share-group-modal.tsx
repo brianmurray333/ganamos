@@ -62,7 +62,7 @@ export function ShareGroupModal({ open, onOpenChange, group, onDone }: ShareGrou
         header={
           <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
             <BottomSheetTitle className="flex items-center gap-2 pr-10 text-xl font-bold">
-              <Users className="w-5 h-5 text-blue-600" />
+              <Users className="w-5 h-5 text-primary" />
               Share "{group.name}"
             </BottomSheetTitle>
           </div>
@@ -71,7 +71,7 @@ export function ShareGroupModal({ open, onOpenChange, group, onDone }: ShareGrou
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-3">
         <div className="space-y-6 pb-4">
           {/* Group Info */}
-          <div className="bg-blue-50 dark:bg-blue-950/30 p-4 rounded-lg">
+          <div className="bg-muted p-4 rounded-lg">
             <p className="text-sm text-muted-foreground mb-1">Your group has been created!</p>
             <p className="text-sm font-medium">{group.name}</p>
             {group.description && (
