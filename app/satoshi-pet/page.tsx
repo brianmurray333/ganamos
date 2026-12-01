@@ -84,17 +84,6 @@ export default function SatoshiPetPage() {
   const [isLoadingPrice, setIsLoadingPrice] = useState(true)
   const setupRef = useRef<HTMLDivElement>(null)
   const [headerSolid, setHeaderSolid] = useState(false)
-  // Phones in Low Power Mode (and some data savers) refuse to autoplay video and
-  // show a play button instead; fall back to an animated image of the same loop
-  const heroVideoRef = useRef<HTMLVideoElement>(null)
-  const [heroAutoplayBlocked, setHeroAutoplayBlocked] = useState(false)
-  useEffect(() => {
-    const v = heroVideoRef.current
-    if (!v || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    v.muted = true
-    const attempt = v.play()
-    if (attempt) attempt.catch(() => setHeroAutoplayBlocked(true))
-  }, [])
 
   // Checkout starts at the top of the page, not wherever the landing page was scrolled to
   useEffect(() => {
@@ -320,10 +309,6 @@ export default function SatoshiPetPage() {
         }
         .sp-rise { animation: sp-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
         .sp-glow-text { text-shadow: 0 0 28px rgba(247, 147, 26, 0.55); }
-        /* Never show the browser's play button over the hero */
-        .sp-hero-video::-webkit-media-controls,
-        .sp-hero-video::-webkit-media-controls-start-playback-button,
-        .sp-hero-video::-webkit-media-controls-overlay-play-button { display: none !important; -webkit-appearance: none; }
         @media (prefers-reduced-motion: reduce) {
           .sp-rise { animation: none; }
         }
@@ -386,24 +371,14 @@ export default function SatoshiPetPage() {
                   <source media="(min-width: 768px)" srcSet="/satoshi-pet/hero-desktop.jpg" />
                   <img src="/satoshi-pet/hero-mobile.jpg" alt="" className="absolute inset-0 h-full w-full object-cover md:object-[80%_50%]" />
                 </picture>
-                {heroAutoplayBlocked ? (
-                  <img
-                    src="/satoshi-pet/hero-mobile.webp"
-                    alt=""
-                    className="absolute inset-0 h-full w-full object-cover md:hidden motion-reduce:hidden"
-                  />
-                ) : null}
                 <video
-                  ref={heroVideoRef}
-                  className={`sp-hero-video pointer-events-none absolute inset-0 h-full w-full object-cover md:object-[80%_50%] motion-reduce:hidden ${heroAutoplayBlocked ? 'hidden' : ''}`}
+                  className="absolute inset-0 h-full w-full object-cover md:object-[80%_50%] motion-reduce:hidden"
                   autoPlay
                   muted
                   loop
                   playsInline
                   preload="auto"
                   tabIndex={-1}
-                  disablePictureInPicture
-                  controls={false}
                 >
                   <source media="(min-width: 768px)" src="/satoshi-pet/hero-desktop.mp4" type="video/mp4" />
                   <source src="/satoshi-pet/hero-mobile.mp4" type="video/mp4" />
