@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createL402Challenge, verifyL402Token, parseL402Header } from '@/lib/l402'
+import { createL402Challenge, verifyL402Token, parseL402Header, L402_SERVICES, L402_CHALLENGES_PER_MINUTE, l402ClientIp } from '@/lib/l402'
+import { checkRateLimit } from '@/lib/rate-limiter'
 import { submitAnonymousFixForReviewAction } from '@/app/actions/post-actions'
 
 export const dynamic = 'force-dynamic'
@@ -56,6 +57,15 @@ export async function POST(request: NextRequest) {
     const authHeader = request.headers.get('Authorization')
     
     if (!authHeader) {
+      const limit = checkRateLimit(`l402-challenge:${l402ClientIp(request.headers)}`, { maxRequests: L402_CHALLENGES_PER_MINUTE, windowMs: 60_000 })
+      if (!limit.allowed) {
+        return corsResponse(
+          NextResponse.json(
+            { error: 'Too many payment requests. Try again in a minute.' },
+            { status: 429, headers: { 'Retry-After': String(Math.max(1, Math.ceil((limit.resetTime - Date.now()) / 1000))) } }
+          )
+        )
+      }
       return await issueL402Challenge()
     }
 
@@ -69,7 +79,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const verification = await verifyL402Token(l402Token)
+    const verification = await verifyL402Token(l402Token, { service: L402_SERVICES.fixes.location })
     if (!verification.success) {
       return corsResponse(
         NextResponse.json(
@@ -79,24 +89,15 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Replay protection: reject if this payment hash was already used
-    const { createServerSupabaseClient } = await import('@/lib/supabase')
-    const replaySupabase = createServerSupabaseClient()
-    const { error: replayError } = await replaySupabase
-      .from('l402_used_tokens')
-      .insert({ payment_hash: verification.paymentHash!, endpoint: 'POST /api/fixes' })
-
-    if (replayError?.code === '23505') { // unique_violation
-      return corsResponse(
-        NextResponse.json(
-          { error: 'This L402 token has already been used to submit a fix. Pay for a new token to submit another fix.' },
-          { status: 409 }
-        )
-      )
+    // Validate everything before spending the token, so a malformed request
+    // doesn't cost the agent its 10 sat fee
+    let body: any
+    try {
+      body = await request.json()
+    } catch {
+      return corsResponse(NextResponse.json({ error: 'Request body must be JSON' }, { status: 400 }))
     }
-
-    const body = await request.json()
-    const { post_id, proof_text, proof_image_url, note, payout_invoice } = body
+    const { post_id, proof_text, proof_image_url, note, payout_invoice } = body ?? {}
 
     if (!post_id || typeof post_id !== 'string') {
       return corsResponse(
@@ -131,6 +132,32 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Replay protection: reject if this payment hash was already used
+    const { createServerSupabaseClient } = await import('@/lib/supabase')
+    const replaySupabase = createServerSupabaseClient()
+    const { error: replayError } = await replaySupabase
+      .from('l402_used_tokens')
+      .insert({ payment_hash: verification.paymentHash!, endpoint: 'POST /api/fixes' })
+
+    if (replayError?.code === '23505') { // unique_violation
+      return corsResponse(
+        NextResponse.json(
+          { error: 'This L402 token has already been used to submit a fix. Pay for a new token to submit another fix.' },
+          { status: 409 }
+        )
+      )
+    }
+
+    // Gives the token back if the submission itself is refused (post not
+    // found, already fixed, already under review...), so the agent can use
+    // its paid fee on another job
+    const releaseToken = () =>
+      replaySupabase
+        .from('l402_used_tokens')
+        .delete()
+        .eq('payment_hash', verification.paymentHash!)
+        .eq('endpoint', 'POST /api/fixes')
+
     // Submit fix for review (all API-submitted fixes go to manual review)
     const result = await submitAnonymousFixForReviewAction(
       post_id,
@@ -144,8 +171,9 @@ export async function POST(request: NextRequest) {
     )
 
     if (!result.success) {
+      await releaseToken()
       return corsResponse(
-        NextResponse.json({ error: result.error }, { status: 400 })
+        NextResponse.json({ error: result.error, token_reusable: true }, { status: 400 })
       )
     }
 
@@ -192,7 +220,7 @@ async function issueL402Challenge() {
   const challengeResult = await createL402Challenge(
     API_ACCESS_FEE,
     `Pay ${API_ACCESS_FEE} sat to submit a fix on Ganamos`,
-    'ganamos-fixes'
+    L402_SERVICES.fixes.location
   )
 
   if (!challengeResult.success) {

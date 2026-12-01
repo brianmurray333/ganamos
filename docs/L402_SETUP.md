@@ -119,3 +119,30 @@ The L402 implementation extends your existing anonymous posting system:
 - Posts appear in the same database table
 - Compatible with existing Lightning infrastructure
 - No changes needed to existing web app functionality
+
+## Root key: production requirements and rotation
+
+- In production the API refuses to issue invoices or accept tokens if
+  `L402_ROOT_KEY` is missing or still the public default. Use a random secret
+  of at least 32 characters (`openssl rand -hex 32`) and mark it **Sensitive**
+  in Vercel.
+- Every L402 token an agent holds (for polling, approving, claiming) is signed
+  with the root key. To rotate without breaking them:
+  1. Set `L402_ROOT_KEY_PREVIOUS` to the current key.
+  2. Set `L402_ROOT_KEY` to the new key and redeploy. New tokens use the new
+     key; old ones still verify.
+  3. Once open jobs from before the rotation are settled, remove
+     `L402_ROOT_KEY_PREVIOUS` and redeploy.
+
+## Endpoint binding and amount check
+
+- A token is only accepted by the endpoint it was paid for (`ganamos-posts`
+  or `ganamos-fixes`, the macaroon's signed location).
+- The Lightning node must report that the invoice paid at least the amount in
+  the macaroon's `amount` caveat.
+
+## MCP
+
+The same operations are exposed as an MCP server (Streamable HTTP) at
+`https://www.ganamos.earth/api/mcp`. Paid tools return the invoice and
+macaroon on the first call; call again with `macaroon` and `preimage`.
