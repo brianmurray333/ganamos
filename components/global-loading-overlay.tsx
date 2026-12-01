@@ -30,7 +30,10 @@ export function GlobalLoadingOverlay() {
     PAGES_WITH_OWN_LOADING.includes(pathname ?? "") ||
     pathname === "/map" ||
     pathname?.startsWith("/auth/") ||
-    pathname?.startsWith("/admin")
+    pathname?.startsWith("/admin") ||
+    // Satoshi Pet (satoshipet.com serves it at / and /leaderboard) needs no login
+    pathname?.startsWith("/satoshi-pet") ||
+    pathname === "/leaderboard"
 
   // Show loading while auth state is being determined
   const isLoading = (loading || !sessionLoaded) && !authTimeout

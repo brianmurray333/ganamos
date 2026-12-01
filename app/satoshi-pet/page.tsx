@@ -2,12 +2,13 @@
 
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent } from "@/components/ui/card"
 import { 
-  Cat, Zap, Wifi, Check, ArrowRight, 
+  Cat, Zap, Wifi, ArrowRight, 
   ChevronDown, Loader2, CheckCircle2, Bitcoin,
   Smartphone, Link2, Github, Wrench, Cpu,
   Download, ExternalLink, ShoppingCart, Printer, GitPullRequest,
@@ -245,29 +246,18 @@ export default function SatoshiPetPage() {
   const setupSteps = [
     {
       icon: <Smartphone className="h-5 w-5 text-white/40" aria-hidden="true" />,
-      title: "Create Your Account",
-      body: <>Go to <a href="https://ganamos.earth" className="text-[#F7931A] hover:underline">ganamos.earth</a> and sign up for a free account. This is where you&apos;ll manage your Bitcoin balance and connect with your pet.</>,
-      items: ["Create a new pet (give it a name, pick a type)"],
+      title: "Make an account",
+      body: <>Sign up free at <a href="https://ganamos.earth" className="text-[#F7931A] hover:underline">ganamos.earth</a> and add your pet.</>,
     },
     {
       icon: <Wifi className="h-5 w-5 text-white/40" aria-hidden="true" />,
-      title: "Connect Pet to WiFi",
-      body: <>Power on your device. It will create a WiFi network called &quot;SatoshiPet-Setup&quot;.</>,
-      items: [
-        "Connect to \"SatoshiPet-Setup\" from your phone or laptop",
-        "A portal will open: enter your home WiFi details",
-        "The device restarts and connects to your WiFi",
-      ],
+      title: "Connect to WiFi",
+      body: <>Turn the pet on, join the &quot;SatoshiPet-Setup&quot; network and enter your home WiFi.</>,
     },
     {
       icon: <Link2 className="h-5 w-5 text-white/40" aria-hidden="true" />,
-      title: "Pair Your Pet",
-      body: <>Your device will display a 6-character pairing code on screen.</>,
-      items: [
-        "On ganamos.earth, go to your pet's settings",
-        "Enter the pairing code to link your device",
-        "Done! Your Satoshi Pet is now connected",
-      ],
+      title: "Pair it",
+      body: <>Enter the 6-character code from the pet&apos;s screen in your pet&apos;s settings.</>,
     },
   ]
 
@@ -334,7 +324,7 @@ export default function SatoshiPetPage() {
       >
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
           <a href="/" className="flex items-center gap-2 shrink-0">
-            <img src="/images/bitcoin-logo.png" alt="" width={28} height={28} className="h-7 w-7 drop-shadow-[0_0_10px_rgba(247,147,26,0.6)]" />
+            <img src="/satoshi-pet-favicon.svg" alt="" width={32} height={32} className="h-8 w-8 drop-shadow-[0_0_10px_rgba(139,92,246,0.55)]" />
             <span className="font-bold text-lg tracking-tight hidden md:inline">Satoshi Pet</span>
           </a>
           <nav className="flex items-center gap-0.5 sm:gap-3" aria-label="Main">
@@ -345,12 +335,12 @@ export default function SatoshiPetPage() {
             >
               Setup
             </a>
-            <a
+            <Link
               href="/leaderboard"
               className="px-2 py-1.5 rounded-md text-sm text-white/70 hover:text-white hover:bg-white/10"
             >
               Leaderboard
-            </a>
+            </Link>
             <a
               href="#diy"
               onClick={(e) => goToSection(e, 'diy')}
@@ -479,18 +469,18 @@ export default function SatoshiPetPage() {
               </div>
             </section>
 
-            {/* How it works: one pinned device whose screen follows Earn → Play → Care as you scroll */}
+            {/* How it works: Earn, Play, Care */}
             <PetStory />
 
             {/* Setup Guide */}
             <section ref={setupRef} id="setup" className="py-16 sm:py-24 scroll-mt-20">
               <div className="max-w-3xl mx-auto px-4">
-                <div className="text-center mb-12">
-                  <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-3">Setup Guide</h2>
-                  <p className="text-white/60">Get your Satoshi Pet connected in minutes</p>
+                <div className="text-center mb-10">
+                  <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-3">Setup</h2>
+                  <p className="text-white/60">Three steps, a few minutes.</p>
                 </div>
 
-                <ol className="relative space-y-10 before:absolute before:left-6 before:top-3 before:bottom-3 before:w-px before:bg-gradient-to-b before:from-[#F7931A]/60 before:to-white/10">
+                <ol className="relative space-y-8 before:absolute before:left-6 before:top-3 before:bottom-3 before:w-px before:bg-gradient-to-b before:from-[#F7931A]/60 before:to-white/10">
                   {setupSteps.map((s, i) => (
                     <li key={s.title} className="relative flex gap-6">
                       <div className="relative z-10 flex-shrink-0 w-12 h-12 rounded-full bg-[#0b0c12] ring-1 ring-[#F7931A]/50 text-[#F7931A] flex items-center justify-center font-bold text-lg shadow-[0_0_20px_rgba(247,147,26,0.25)]">
@@ -501,15 +491,7 @@ export default function SatoshiPetPage() {
                           {s.icon}
                           {s.title}
                         </h3>
-                        <p className="text-white/60 mb-3">{s.body}</p>
-                        <ul className="space-y-2 text-sm text-white/60">
-                          {s.items.map((item) => (
-                            <li key={item} className="flex items-start gap-2">
-                              <Check className="h-4 w-4 mt-0.5 shrink-0 text-[#F7931A]" aria-hidden="true" />
-                              {item}
-                            </li>
-                          ))}
-                        </ul>
+                        <p className="text-white/60">{s.body}</p>
                       </div>
                     </li>
                   ))}
@@ -943,7 +925,7 @@ export default function SatoshiPetPage() {
       <footer className="border-t border-white/10 text-white/55 py-10">
         <div className="max-w-6xl mx-auto px-4 text-center">
           <div className="flex items-center justify-center gap-2 mb-4">
-            <img src="/images/bitcoin-logo.png" alt="" width={22} height={22} className="h-[22px] w-[22px]" />
+            <img src="/satoshi-pet-favicon.svg" alt="" width={24} height={24} className="h-6 w-6" />
             <span className="font-semibold text-white">Satoshi Pet</span>
           </div>
           <p className="text-sm mb-4">

@@ -30,9 +30,11 @@ export const metadata: Metadata = {
   title: "Ganamos! Bitcoin-Powered Job Marketplace",
   description: "Humans or agents post tasks with Bitcoin rewards complete them to earn sats. Autonomous bounty platform using Lightning Network micropayments and L402 protocol. No account required.",
   keywords: ["AI agent marketplace", "bounty platform", "Bitcoin jobs", "Lightning Network", "L402 protocol", "autonomous agent", "task economy", "earn Bitcoin"],
+  // Via metadata (not hand-written <link>s) so a section layout like
+  // /satoshi-pet can replace them with its own icons
   icons: {
-    icon: "/favicon.png",
-    apple: "/favicon.png",
+    icon: [{ url: "/favicon.png", type: "image/png", sizes: "48x48" }],
+    apple: "/icon-512x512.png",
   },
 }
 
@@ -55,8 +57,6 @@ export default function RootLayout({
   return (
     <html lang="en" className={pacifico.variable} suppressHydrationWarning>
       <head>
-        <link rel="icon" href="/favicon.png" type="image/png" sizes="48x48" />
-        <link rel="apple-touch-icon" href="/icon-512x512.png" />
         <style dangerouslySetInnerHTML={{ __html: LAUNCH_SPLASH_CSS }} />
         <script dangerouslySetInnerHTML={{ __html: LAUNCH_SPLASH_SCRIPT }} />
         <link rel="preload" href="/splash/launch-icon.png" as="image" />
