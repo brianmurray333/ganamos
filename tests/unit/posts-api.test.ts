@@ -29,7 +29,8 @@ import {
 } from './helpers/posts-api-mocks'
 
 // Mock all external dependencies
-vi.mock('@/lib/l402', () => ({
+vi.mock('@/lib/l402', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/l402')>()),
   createL402Challenge: vi.fn(),
   verifyL402Token: vi.fn(),
   parseL402Header: vi.fn(),
@@ -106,162 +107,6 @@ describe('POST /api/posts Integration Tests', () => {
   afterEach(() => {
     process.env.NODE_ENV = originalNodeEnv
     vi.restoreAllMocks()
-  })
-
-  describe('GET /api/posts - API Documentation', () => {
-    it('should return API documentation without authentication', async () => {
-      const { GET } = await import('@/app/api/posts/route')
-      
-      const request = {
-        method: 'GET',
-        headers: new Headers(),
-      } as any
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(data).toHaveProperty('message')
-      expect(data.message).toBe('Posts API endpoint')
-    })
-
-    it('should return endpoint descriptions in documentation', async () => {
-      const { GET } = await import('@/app/api/posts/route')
-      
-      const request = {
-        method: 'GET',
-        headers: new Headers(),
-      } as any
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data).toHaveProperty('endpoints')
-      expect(data.endpoints).toHaveProperty('POST /api/posts')
-      expect(data.endpoints).toHaveProperty('GET /api/posts')
-      expect(data.endpoints['POST /api/posts']).toContain('L402 payment')
-      expect(data.endpoints['GET /api/posts']).toBeDefined()
-    })
-
-    it('should return accurate L402 payment information', async () => {
-      const { GET } = await import('@/app/api/posts/route')
-      
-      const request = {
-        method: 'GET',
-        headers: new Headers(),
-      } as any
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data).toHaveProperty('l402_info')
-      expect(data.l402_info).toHaveProperty('api_fee', '10 sats (fixed)')
-      expect(data.l402_info).toHaveProperty('job_reward')
-      expect(data.l402_info.job_reward).toContain('minimum: 0 sats')
-      expect(data.l402_info.job_reward).toContain('default: 1000 sats')
-      expect(data.l402_info).toHaveProperty('total_cost')
-      expect(data.l402_info.total_cost).toContain('Job reward + 10 sats API fee')
-      expect(data.l402_info).toHaveProperty('currency', 'satoshis')
-      expect(data.l402_info).toHaveProperty('documentation')
-    })
-
-    it('should include L402 documentation link', async () => {
-      const { GET } = await import('@/app/api/posts/route')
-      
-      const request = {
-        method: 'GET',
-        headers: new Headers(),
-      } as any
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.l402_info.documentation).toBe('https://docs.lightning.engineering/the-lightning-network/l402')
-    })
-
-    it('should include CORS headers in development mode', async () => {
-      process.env.NODE_ENV = 'development'
-      
-      const { GET } = await import('@/app/api/posts/route')
-      
-      const request = {
-        method: 'GET',
-        headers: new Headers(),
-      } as any
-
-      const response = await GET(request)
-
-      expectCorsHeadersPresent(response)
-    })
-
-    it('should not include CORS headers in production mode', async () => {
-      process.env.NODE_ENV = 'production'
-      
-      const { GET } = await import('@/app/api/posts/route')
-      
-      const request = {
-        method: 'GET',
-        headers: new Headers(),
-      } as any
-
-      const response = await GET(request)
-
-      expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull()
-      expect(response.headers.get('Access-Control-Allow-Methods')).toBeNull()
-      expect(response.headers.get('Access-Control-Allow-Headers')).toBeNull()
-    })
-
-    it('should not require any authentication headers', async () => {
-      const { GET } = await import('@/app/api/posts/route')
-      
-      // Request without any auth headers
-      const request = {
-        method: 'GET',
-        headers: new Headers(),
-      } as any
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(data).toHaveProperty('message')
-      expect(data).toHaveProperty('endpoints')
-      expect(data).toHaveProperty('l402_info')
-    })
-
-    it('should return consistent response structure across multiple calls', async () => {
-      const { GET } = await import('@/app/api/posts/route')
-      
-      const request1 = { method: 'GET', headers: new Headers() } as any
-      const request2 = { method: 'GET', headers: new Headers() } as any
-
-      const [response1, response2] = await Promise.all([
-        GET(request1),
-        GET(request2),
-      ])
-
-      const [data1, data2] = await Promise.all([
-        response1.json(),
-        response2.json(),
-      ])
-
-      expect(response1.status).toBe(200)
-      expect(response2.status).toBe(200)
-      expect(data1).toEqual(data2)
-    })
-
-    it('should include content-type application/json header', async () => {
-      const { GET } = await import('@/app/api/posts/route')
-      
-      const request = {
-        method: 'GET',
-        headers: new Headers(),
-      } as any
-
-      const response = await GET(request)
-
-      expect(response.headers.get('content-type')).toContain('application/json')
-    })
   })
 
   describe('L402 Payment Challenge Flow', () => {
@@ -654,6 +499,7 @@ describe('POST /api/posts Integration Tests', () => {
       // API uses location as city when both are provided (see route.ts line 140)
       expect(postActions.createFundedAnonymousPostAction).toHaveBeenCalledWith({
         description: 'Fix streetlight',
+        title: mockPostData.title ?? null,
         reward: 1500,
         image_url: 'https://example.com/image.jpg',
         has_image: true,
@@ -1114,6 +960,7 @@ describe('POST /api/posts Integration Tests', () => {
 
       expect(postActions.createFundedAnonymousPostAction).toHaveBeenCalledWith({
         description: 'Fix issue',
+        title: null,
         reward: 1000,
         image_url: null,
         has_image: false,
@@ -1126,281 +973,42 @@ describe('POST /api/posts Integration Tests', () => {
       })
     })
   })
-})
 
-describe('GET /api/posts Integration Tests', () => {
-  const originalNodeEnv = process.env.NODE_ENV
+  describe('Agent API additions', () => {
+    const paid = () => {
+      vi.mocked(l402.parseL402Header).mockReturnValue({ macaroon: 'mac', preimage: 'pre' } as any)
+      vi.mocked(l402.verifyL402Token).mockResolvedValue({
+        success: true,
+        paymentHash: 'hash-agent',
+        macaroon: { identifier: 'hash-agent', location: 'ganamos-posts', signature: 's', caveats: [{ condition: 'amount', value: '1010' }] },
+      } as any)
+      mockInsert.mockResolvedValue({ error: null })
+      vi.mocked(postActions.createFundedAnonymousPostAction).mockResolvedValue({ success: true, postId: 'p1' })
+    }
 
-  beforeEach(() => {
-    vi.clearAllMocks()
-    process.env.NODE_ENV = 'production'
-  })
-
-  afterEach(() => {
-    process.env.NODE_ENV = originalNodeEnv
-    vi.restoreAllMocks()
-  })
-
-  // Helper to create mock GET request
-  function createMockGetRequest(): NextRequest {
-    return {
-      method: 'GET',
-      headers: new Headers(),
-    } as any
-  }
-
-  describe('API Documentation Response', () => {
-    it('should return 200 status with API documentation', async () => {
-      const request = createMockGetRequest()
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(data).toHaveProperty('message', 'Posts API endpoint')
-      expect(data).toHaveProperty('endpoints')
-      expect(data).toHaveProperty('l402_info')
+    it('passes an explicit title through to the stored post', async () => {
+      paid()
+      await POST(createMockRequest({ description: 'Pick up litter in the park', title: 'Park cleanup', reward: 1000 }, 'L402 mac:pre'))
+      expect(postActions.createFundedAnonymousPostAction).toHaveBeenCalledWith(expect.objectContaining({ title: 'Park cleanup' }))
     })
 
-    it('should list available endpoints', async () => {
-      const request = createMockGetRequest()
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.endpoints).toHaveProperty('POST /api/posts')
-      expect(data.endpoints).toHaveProperty('GET /api/posts')
-      expect(data.endpoints).toHaveProperty('GET /api/posts/{id}')
+    it('only accepts tokens issued for the posts endpoint', async () => {
+      paid()
+      await POST(createMockRequest({ description: 'x', reward: 1000 }, 'L402 mac:pre'))
+      expect(l402.verifyL402Token).toHaveBeenCalledWith(expect.anything(), { service: 'ganamos-posts' })
     })
 
-    it('should include L402 configuration details', async () => {
-      const request = createMockGetRequest()
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.l402_info).toEqual({
-        api_fee: '10 sats (fixed)',
-        job_reward: 'Variable (minimum: 0 sats, default: 1000 sats)',
-        total_cost: 'Job reward + 10 sats API fee',
-        currency: 'satoshis',
-        documentation: 'https://docs.lightning.engineering/the-lightning-network/l402'
-      })
-    })
-
-    it('should return valid JSON structure', async () => {
-      const request = createMockGetRequest()
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data).toMatchObject({
-        message: expect.any(String),
-        endpoints: expect.any(Object),
-        l402_info: expect.objectContaining({
-          api_fee: expect.any(String),
-          job_reward: expect.any(String),
-          total_cost: expect.any(String),
-          currency: expect.any(String),
-          documentation: expect.any(String),
-        })
-      })
-    })
-  })
-
-  describe('Authentication Requirements', () => {
-    it('should not require Authorization header for GET requests', async () => {
-      const request = createMockGetRequest()
-      const response = await GET(request)
-
-      expect(response.status).toBe(200)
-      expect(response.headers.get('WWW-Authenticate')).toBeNull()
-    })
-
-    it('should return documentation even with invalid Authorization header', async () => {
-      const headers = new Headers()
-      headers.set('Authorization', 'Bearer invalid-token')
-      
-      const request = {
-        method: 'GET',
-        headers,
-      } as any
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(data).toHaveProperty('message', 'Posts API endpoint')
-    })
-
-    it('should return documentation with valid L402 token present', async () => {
-      const mockToken = createMockL402Token()
-      const headers = new Headers()
-      headers.set('Authorization', createL402AuthHeader(mockToken))
-      
-      const request = {
-        method: 'GET',
-        headers,
-      } as any
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(data).toHaveProperty('message', 'Posts API endpoint')
-      
-      // Verify L402 verification was not called for GET
-      expect(l402.verifyL402Token).not.toHaveBeenCalled()
-    })
-  })
-
-  describe('CORS Headers', () => {
-    it('should include CORS headers in development mode', async () => {
-      process.env.NODE_ENV = 'development'
-
-      const request = createMockGetRequest()
-      const response = await GET(request)
-
-      expectCorsHeadersPresent(response)
-      expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
-      expect(response.headers.get('Access-Control-Allow-Methods')).toBe('GET, POST, OPTIONS')
-      expect(response.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type, Authorization')
-    })
-
-    it('should not include CORS headers in production mode', async () => {
-      process.env.NODE_ENV = 'production'
-
-      const request = createMockGetRequest()
-      const response = await GET(request)
-
-      expect(response.status).toBe(200)
-      expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull()
-      expect(response.headers.get('Access-Control-Allow-Methods')).toBeNull()
-      expect(response.headers.get('Access-Control-Allow-Headers')).toBeNull()
-    })
-
-    it('should handle different NODE_ENV values correctly', async () => {
-      const testEnvs = ['development', 'test', 'staging', 'production']
-
-      for (const env of testEnvs) {
-        process.env.NODE_ENV = env
-        const request = createMockGetRequest()
-        const response = await GET(request)
-
-        expect(response.status).toBe(200)
-        
-        if (env === 'development') {
-          expectCorsHeadersPresent(response)
-        } else {
-          expect(response.headers.get('Access-Control-Allow-Origin')).toBeNull()
-        }
+    it('caps unpaid challenges per IP', async () => {
+      vi.mocked(l402.createL402Challenge).mockResolvedValue({ success: true, challenge: { macaroon: 'm', invoice: 'lnbc' } })
+      const req = () => {
+        const r = createMockRequest({ description: 'x', reward: 1 })
+        r.headers.set('x-forwarded-for', '203.0.113.77')
+        return r
       }
-    })
-  })
-
-  describe('Response Content Type', () => {
-    it('should return JSON content type', async () => {
-      const request = createMockGetRequest()
-      const response = await GET(request)
-
-      const contentType = response.headers.get('Content-Type')
-      expect(contentType).toContain('application/json')
-    })
-
-    it('should return parseable JSON body', async () => {
-      const request = createMockGetRequest()
-      const response = await GET(request)
-
-      // Should not throw when parsing
-      const data = await response.json()
-      expect(data).toBeDefined()
-      expect(typeof data).toBe('object')
-    })
-  })
-
-  describe('Error Handling', () => {
-    it('should handle GET request errors gracefully', async () => {
-      // Create a request that will cause an error
-      const request = {
-        method: 'GET',
-        headers: null as any, // Invalid headers
-      } as any
-
-      const response = await GET(request)
-
-      // Should still return a response (error handling should catch it)
-      expect(response).toBeDefined()
-    })
-  })
-
-  describe('Integration Tests', () => {
-    it('should provide consistent API information across multiple GET requests', async () => {
-      const request1 = createMockGetRequest()
-      const request2 = createMockGetRequest()
-
-      const response1 = await GET(request1)
-      const response2 = await GET(request2)
-
-      const data1 = await response1.json()
-      const data2 = await response2.json()
-
-      expect(data1).toEqual(data2)
-      expect(data1.l402_info.api_fee).toBe(data2.l402_info.api_fee)
-    })
-
-    it('should not trigger any database operations', async () => {
-      const request = createMockGetRequest()
-      await GET(request)
-
-      // GET should not call any post-creation actions
-      expect(postActions.createFundedAnonymousPostAction).not.toHaveBeenCalled()
-    })
-
-    it('should not trigger Lightning Network operations', async () => {
-      const request = createMockGetRequest()
-      await GET(request)
-
-      // GET should not create invoices or check payments
-      expect(lightning.createInvoice).not.toHaveBeenCalled()
-      expect(lightning.checkInvoice).not.toHaveBeenCalled()
-    })
-
-    it('should not trigger L402 challenge creation', async () => {
-      const request = createMockGetRequest()
-      await GET(request)
-
-      // GET should not create L402 challenges
-      expect(l402.createL402Challenge).not.toHaveBeenCalled()
-    })
-  })
-
-  describe('Documentation Content Accuracy', () => {
-    it('should accurately reflect API_ACCESS_FEE constant', async () => {
-      const request = createMockGetRequest()
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.l402_info.api_fee).toBe(`${API_ACCESS_FEE} sats (fixed)`)
-    })
-
-    it('should accurately reflect MIN_JOB_REWARD constant', async () => {
-      const request = createMockGetRequest()
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.l402_info.job_reward).toContain(`minimum: ${MIN_JOB_REWARD} sats`)
-    })
-
-    it('should accurately reflect DEFAULT_JOB_REWARD constant', async () => {
-      const request = createMockGetRequest()
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.l402_info.job_reward).toContain(`default: ${DEFAULT_JOB_REWARD} sats`)
-    })
-
-    it('should include correct L402 documentation link', async () => {
-      const request = createMockGetRequest()
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.l402_info.documentation).toBe('https://docs.lightning.engineering/the-lightning-network/l402')
+      const statuses: number[] = []
+      for (let i = 0; i < 21; i++) statuses.push((await POST(req())).status)
+      expect(statuses.slice(0, 20).every((st) => st === 402)).toBe(true)
+      expect(statuses[20]).toBe(429)
     })
   })
 })

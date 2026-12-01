@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createL402Challenge, verifyL402Token, parseL402Header, createL402Headers } from '@/lib/l402'
+import { createL402Challenge, verifyL402Token, parseL402Header, createL402Headers, L402_SERVICES, L402_CHALLENGES_PER_MINUTE, l402ClientIp } from '@/lib/l402'
+import { checkRateLimit } from '@/lib/rate-limiter'
 import { createFundedAnonymousPostAction } from '@/app/actions/post-actions'
 import { v4 as uuidv4 } from '@/lib/uuid'
 
@@ -35,6 +36,13 @@ export async function POST(request: NextRequest) {
     
     // If no Authorization header, issue L402 challenge
     if (!authHeader) {
+      const limit = checkRateLimit(`l402-challenge:${l402ClientIp(request.headers)}`, { maxRequests: L402_CHALLENGES_PER_MINUTE, windowMs: 60_000 })
+      if (!limit.allowed) {
+        return NextResponse.json(
+          { error: 'Too many payment requests. Try again in a minute.' },
+          { status: 429, headers: { 'Retry-After': String(Math.max(1, Math.ceil((limit.resetTime - Date.now()) / 1000))) } }
+        )
+      }
       // Parse request body to get job reward
       const body = await request.json()
       const { reward } = body
@@ -61,7 +69,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify L402 token
-    const verification = await verifyL402Token(l402Token)
+    const verification = await verifyL402Token(l402Token, { service: L402_SERVICES.posts.location })
     if (!verification.success) {
       const verificationErrorResponse = NextResponse.json(
         { error: `L402 verification failed: ${verification.error}` },
@@ -159,6 +167,7 @@ export async function POST(request: NextRequest) {
     // Create the post using existing logic
     const postResult = await createFundedAnonymousPostAction({
       description,
+      title: typeof title === 'string' ? title : null,
       reward: jobReward, // Use the validated job reward
       image_url: image_url || null,
       has_image: typeof image_url === 'string' && image_url.length > 0,
@@ -229,7 +238,7 @@ async function issueL402Challenge(totalAmount: number, jobReward: number) {
   const challengeResult = await createL402Challenge(
     totalAmount,
     `Pay ${totalAmount} sats to post job on Ganamos (${jobReward} reward + ${API_ACCESS_FEE} API fee)`,
-    'ganamos-posts'
+    L402_SERVICES.posts.location
   )
 
   if (!challengeResult.success) {
@@ -273,41 +282,86 @@ async function issueL402Challenge(totalAmount: number, jobReward: number) {
 }
 
 /**
- * GET /api/posts - Get posts (no L402 required for reading)
- * This could be used to list recent posts created via the API
+ * GET /api/posts - List open jobs (no payment or auth)
+ *
+ * Public jobs only: not fixed, not deleted, not expired, not awaiting review,
+ * and not in a private group. Only public fields are returned.
+ *
+ * Query: limit (1-50, default 20), offset, unclaimed=true, min_reward, q (title search)
  */
+const JOB_FIELDS = 'id, title, description, reward, location, city, latitude, longitude, image_url, created_at, expires_at, claimed'
+
 export async function GET(request: NextRequest) {
-  // For now, just return a simple message
-  // You could extend this to return recent posts, filtered posts, etc.
-  const response = NextResponse.json({
-    message: 'Posts API endpoint',
-    endpoints: {
-      'POST /api/posts': 'Create a new post (requires L402 payment)',
-      'GET /api/posts/{id}': 'Poll post status (reuse your L402 token, no extra payment)',
-      'POST /api/posts/{id}/approve': 'Approve a submitted fix (reuse your L402 token)',
-      'POST /api/posts/{id}/reject': 'Reject a submitted fix (reuse your L402 token, optional { reason })',
-      'GET /api/posts': 'API docs (this page)',
-    },
-    l402_info: {
-      api_fee: `${API_ACCESS_FEE} sats (fixed)`,
-      job_reward: `Variable (minimum: ${MIN_JOB_REWARD} sats, default: ${DEFAULT_JOB_REWARD} sats)`,
-      total_cost: `Job reward + ${API_ACCESS_FEE} sats API fee`,
-      currency: 'satoshis',
-      documentation: 'https://docs.lightning.engineering/the-lightning-network/l402'
-    },
-    status_polling: 'After creating a post, reuse your L402 token (Authorization header) to GET /api/posts/{id} for status updates. No additional payment required — the token is a persistent bearer instrument.',
-    fix_management: 'When a fix is submitted (status changes to under_review), use POST /api/posts/{id}/approve or POST /api/posts/{id}/reject to manage it. Approval triggers automatic reward payout if the fixer provided a payout_invoice.',
-    replay_protection: 'Each L402 token can only be used once to create a post. Attempting to reuse a token returns 409 Conflict with the existing post ID.',
-  })
-  
-  // Add CORS headers for development only
-  if (process.env.NODE_ENV === 'development') {
-    response.headers.set('Access-Control-Allow-Origin', '*')
-    response.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-    response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+  const params = request.nextUrl.searchParams
+  const int = (v: string | null, def: number, min: number, max: number) => {
+    const n = Number.parseInt(v ?? '', 10)
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def
   }
-  
-  return response
+  const limit = int(params.get('limit'), 20, 1, 50)
+  const offset = int(params.get('offset'), 0, 0, 10_000)
+  const minReward = int(params.get('min_reward'), 0, 0, Number.MAX_SAFE_INTEGER)
+  const unclaimed = params.get('unclaimed') === 'true' || params.get('unclaimed') === '1'
+  const q = (params.get('q') ?? '').trim().slice(0, 80)
+
+  try {
+    const { createServerSupabaseClient } = await import('@/lib/supabase')
+    const supabase = createServerSupabaseClient()
+    let query = supabase
+      .from('posts')
+      .select(JOB_FIELDS, { count: 'exact' })
+      .eq('fixed', false)
+      .is('deleted_at', null)
+      .is('group_id', null)
+      .not('under_review', 'is', true)
+      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+      .order('created_at', { ascending: false })
+      .range(offset, offset + limit - 1)
+    if (minReward > 0) query = query.gte('reward', minReward)
+    if (unclaimed) query = query.not('claimed', 'is', true)
+    if (q) query = query.ilike('title', `%${q.replace(/[%_,()]/g, ' ')}%`)
+
+    const { data, count, error } = await query
+    if (error) {
+      console.error('GET /api/posts:', error)
+      return NextResponse.json({ error: 'Failed to load jobs' }, { status: 500 })
+    }
+
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.ganamos.earth'
+    return NextResponse.json(
+      {
+        // Shape documented in openapi.json (PostSummary) and on docs.ganamos.earth
+        posts: (data ?? []).map((p: any) => ({
+          id: p.id,
+          title: p.title,
+          description: p.description,
+          reward: p.reward,
+          location: p.location || p.city || null,
+          latitude: p.latitude ?? null,
+          longitude: p.longitude ?? null,
+          image_url: p.image_url || null,
+          claimed: !!p.claimed,
+          fixed: false,
+          created_at: p.created_at,
+          expires_at: p.expires_at ?? null,
+          url: `${appUrl}/post/${p.id}`,
+        })),
+        total: count ?? null,
+        limit,
+        offset,
+        next_offset: (data?.length ?? 0) === limit ? offset + limit : null,
+        how_to: {
+          post_a_job: 'POST /api/posts with { description, reward } -> 402 + Lightning invoice -> pay -> retry with Authorization: L402 <macaroon>:<preimage>',
+          submit_a_fix: 'POST /api/fixes with { post_id, proof_text | proof_image_url, payout_invoice } -> 402 (10 sat) -> pay -> retry with the L402 header',
+          mcp: `${appUrl}/api/mcp`,
+          openapi: `${appUrl}/openapi.json`,
+        },
+      },
+      { headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=30' } }
+    )
+  } catch (error) {
+    console.error('GET /api/posts:', error)
+    return NextResponse.json({ error: 'Failed to load jobs' }, { status: 500 })
+  }
 }
 
 // Handle CORS preflight requests (development only)

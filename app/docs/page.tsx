@@ -250,6 +250,7 @@ export default function DocsPage() {
             <InfoRow label="Protocol" value="L402 (HTTP 402 + Lightning Network)" />
             <InfoRow label="Format" value="JSON" />
             <InfoRowLink label="OpenAPI" href="https://www.ganamos.earth/openapi.json" text="openapi.json" />
+            <InfoRow label="MCP server" value="https://www.ganamos.earth/api/mcp (Streamable HTTP)" />
             <InfoRowLink label="MCP Card" href="https://www.ganamos.earth/.well-known/mcp.json" text=".well-known/mcp.json" />
           </div>
 
