@@ -310,7 +310,8 @@ export async function getCurrentLocationWithName(options?: {
   preferCached?: boolean // When true, returns cached location without calling browser API if cache is fresh (< 4 hours)
   /**
    * Never show the browser's permission prompt: use the live position only
-   * if the browser already grants it, otherwise the saved location (any age)
+   * if the browser already grants it, otherwise the saved location (kept up to ~6 months;
+   * older is too stale for travel times)
    * or null. For background extras like travel times on job cards. iOS
    * home-screen apps don't reliably keep the permission between launches, so
    * asking from the feed meant a prompt on most launches.
