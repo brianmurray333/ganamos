@@ -532,7 +532,7 @@ export default function ProfilePage() {
   const hasPet = connectedDevices.length > 0 || cachedPet;
 
   return (
-    <div className="min-h-screen bg-white dark:bg-background">
+    <div className="classic-corners min-h-screen bg-white dark:bg-background">
       <div className="container px-4 pt-6 mx-auto max-w-md pb-[calc(82px+env(safe-area-inset-bottom)+1.5rem)] lg:pb-8">
         
         {/* Profile Card - Airbnb Style */}

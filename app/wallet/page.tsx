@@ -381,7 +381,7 @@ export default function WalletPage() {
   }
 
   return (
-    <div className="container max-w-md mx-auto pt-6 px-4">
+    <div className="classic-corners container max-w-md mx-auto pt-6 px-4">
       {/* Connected wallet card */}
       {nwcStatus?.hasNWCWallet && nwcStatus.wallet && (
         <div className={animateNwc ? "animate-in fade-in duration-500 ease-out" : undefined}>

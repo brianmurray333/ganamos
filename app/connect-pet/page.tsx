@@ -13,6 +13,12 @@ import { OwlIcon } from "@/components/icons/owl-icon"
 import Image from "next/image"
 import { toast } from "@/components/ui/toast"
 
+// Pets show a 6-character code of capital letters and digits. Typing is
+// forgiving: lowercase becomes uppercase and spaces/dashes are dropped.
+const PAIRING_CODE_LENGTH = 6
+const cleanPairingCode = (raw: string) =>
+  raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, PAIRING_CODE_LENGTH)
+
 export default function ConnectPetPage() {
   const router = useRouter()
   const { profile, activeUserId, user, isConnectedAccount } = useAuth()
@@ -116,7 +122,7 @@ export default function ConnectPetPage() {
     if (step === 'get-started') return true
     if (step === 'choose-pet') return selectedPet
     if (step === 'name-pet') return petName.trim().length > 0
-    if (step === 'connect-device') return deviceCode.length === 6
+    if (step === 'connect-device') return deviceCode.length === PAIRING_CODE_LENGTH
     return false
   }
 
@@ -331,6 +337,19 @@ export default function ConnectPetPage() {
           {step === 'connect-device' && (
             <div className="space-y-6">
               {/* Pet Visual */}
+              {showCodeEntry ? (
+                /* Compact while typing the code, so the field and the Connect
+                   button fit above the keyboard */
+                <div className="flex items-center justify-center gap-phi-3">
+                  <div className="flex h-[55px] w-[55px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-blue-500">
+                    {getPetIcon(selectedPet, 34)}
+                  </div>
+                  <div className="text-left">
+                    <p className="text-phi-lg font-semibold">{petName}</p>
+                    <p className="text-phi-sm text-muted-foreground">Ready to connect</p>
+                  </div>
+                </div>
+              ) : (
               <div className="text-center">
                 <div className="relative mx-auto mb-4" style={{ width: '128px', height: '128px' }}>
                   {/* Sonar Rings */}
@@ -346,6 +365,7 @@ export default function ConnectPetPage() {
                 <p className="text-lg font-medium">{petName}</p>
                 <p className="text-sm text-foreground animate-pulse">Ready to connect</p>
               </div>
+              )}
 
               {!showCodeEntry ? (
                 /* Initial Options */
@@ -367,25 +387,49 @@ export default function ConnectPetPage() {
                   </Button>
                 </div>
               ) : (
-                /* Code Entry */
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Input
-                      id="deviceCode"
-                      value={deviceCode}
-                      onChange={(e) => setDeviceCode(e.target.value.toUpperCase())}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && deviceCode.length === 6) {
-                          handleConnect()
-                        }
-                      }}
-                      placeholder="Enter pairing code"
-                      maxLength={6}
-                      className="text-center text-l tracking-widest font-mono"
-                      autoFocus
-                      enterKeyHint="done"
-                    />
-                  </div>
+                /* Code entry: the Connect button sits right under the field so
+                   the on-screen keyboard never covers it */
+                <div className="space-y-phi-3">
+                  <Input
+                    id="deviceCode"
+                    value={deviceCode}
+                    onChange={(e) => setDeviceCode(cleanPairingCode(e.target.value))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && canProceed() && !isConnecting) handleConnect()
+                    }}
+                    placeholder="Pairing code"
+                    aria-label="Pairing code from your pet's screen"
+                    maxLength={PAIRING_CODE_LENGTH}
+                    className="h-12 text-center font-mono text-lg uppercase tracking-[0.3em]"
+                    autoFocus
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    enterKeyHint="go"
+                  />
+                  <p className="text-center text-phi-sm text-muted-foreground">
+                    {deviceCode.length < PAIRING_CODE_LENGTH
+                      ? `The ${PAIRING_CODE_LENGTH}-character code on your pet's screen (${deviceCode.length}/${PAIRING_CODE_LENGTH})`
+                      : "Looks good"}
+                  </p>
+                  <Button
+                    onClick={handleConnect}
+                    disabled={isConnecting || !canProceed()}
+                    className="w-full h-12 text-lg text-white"
+                  >
+                    {isConnecting ? (
+                      <div className="flex items-center space-x-2">
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                        <span>Connecting {petName}...</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center space-x-2">
+                        <Wifi className="h-5 w-5" />
+                        <span>Connect {petName}</span>
+                      </div>
+                    )}
+                  </Button>
                 </div>
               )}
             </div>
@@ -394,25 +438,7 @@ export default function ConnectPetPage() {
 
         {/* Bottom Action Button */}
         <div className="mt-auto pb-32">
-          {step === 'connect-device' && showCodeEntry ? (
-            <Button 
-              onClick={handleConnect} 
-              disabled={isConnecting || !canProceed()}
-              className="w-full h-12 text-lg text-white"
-            >
-              {isConnecting ? (
-                <div className="flex items-center space-x-2">
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                  <span>Connecting {petName}...</span>
-                </div>
-              ) : (
-                <div className="flex items-center space-x-2">
-                  <Wifi className="h-5 w-5" />
-                  <span>Connect {petName}</span>
-                </div>
-              )}
-            </Button>
-          ) : step !== 'connect-device' ? (
+          {step !== 'connect-device' ? (
             <Button 
               onClick={handleNext} 
               disabled={!canProceed()}
