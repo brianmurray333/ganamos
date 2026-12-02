@@ -340,3 +340,12 @@ img[data-fade="cached"] {
   .animate-image-in, img[data-fade="cached"] { animation: none; }
   .image-frame:has(> img[data-fade="pending"]) { animation: none; }
 }
+
+/* Wallet and profile keep the corners from before the harmony pass
+   (8px cards, 6px buttons instead of 13px and pills). Buttons read
+   --btn-radius / --btn-radius-xl and default to pills elsewhere. */
+.classic-corners {
+  --radius: 0.5rem;
+  --btn-radius: calc(0.5rem - 2px);
+  --btn-radius-xl: 0.5rem;
+}
