@@ -6,7 +6,7 @@ import { useAuth } from "@/components/auth-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { X, Cat, Dog, Rabbit, Squirrel, Turtle, Trash2, Check, ArrowLeft } from "lucide-react"
+import { Cat, Dog, Rabbit, Squirrel, Turtle, Trash2, Check, ArrowLeft } from "lucide-react"
 import { OwlIcon } from "@/components/icons/owl-icon"
 import { toast } from "@/components/ui/toast"
 import { LoadingSpinner } from "@/components/loading-spinner"
@@ -78,14 +78,14 @@ export default function PetSettingsPage() {
     }
   }, [petName, petType, device])
 
-  const getPetIcon = (type: string, size: number = 80) => {
-    const iconProps = { size, color: "white", strokeWidth: 1.5 }
+  const getPetIcon = (type: string, size: number = 80, color: string = "white") => {
+    const iconProps = { size, color, strokeWidth: 1.5 }
     switch (type) {
       case 'dog': return <Dog {...iconProps} />
       case 'rabbit': return <Rabbit {...iconProps} />
       case 'squirrel': return <Squirrel {...iconProps} />
       case 'turtle': return <Turtle {...iconProps} />
-      case 'owl': return <OwlIcon size={size} color="white" />
+      case 'owl': return <OwlIcon size={size} color={color} />
       default: return <Cat {...iconProps} />
     }
   }
@@ -195,122 +195,102 @@ export default function PetSettingsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <div className="max-w-md mx-auto">
-        <div className="flex items-center justify-between p-4">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => router.back()}
-          >
-            <ArrowLeft className="h-5 w-5" />
+    // One screen on a phone: header, pet, name, type, then the danger zone
+    // pinned to the bottom. Vertical rhythm uses the phi scale (8/13/21/34).
+    <div className="flex min-h-[100dvh] flex-col bg-background">
+      {/* Header: same pattern as the other profile sub-pages */}
+      <div className="mx-auto flex w-full max-w-md items-center gap-phi-3 px-4 py-phi-3">
+        <button
+          onClick={() => router.back()}
+          aria-label="Back"
+          className="-ml-2 rounded-full p-2 transition-colors hover:bg-muted"
+        >
+          <ArrowLeft className="h-5 w-5" />
+        </button>
+        <h1 className="flex-1 text-xl font-bold">Pet settings</h1>
+        {hasChanges && (
+          <Button size="sm" onClick={handleSave} disabled={isSaving || !petName.trim()}>
+            {isSaving ? "Saving..." : "Save"}
           </Button>
-          
-          <h1 className="text-lg font-semibold">Pet Settings</h1>
-
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => router.push('/profile')}
-          >
-            <X className="h-5 w-5" />
-          </Button>
-        </div>
+        )}
       </div>
 
-      {/* Content */}
-      <div className="max-w-md mx-auto p-4 space-y-8">
-        {/* Pet Visual */}
-        <div className="text-center space-y-4 pt-4">
-          <div className="w-32 h-32 mx-auto bg-gradient-to-br from-purple-400 to-blue-500 rounded-full flex items-center justify-center">
-            {getPetIcon(petType)}
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col gap-phi-5 px-4 pb-[calc(env(safe-area-inset-bottom,0px)+21px)] pt-phi-3">
+        {/* Pet */}
+        <div className="flex flex-col items-center gap-phi-3">
+          <div className="flex h-[89px] w-[89px] items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-blue-500">
+            {getPetIcon(petType, 55)}
           </div>
-          <div>
-            <p className="text-lg font-medium">{petName || "Your Pet"}</p>
+          <div className="text-center">
+            <p className="text-phi-lg font-semibold">{petName || "Your Pet"}</p>
             {device.pairing_code && !device.pairing_code.startsWith("USED-") && (
-              <p className="text-sm text-muted-foreground">Pairing Code: {device.pairing_code}</p>
+              <p className="text-phi-sm text-muted-foreground">Pairing code {device.pairing_code}</p>
             )}
           </div>
         </div>
 
-        {/* Pet Name Input */}
-        <div className="space-y-2">
-          <Label htmlFor="petName">Pet Name</Label>
+        {/* Name and type: closer together (21px) than the sections around them (34px) */}
+        <div className="flex flex-col gap-phi-4">
+        <div className="space-y-phi-2">
+          <Label htmlFor="petName">Pet name</Label>
           <Input
             id="petName"
             value={petName}
             onChange={(e) => setPetName(e.target.value)}
             placeholder="Enter your pet's name..."
-            className="text-lg"
+            className="h-12 text-base"
             maxLength={30}
           />
         </div>
 
-        {/* Pet Type Selection */}
-        <div className="space-y-3">
-          <Label>Pet Type</Label>
-          <div className="grid grid-cols-3 gap-3">
+        <div className="space-y-phi-2">
+          <div className="flex items-baseline justify-between">
+            <Label>Pet type</Label>
+            <span className="text-phi-sm capitalize text-muted-foreground">{petType}</span>
+          </div>
+          <div className="grid grid-cols-3 gap-phi-2">
             {(['cat', 'dog', 'rabbit', 'squirrel', 'turtle', 'owl'] as const).map((type) => (
               <button
                 key={type}
                 onClick={() => setPetType(type)}
-                className={`p-5 rounded-lg border-2 transition-all relative ${
-                  petType === type 
-                    ? 'border-purple-500 bg-purple-50 dark:bg-purple-950' 
-                    : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
+                aria-label={type}
+                aria-pressed={petType === type}
+                className={`relative flex aspect-golden items-center justify-center rounded-[13px] border-2 transition-colors ${
+                  petType === type
+                    ? 'border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-white'
+                    : 'border-border text-foreground hover:border-muted-foreground/40'
                 }`}
               >
-                <div className="flex items-center justify-center">
-                  {getPetIcon(type, 40)}
-                </div>
+                {getPetIcon(type, 34, "currentColor")}
                 {petType === type && (
-                  <div className="absolute -top-1 -right-1 w-5 h-5 bg-purple-500 rounded-full flex items-center justify-center">
+                  <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-purple-500">
                     <Check className="h-3 w-3 text-white" />
-                  </div>
+                  </span>
                 )}
               </button>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground capitalize">
-            Selected: {petType}
-          </p>
         </div>
 
-        {/* Save Button */}
-        {hasChanges && (
-          <Button size="xl" 
-            onClick={handleSave} 
-            disabled={isSaving || !petName.trim()}
-            className="w-full h-12"
-          >
-            {isSaving ? (
-              <div className="flex items-center space-x-2">
-                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                <span>Saving...</span>
-              </div>
-            ) : (
-              "Save Changes"
-            )}
-          </Button>
-        )}
+        </div>
 
-        {/* Danger Zone */}
-        <div className="pt-8 space-y-4">
-          <div className="border-t pt-6">
-            <h2 className="text-lg font-semibold text-destructive mb-2">Danger Zone</h2>
-            <p className="text-sm text-muted-foreground mb-4">
+        {/* Danger zone, pinned to the bottom */}
+        <div className="mt-auto space-y-phi-3 border-t pt-phi-4">
+          <div className="space-y-phi-1">
+            <h2 className="text-phi-base font-semibold text-destructive">Danger zone</h2>
+            <p className="text-phi-sm text-muted-foreground">
               Unpair your device to connect it to a different account or reset your pet.
             </p>
-            <Button size="xl" 
-              variant="destructive" 
-              onClick={() => setShowUnpairDialog(true)}
-              className="w-full h-12"
-            >
-              <Trash2 className="h-4 w-4 mr-2" />
-              Unpair Device
-            </Button>
           </div>
+          <Button
+            size="xl"
+            variant="destructive"
+            onClick={() => setShowUnpairDialog(true)}
+            className="w-full"
+          >
+            <Trash2 className="mr-2 h-4 w-4" />
+            Unpair device
+          </Button>
         </div>
       </div>
 
@@ -318,7 +298,7 @@ export default function PetSettingsPage() {
       <Dialog open={showUnpairDialog} onOpenChange={setShowUnpairDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Unpair Device?</DialogTitle>
+            <DialogTitle>Unpair device?</DialogTitle>
             <DialogDescription>
               This will disconnect your {petName || "pet"} from your account. You can pair it again later using the same pairing code, or pair a different device.
             </DialogDescription>
@@ -342,7 +322,7 @@ export default function PetSettingsPage() {
                   <span>Unpairing...</span>
                 </div>
               ) : (
-                "Unpair Device"
+                "Unpair device"
               )}
             </Button>
           </DialogFooter>
