@@ -10,14 +10,7 @@ import { Cat, Dog, Rabbit, Squirrel, Turtle, Trash2, Check, ArrowLeft } from "lu
 import { OwlIcon } from "@/components/icons/owl-icon"
 import { toast } from "@/components/ui/toast"
 import { LoadingSpinner } from "@/components/loading-spinner"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { BottomSheet, BottomSheetContent, BottomSheetDescription, BottomSheetTitle } from "@/components/ui/bottom-sheet"
 
 export default function PetSettingsPage() {
   const router = useRouter()
@@ -294,40 +287,50 @@ export default function PetSettingsPage() {
         </div>
       </div>
 
-      {/* Unpair Confirmation Dialog */}
-      <Dialog open={showUnpairDialog} onOpenChange={setShowUnpairDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Unpair device?</DialogTitle>
-            <DialogDescription>
-              This will disconnect your {petName || "pet"} from your account. You can pair it again later using the same pairing code, or pair a different device.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setShowUnpairDialog(false)}
-              disabled={isUnpairing}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleUnpair}
-              disabled={isUnpairing}
-            >
-              {isUnpairing ? (
-                <div className="flex items-center space-x-2">
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                  <span>Unpairing...</span>
-                </div>
-              ) : (
-                "Unpair device"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Unpair confirmation: bottom sheet, like the app's other confirmations */}
+      <BottomSheet open={showUnpairDialog} onOpenChange={(open) => !isUnpairing && setShowUnpairDialog(open)}>
+        <BottomSheetContent
+          onDismiss={() => setShowUnpairDialog(false)}
+          dismissible={!isUnpairing}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault()
+            ;(e.currentTarget as HTMLElement | null)?.focus()
+          }}
+          header={
+            <div className="px-5 pb-phi-2 pt-1 text-left lg:pt-6">
+              <BottomSheetTitle className="pr-10 text-xl font-bold">Unpair {petName || "your pet"}?</BottomSheetTitle>
+            </div>
+          }
+        >
+          <div className="space-y-phi-4 px-5 pb-phi-4 pt-phi-1">
+            <BottomSheetDescription className="text-phi-base text-muted-foreground">
+              This disconnects {petName || "your pet"} from your account. You can pair it again later with the same
+              pairing code, or pair a different device.
+            </BottomSheetDescription>
+            <div className="space-y-phi-2">
+              <Button size="xl" variant="destructive" onClick={handleUnpair} disabled={isUnpairing} className="w-full">
+                {isUnpairing ? (
+                  <span className="flex items-center gap-phi-2">
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                    Unpairing...
+                  </span>
+                ) : (
+                  "Unpair device"
+                )}
+              </Button>
+              <Button
+                size="xl"
+                variant="outline"
+                onClick={() => setShowUnpairDialog(false)}
+                disabled={isUnpairing}
+                className="w-full"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </BottomSheetContent>
+      </BottomSheet>
     </div>
   )
 }
