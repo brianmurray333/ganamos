@@ -314,10 +314,10 @@ export default function ConnectPetPage() {
                 </div>
               </div>
 
-              {/* Pet Name Input */}
-              <div className="space-y-3">
+              {/* Pet name, with Continue right under it so the keyboard never covers it */}
+              <div className="space-y-phi-3">
                 <Input
-                  id="petName"
+                  id="petNickname"
                   value={petName}
                   onChange={(e) => setPetName(e.target.value)}
                   onKeyDown={(e) => {
@@ -326,10 +326,21 @@ export default function ConnectPetPage() {
                     }
                   }}
                   placeholder="Enter your pet's name..."
-                  className="text-center text-lg"
+                  aria-label="Pet name"
+                  className="h-12 text-center text-lg"
+                  maxLength={30}
                   autoFocus
-                  enterKeyHint="done"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  enterKeyHint="next"
                 />
+                <Button
+                  onClick={handleNext}
+                  disabled={!canProceed()}
+                  className="w-full h-12 text-lg text-white"
+                >
+                  Continue
+                </Button>
               </div>
             </div>
           )}
@@ -438,7 +449,7 @@ export default function ConnectPetPage() {
 
         {/* Bottom Action Button */}
         <div className="mt-auto pb-32">
-          {step !== 'connect-device' ? (
+          {step === 'get-started' || step === 'choose-pet' ? (
             <Button 
               onClick={handleNext} 
               disabled={!canProceed()}
@@ -446,7 +457,6 @@ export default function ConnectPetPage() {
             >
               {step === 'get-started' && 'Get Started'}
               {step === 'choose-pet' && 'Continue'}
-              {step === 'name-pet' && 'Continue'}
             </Button>
           ) : null}
         </div>
