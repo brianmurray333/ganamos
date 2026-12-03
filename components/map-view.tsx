@@ -780,11 +780,14 @@ function MapViewComponent({
       setMapInstance(map)
       setMapInitialized(true)
 
-      // Initialize Places services
-      const autoService = new (window as any).google.maps.places.AutocompleteService()
-      const placeService = new (window as any).google.maps.places.PlacesService(map)
-      setAutocompleteService(autoService)
-      setPlacesService(placeService)
+      // Places powers the search box only; if it isn't ready, the map still works
+      const places = (window as any).google.maps.places
+      if (places?.AutocompleteService) {
+        setAutocompleteService(new places.AutocompleteService())
+        setPlacesService(new places.PlacesService(map))
+      } else {
+        console.warn("Google Maps Places library not loaded; map search disabled")
+      }
 
       if (reusable?.tilesLoaded) {
         // Tiles are already on screen: show the map immediately. Post markers
