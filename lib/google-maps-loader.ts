@@ -28,7 +28,12 @@ async function ensurePlacesLibrary(): Promise<void> {
   if (window.google?.maps?.places?.AutocompleteService) return
   const importLibrary = (window.google?.maps as any)?.importLibrary
   if (typeof importLibrary === "function") {
-    await importLibrary("places")
+    // Places is optional (search only): never let it fail the core map load
+    try {
+      await importLibrary("places")
+    } catch (error) {
+      console.warn("Google Maps Places library failed to load; map search disabled", error)
+    }
   }
 }
 
