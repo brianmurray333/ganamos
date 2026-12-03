@@ -20,6 +20,19 @@ function isGoogleMapsFullyLoaded(): boolean {
 }
 
 /**
+ * With loading=async the core API can be ready before the Places library we
+ * asked for (libraries=places). Callers build Places services right after
+ * this resolves, so make sure the library is in too.
+ */
+async function ensurePlacesLibrary(): Promise<void> {
+  if (window.google?.maps?.places?.AutocompleteService) return
+  const importLibrary = (window.google?.maps as any)?.importLibrary
+  if (typeof importLibrary === "function") {
+    await importLibrary("places")
+  }
+}
+
+/**
  * Waits for Google Maps to be fully initialized with all sub-components
  */
 function waitForGoogleMapsReady(timeout: number = 10000): Promise<void> {
@@ -49,7 +62,7 @@ function waitForGoogleMapsReady(timeout: number = 10000): Promise<void> {
 export function loadGoogleMaps(): Promise<void> {
   // If already loaded, return immediately
   if (isLoaded && isGoogleMapsFullyLoaded()) {
-    return Promise.resolve()
+    return ensurePlacesLibrary()
   }
 
   // If already loading, return the existing promise
@@ -62,6 +75,7 @@ export function loadGoogleMaps(): Promise<void> {
   if (existingScript) {
     // Script exists, wait for it to fully load
     loadPromise = waitForGoogleMapsReady()
+      .then(ensurePlacesLibrary)
       .then(() => {
         isLoaded = true
         loadPromise = null
@@ -84,6 +98,7 @@ export function loadGoogleMaps(): Promise<void> {
     script.onload = () => {
       // Wait for all Google Maps components to be fully initialized
       waitForGoogleMapsReady()
+        .then(ensurePlacesLibrary)
         .then(() => {
           isLoaded = true
           loadPromise = null

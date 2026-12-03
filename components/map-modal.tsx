@@ -134,11 +134,11 @@ export function MapModal({ isOpen, onClose, posts, centerPost }: MapModalProps) 
       setMapInstance(map)
       setMapInitialized(true)
 
-      // Initialize Places services
-      const autoService = new window.google.maps.places.AutocompleteService()
-      const placeService = new window.google.maps.places.PlacesService(map)
-      setAutocompleteService(autoService)
-      setPlacesService(placeService)
+      // Places powers the search box only; if it isn't ready, the map still works
+      if (window.google.maps.places?.AutocompleteService) {
+        setAutocompleteService(new window.google.maps.places.AutocompleteService())
+        setPlacesService(new window.google.maps.places.PlacesService(map))
+      }
 
       // Add click listener to map to deselect markers
       map.addListener("click", () => {
