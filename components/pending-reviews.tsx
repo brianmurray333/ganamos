@@ -231,7 +231,11 @@ export function PendingReviewsProvider({ children }: { children: React.ReactNode
       if (stale()) return
 
       if (!reviewError && toReview) {
-        const list = toReview as PendingReview[]
+        // A group admin can't review a fix they submitted on someone else's
+        // post (the server blocks it), so don't list it as theirs to review
+        const list = (toReview as PendingReview[]).filter(
+          (r) => r.submitted_fix_by_id !== viewerId || r.user_id === viewerId
+        )
         const listIds = new Set(list.map((r) => r.id))
         const left = [...lastReviewIds.current].filter((id) => !listIds.has(id))
         lastReviewIds.current = listIds

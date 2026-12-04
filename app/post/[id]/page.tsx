@@ -71,8 +71,8 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   const { user, profile, updateBalance, activeUserId, refreshProfile, connectedAccounts, mainAccountProfile, sessionLoaded } = useAuth() // user can be null for anonymous
   // The signed-in parent's child accounts: a parent may review for a child who
   // owns the post or admins its group (enforced server-side too)
-  const myChildIds = useMemo(() => (connectedAccounts || []).map((a) => a.id), [connectedAccounts])
-  const myChildIdsKey = myChildIds.join(",")
+  // The child account the app is switched to (the server verifies it), if any
+  const actingForUserId = activeUserId && user && activeUserId !== user.id ? activeUserId : null
   const supabase = createBrowserSupabaseClient()
   const [displayLocation, setDisplayLocation] = useState<string>("")
   const [isReviewing, setIsReviewing] = useState(false)
@@ -156,9 +156,9 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         return
       }
       
-      // The account in view, the signed-in account, or (acting for them) the
-      // signed-in parent's children: same rule the server enforces
-      const candidates = [...new Set([activeUserId || user.id, user.id, ...myChildIds])]
+      // Only the account in view: a parent reviews as a child only after
+      // switching to that child (same rule the server enforces)
+      const candidates = [activeUserId || user.id]
       
       const { data, error } = await supabase
         .from('group_members')
@@ -176,7 +176,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
     }
     
     checkGroupAdminStatus()
-  }, [user, activeUserId, post?.group_id, supabase, myChildIdsKey])
+  }, [user, activeUserId, post?.group_id, supabase])
 
   // Handle ?verify=true&fixer=username query params (from SatoshiPet device email)
   useEffect(() => {
@@ -240,9 +240,11 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
     if (!post || loading || !user) return
     if (post.fixed || !post.under_review || !post.submitted_fix_by_id) return
     if (post.submitted_fix_image_url || post.submitted_fix_proof_text) return
-    const isOwner = post.user_id === user.id || post.user_id === activeUserId || (!!post.user_id && myChildIds.includes(post.user_id))
+    const viewer = activeUserId || user.id
+    const isOwner = post.user_id === viewer
     // The poster can review straight away; a group admin waits for that check
-    if (!isOwner && (!groupAdminCheckComplete || !isGroupAdmin)) return
+    // (and can't review their own fix)
+    if (!isOwner && (!groupAdminCheckComplete || !isGroupAdmin || post.submitted_fix_by_id === viewer)) return
     if (autoOpenedDeviceReview.current === post.id) return
     autoOpenedDeviceReview.current = post.id
     supabase
@@ -262,7 +264,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           setDeviceReviewClosed(true)
         }
       })
-  }, [post, loading, user, activeUserId, myChildIds, isGroupAdmin, groupAdminCheckComplete, supabase])
+  }, [post, loading, user, activeUserId, isGroupAdmin, groupAdminCheckComplete, supabase])
 
   // Fetch Bitcoin price on mount
   useEffect(() => {
@@ -472,12 +474,13 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
     // If user is logged in but not the post owner or group admin, show them an error
     // Wait for groupAdminCheckComplete to avoid race condition with async group admin check
     if (review === 'true' && sessionLoaded && user && post && !loading && groupAdminCheckComplete) {
-      const isOwner = post.user_id === user.id || post.user_id === activeUserId || (!!post.user_id && myChildIds.includes(post.user_id))
-      const canReview = isOwner || isGroupAdmin
+      const viewer = activeUserId || user.id
+      const isOwner = post.user_id === viewer
+      const canReview = isOwner || (isGroupAdmin && post.submitted_fix_by_id !== viewer)
       
       if (!canReview) {
         toast.error("Not authorized", {
-          description: "You need to be logged in as the issue owner or a group admin to review this fix.",
+          description: "Switch to the account that posted this issue (or a group admin) to review this fix.",
         })
         // Clear the review param but keep them on the page
         router.replace(`/post/${params.id}`, { scroll: false })
@@ -1185,7 +1188,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           // fixed only after the payment succeeds).
           // Now attempt payment
           // Server pays the address the fixer submitted (stored on the post)
-          const paymentResult = await payAnonymousFixLightningAddressAction(post.id)
+          const paymentResult = await payAnonymousFixLightningAddressAction(post.id, undefined, actingForUserId)
 
           if (!paymentResult.success) {
             console.error("Error paying Lightning address:", paymentResult.error)
@@ -1220,7 +1223,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           // Anonymous without Lightning address: approve server-side; the
           // fixer claims the reward later with their claim token.
           const { approveAnonymousFixAction } = await import("@/app/actions/post-actions")
-          const approval = await approveAnonymousFixAction(post.id)
+          const approval = await approveAnonymousFixAction(post.id, actingForUserId)
           if (!approval.success) {
             throw new Error(approval.error || "Failed to approve fix")
           }
@@ -1254,6 +1257,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
               reward: post.reward || 0,
               postTitle: post.title,
               isPostOwnerClosing: true, // Post owner is approving another user's fix
+              actingForUserId,
             })
 
             if (!rewardResult.success) {
@@ -1313,12 +1317,13 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         const fixerUserId = post.submitted_fix_by_id
         
         // Server-side, atomic: the DB function checks the caller may review
-        // this post (owner, group admin, or a parent acting for one) and that
+        // this post (owner, group admin, or a parent switched to one) and that
         // a fix is actually pending, then reopens the post.
         const { error } = await supabase.rpc("review_submitted_fix_atomic", {
           p_post_id: post.id,
           p_approve: false,
           p_rejection_reason: null,
+          p_acting_for: actingForUserId,
         })
         if (error) {
           console.error("Error rejecting fix:", error)
@@ -1374,7 +1379,11 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
 
   // Check if current user is the original poster or a group admin
   // Group admins have the same authority as post owners for posts in their group
-  const isOriginalPoster = post && user && (post.user_id === user.id || post.user_id === activeUserId || (!!post.user_id && myChildIds.includes(post.user_id)))
+  // The account in view: a parent acts for a child only after switching to it
+  const viewerId = activeUserId || user?.id || null
+  const isOriginalPoster = !!post && !!viewerId && post.user_id === viewerId
+  // Group admins can't review a fix they submitted themselves
+  const canReviewFix = isOriginalPoster || (isGroupAdmin && !!post && post.submitted_fix_by_id !== viewerId)
   const canManagePost = isOriginalPoster || isGroupAdmin
   const canCloseIssue = canManagePost && !post?.fixed && !post?.under_review && !post?.deleted_at
   // Deadlines only matter while a post is open
@@ -1965,10 +1974,9 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   const deviceSubmittedFix =
     !!post && !post.fixed && !!post.under_review && !!post.submitted_fix_by_id &&
     !post.submitted_fix_image_url && !post.submitted_fix_proof_text
-  const viewerOwnsPost =
-    !!post && !!user && (post.user_id === user.id || post.user_id === activeUserId || (!!post.user_id && myChildIds.includes(post.user_id)))
+  const viewerOwnsPost = isOriginalPoster
   const deviceReviewExpected =
-    deviceSubmittedFix && !loading && !!user && !deviceReviewClosed && (viewerOwnsPost || (groupAdminCheckComplete && isGroupAdmin))
+    deviceSubmittedFix && !loading && !!user && !deviceReviewClosed && (viewerOwnsPost || (groupAdminCheckComplete && canReviewFix))
   // Not the poster, but may be a group admin: hold the skeleton until we know
   if (deviceSubmittedFix && !loading && !!user && !deviceReviewClosed && !viewerOwnsPost && !!post?.group_id && !groupAdminCheckComplete) {
     return <PostDetailSkeleton />
@@ -2176,7 +2184,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
             (post.submitted_fix_image_url || post.submitted_fix_proof_text) &&
             user &&
             post.user_id != null &&
-            (post.userId === user.id || post.user_id === user.id || post.user_id === activeUserId || (!!post.user_id && myChildIds.includes(post.user_id)) || isGroupAdmin))) ? (
+            canReviewFix)) ? (
             (post.fixed ? (!post.fixed_image_url && post.fix_proof_text) : (!post.submitted_fix_image_url && post.submitted_fix_proof_text)) ? (
             <div className="mb-4">
               <div 
@@ -2548,7 +2556,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           post.ai_analysis &&
           user &&
           post.user_id != null &&
-          (post.userId === user.id || post.user_id === user.id || post.user_id === activeUserId || (!!post.user_id && myChildIds.includes(post.user_id)) || isGroupAdmin) && (
+          canReviewFix && (
             <div className="p-3 bg-muted rounded-lg mb-6">
               <p className="text-sm font-medium mb-1">AI Review</p>
               <p className="text-sm text-muted-foreground whitespace-pre-line">{post.ai_analysis}</p>
@@ -2563,7 +2571,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           (post.submitted_fix_image_url || post.submitted_fix_proof_text) &&
           user &&
           post.user_id != null &&
-          (post.userId === user.id || post.user_id === user.id || post.user_id === activeUserId || (!!post.user_id && myChildIds.includes(post.user_id)) || isGroupAdmin) ? (
+          canReviewFix ? (
             <div className="space-y-4 mb-6">
               {post.submitted_fix_proof_text && (
                 <div className="p-3 bg-green-50 dark:bg-green-950/20 rounded-lg border border-green-200 dark:border-green-800">
