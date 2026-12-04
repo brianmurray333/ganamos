@@ -659,11 +659,12 @@ CREATE POLICY "Users can view group members of their groups" ON public.group_mem
 REVOKE ALL ON FUNCTION pay_fix_reward(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION credit_deposit(UUID, UUID, INTEGER) FROM PUBLIC, anon, authenticated;
 -- Internal review helpers are service_role only (see 20261109000000,
--- 20261122000000); only the *_atomic RPCs that wrap them are callable.
-REVOKE ALL ON FUNCTION public.ganamos_can_review_post(UUID, UUID) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.ganamos_complete_post_fix(UUID, UUID, BOOLEAN) FROM PUBLIC, anon, authenticated;
+-- 20261122000000, 20261204000000); only the *_atomic RPCs that wrap them are callable.
+REVOKE ALL ON FUNCTION public.ganamos_review_actor(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ganamos_can_review_post(UUID, UUID, UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ganamos_complete_post_fix(UUID, UUID, BOOLEAN, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.post_reward_is_funded(UUID) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.ganamos_review_is_self_dealing(UUID, UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.ganamos_review_is_self_dealing(UUID, UUID, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.record_fix_review_reminder(UUID, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.fix_review_reminders FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.is_group_member(UUID, UUID) FROM PUBLIC, anon, authenticated;

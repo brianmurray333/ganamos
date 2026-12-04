@@ -112,7 +112,10 @@ beforeEach(() => {
 
 // ============================================================================
 describe('closeIssueAction', () => {
-  const close = (username = FIXER_USERNAME) => closeIssueAction(POST_ID, OWNER_ID, username)
+  // The app passes the account in view: the signed-in user unless switched to a child
+  const close = (username = FIXER_USERNAME, actingAs?: string) =>
+    closeIssueAction(POST_ID, actingAs ?? db.user?.id ?? OWNER_ID, username)
+  const asChild = (username = FIXER_USERNAME) => close(username, CHILD_ID)
 
   describe('successful closure', () => {
     it('marks the post fixed by the fixer and pays exactly the stored reward, once', async () => {
@@ -198,15 +201,22 @@ describe('closeIssueAction', () => {
       )
     })
 
-    describe('a parent acting for a connected child (OWNER_ID is CHILD_ID\'s parent)', () => {
+    describe('a parent switched to a connected child (OWNER_ID is CHILD_ID\'s parent)', () => {
       const childAdminOf = (status = 'approved', role = 'admin') => ({
         group_members: [{ group_id: GROUP_ID, user_id: CHILD_ID, role, status }],
+      })
+
+      it("is refused on the parent's own account (not switched to the child)", async () => {
+        setup({ user_id: CHILD_ID }, {}, OWNER_ID)
+
+        expect((await close()).success).toBe(false)
+        expect(writes()).toHaveLength(0)
       })
 
       it("closes the child's own post and pays the fixer", async () => {
         setup({ user_id: CHILD_ID }, {}, OWNER_ID)
 
-        const result = await close()
+        const result = await asChild()
 
         expect(result).toEqual({ success: true })
         expect(post()).toMatchObject({ fixed: true, fixed_by: FIXER_ID, reward_paid_to: FIXER_ID })
@@ -217,7 +227,7 @@ describe('closeIssueAction', () => {
       it('closes a post in a group the child admins, without being in the group', async () => {
         setup({ user_id: OTHER_ID, group_id: GROUP_ID }, childAdminOf(), OWNER_ID)
 
-        const result = await close()
+        const result = await asChild()
 
         expect(result).toEqual({ success: true })
         expect(balance(FIXER_ID)).toBe(FIXER_START + REWARD)
@@ -227,14 +237,14 @@ describe('closeIssueAction', () => {
       it('is refused when the child is only a member of the group', async () => {
         setup({ user_id: OTHER_ID, group_id: GROUP_ID }, childAdminOf('approved', 'member'), OWNER_ID)
 
-        expect((await close()).success).toBe(false)
+        expect((await asChild()).success).toBe(false)
         expect(writes()).toHaveLength(0)
       })
 
       it("is refused when the child's admin membership is not approved", async () => {
         setup({ user_id: OTHER_ID, group_id: GROUP_ID }, childAdminOf('pending'), OWNER_ID)
 
-        expect((await close()).success).toBe(false)
+        expect((await asChild()).success).toBe(false)
         expect(writes()).toHaveLength(0)
       })
 
@@ -242,21 +252,21 @@ describe('closeIssueAction', () => {
         setup({ user_id: OTHER_ID, group_id: GROUP_ID }, childAdminOf(), OWNER_ID)
         db.row('profiles', CHILD_ID)!.status = 'suspended'
 
-        expect((await close()).success).toBe(false)
+        expect((await asChild()).success).toBe(false)
         expect(writes()).toHaveLength(0)
       })
 
       it('is refused for someone with no link to the admin child', async () => {
         setup({ user_id: GROUP_ADMIN_ID, group_id: GROUP_ID }, childAdminOf(), OTHER_ID)
 
-        expect((await close()).success).toBe(false)
+        expect((await asChild()).success).toBe(false)
         expect(writes()).toHaveLength(0)
       })
 
       it('is refused when naming the child as the fixer on someone else\'s post (self-dealing)', async () => {
         setup({ user_id: OTHER_ID, group_id: GROUP_ID }, childAdminOf(), OWNER_ID)
 
-        const result = await close('child')
+        const result = await asChild('child')
 
         expect(result.success).toBe(false)
         expect(writes()).toHaveLength(0)
@@ -266,11 +276,11 @@ describe('closeIssueAction', () => {
       it('is refused when naming themselves as the fixer on someone else\'s post (self-dealing)', async () => {
         setup({ user_id: OTHER_ID, group_id: GROUP_ID }, childAdminOf(), OWNER_ID)
 
-        expect((await close('posteruser')).success).toBe(false)
+        expect((await asChild('posteruser')).success).toBe(false)
         expect(writes()).toHaveLength(0)
       })
 
-      it('ignores a client-supplied account id: passing the child id grants nothing', async () => {
+      it("refuses a client-supplied account id that isn't the user's child", async () => {
         setup({ user_id: CHILD_ID }, {}, OTHER_ID)
 
         const result = await closeIssueAction(POST_ID, CHILD_ID, FIXER_USERNAME)

@@ -4,7 +4,12 @@
  * The rule, mirrored in SQL by public.ganamos_can_review_post:
  *   1. the post's owner,
  *   2. an approved admin of the post's group,
- *   3. a parent acting for a connected child account that is (1) or (2).
+ *   3. a parent who has switched to a connected child's account (the app
+ *      sends that child as `actingForUserId`) and the child is (1) or (2).
+ *
+ * A parent's own account gets only its own rights: they don't review their
+ * children's posts unless they switch to that child first. While switched,
+ * they get only the child's rights, not their own.
  *
  * SECURITY
  * - `userId` must be the id of the *verified session user* (auth.getUser()),
@@ -12,6 +17,8 @@
  *   as"). The child is derived server-side from connected_accounts, which only
  *   the service role can write (rows are created when a parent creates a
  *   child account), so a user can't link themselves to someone else.
+ *   `actingForUserId` comes from the client but is only honoured when it is
+ *   one of those children; anything else is denied, never ignored.
  * - Only direct children count (one hop); a child's own children don't.
  * - Children whose profile is suspended / deleted don't count (NULL status
  *   counts as active, as in close_issue_atomic).
@@ -32,68 +39,73 @@ export type PostReviewAccess =
 
 const DENY: PostReviewAccess = { allowed: false }
 
-export async function authorizePostReview(
-  admin: SupabaseClient,
-  userId: string | null | undefined,
-  post: { user_id: string | null; group_id: string | null }
-): Promise<PostReviewAccess> {
-  if (!userId) return DENY
-
-  if (post.user_id && post.user_id === userId) return { allowed: true, via: "owner" }
-
-  // Direct, active children of the session user
+/**
+ * Is `childId` a direct, active connected child of `parentId`? Fails closed.
+ * NULL status counts as active (same as close_issue_atomic).
+ */
+async function isActiveChildOf(admin: SupabaseClient, parentId: string, childId: string): Promise<boolean> {
+  if (!childId || childId === parentId) return false
   const { data: links, error: linksError } = await admin
     .from("connected_accounts")
     .select("connected_user_id")
-    .eq("primary_user_id", userId)
-  if (linksError) return DENY
-  const linkedIds = [...new Set((links || []).map((l: { connected_user_id: string }) => l.connected_user_id))].filter(
-    (id) => id && id !== userId
-  )
+    .eq("primary_user_id", parentId)
+    .eq("connected_user_id", childId)
+    .limit(1)
+  if (linksError || !links?.length) return false
+  const { data: child, error: childError } = await admin
+    .from("profiles")
+    .select("id")
+    .eq("id", childId)
+    .or("status.is.null,status.eq.active")
+    .limit(1)
+  return !childError && !!child?.length
+}
 
-  // NULL status counts as active (same as close_issue_atomic)
-  const { data: activeChildren, error: childrenError } = linkedIds.length
-    ? await admin.from("profiles").select("id").in("id", linkedIds).or("status.is.null,status.eq.active")
-    : { data: [], error: null }
-  if (childrenError) return DENY
-  const childIds = (activeChildren || []).map((c: { id: string }) => c.id)
+async function isApprovedGroupAdmin(admin: SupabaseClient, groupId: string, userId: string): Promise<boolean | null> {
+  const { data, error } = await admin
+    .from("group_members")
+    .select("role")
+    .eq("group_id", groupId)
+    .eq("user_id", userId)
+    .eq("status", "approved")
+    .eq("role", "admin")
+    .limit(1)
+  if (error) return null
+  return !!data?.length
+}
 
-  // Ownership before admin rights: a parent of the owning child spends their
-  // own family's reward (see isSelfDealingReview)
-  if (post.user_id && childIds.includes(post.user_id)) {
-    return { allowed: true, via: "parent_of_owner", actingForUserId: post.user_id }
-  }
+/**
+ * @param userId the verified session user
+ * @param actingForUserId the account the app is switched to, if not the
+ *   session user's own (a parent viewing as a child). Untrusted.
+ */
+export async function authorizePostReview(
+  admin: SupabaseClient,
+  userId: string | null | undefined,
+  post: { user_id: string | null; group_id: string | null },
+  actingForUserId?: string | null
+): Promise<PostReviewAccess> {
+  if (!userId) return DENY
 
-  if (post.group_id) {
-    const { data, error } = await admin
-      .from("group_members")
-      .select("role")
-      .eq("group_id", post.group_id)
-      .eq("user_id", userId)
-      .eq("status", "approved")
-      .eq("role", "admin")
-      .limit(1)
-    if (error) return DENY
-    if (data && data.length > 0) return { allowed: true, via: "group_admin" }
-  }
-
-  if (!childIds.length) return DENY
-
-  if (post.group_id) {
-    const { data: childAdmins, error } = await admin
-      .from("group_members")
-      .select("user_id")
-      .eq("group_id", post.group_id)
-      .in("user_id", childIds)
-      .eq("status", "approved")
-      .eq("role", "admin")
-      .limit(1)
-    if (error) return DENY
-    if (childAdmins && childAdmins.length > 0) {
-      return { allowed: true, via: "parent_of_group_admin", actingForUserId: childAdmins[0].user_id }
+  // Switched to a child: only that child's rights, and only if it really is
+  // this user's active child
+  if (actingForUserId && actingForUserId !== userId) {
+    if (!(await isActiveChildOf(admin, userId, actingForUserId))) return DENY
+    if (post.user_id && post.user_id === actingForUserId) {
+      return { allowed: true, via: "parent_of_owner", actingForUserId }
     }
+    if (post.group_id) {
+      const childIsAdmin = await isApprovedGroupAdmin(admin, post.group_id, actingForUserId)
+      if (childIsAdmin) return { allowed: true, via: "parent_of_group_admin", actingForUserId }
+    }
+    return DENY
   }
 
+  if (post.user_id && post.user_id === userId) return { allowed: true, via: "owner" }
+  if (post.group_id) {
+    const isAdmin = await isApprovedGroupAdmin(admin, post.group_id, userId)
+    if (isAdmin) return { allowed: true, via: "group_admin" }
+  }
   return DENY
 }
 
@@ -118,10 +130,10 @@ export function logParentReview(
 
 /**
  * Self-dealing guard: a reviewer whose authority comes from administering the
- * group (directly, or through an admin child) must not pay a post owner's
- * reward to themselves or to one of their own children. Owners (and parents
- * acting for the owning child) are spending their own family's reward, so they
- * may approve anyone. An anonymous fix (no fixer account) counts as a conflict
+ * group (directly, or while switched to an admin child) must not pay a post
+ * owner's reward to themselves or to one of their own children. Owners (and
+ * parents switched to the owning child) are spending their own family's
+ * reward, so they may approve anyone. An anonymous fix (no fixer account) counts as a conflict
  * for admin-derived reviewers, since they could have submitted it logged out.
  * Mirrored in SQL by public.ganamos_review_is_self_dealing.
  *

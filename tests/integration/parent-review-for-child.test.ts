@@ -1,16 +1,19 @@
 /**
  * Integration: who may review (approve/send back) a post's pending fix,
- * against the real local database (20261122000000_parent_review_for_child).
+ * against the real local database (20261122000000_parent_review_for_child,
+ * 20261204000000_parent_review_requires_switch).
  *
  * The same rule is enforced twice and both are tested with one table of cases:
  *  - in SQL by public.ganamos_can_review_post, exercised through the
- *    review_submitted_fix_atomic RPC (what the web "Not done yet" and the iOS
+ *    review_submitted_fix_atomic RPC (what the web "Reject" and the iOS
  *    app call) with a real user session;
  *  - in TypeScript by authorizePostReview (lib/post-review-auth.ts), used by the
  *    approve-and-pay / close-issue server actions.
  *
- * Allowed: the owner, an approved group admin, and a parent acting for a
- * connected child who is one of those. Everything else must be denied.
+ * Allowed: the owner, an approved group admin, and a parent switched to a
+ * connected child (the app sends it as p_acting_for / actingForUserId) who is
+ * one of those. A parent on their own account has only their own rights.
+ * Everything else must be denied.
  *
  * Run: npm run test:integration
  */
@@ -86,7 +89,13 @@ type Scenario = {
   allowed: boolean
   via?: string
   /** Returns the reviewer and the post they try to review */
-  setup: () => Promise<{ reviewerId: string; postId: string; post: { user_id: string | null; group_id: string | null } }>
+  setup: () => Promise<{
+    reviewerId: string
+    /** The account the app is switched to, if not the reviewer's own */
+    actingForId?: string
+    postId: string
+    post: { user_id: string | null; group_id: string | null }
+  }>
 }
 
 const scenarios: Scenario[] = [
@@ -117,9 +126,21 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: "a parent acting for the child who owns the post",
+    name: "a parent switched to the child who owns the post",
     allowed: true,
     via: 'parent_of_owner',
+    setup: async () => {
+      const parent = await seedUser()
+      const child = await seedUser()
+      const fixer = await seedUser()
+      await seedConnectedAccount(parent.id, child.id)
+      const postId = await seedPendingPost(child.id, null, fixer.id)
+      return { reviewerId: parent.id, actingForId: child.id, postId, post: { user_id: child.id, group_id: null } }
+    },
+  },
+  {
+    name: "a parent on their own account reviewing their child's post (not switched)",
+    allowed: false,
     setup: async () => {
       const parent = await seedUser()
       const child = await seedUser()
@@ -130,7 +151,30 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'a parent acting for a child who admins the post group (parent not in the group)',
+    name: 'a user claiming to act for an account that is not their child',
+    allowed: false,
+    setup: async () => {
+      const owner = await seedUser()
+      const stranger = await seedUser()
+      const fixer = await seedUser()
+      const postId = await seedPendingPost(owner.id, null, fixer.id)
+      return { reviewerId: stranger.id, actingForId: owner.id, postId, post: { user_id: owner.id, group_id: null } }
+    },
+  },
+  {
+    name: "a parent switched to a child, reviewing the parent's own post (only the child's rights apply)",
+    allowed: false,
+    setup: async () => {
+      const parent = await seedUser()
+      const child = await seedUser()
+      const fixer = await seedUser()
+      await seedConnectedAccount(parent.id, child.id)
+      const postId = await seedPendingPost(parent.id, null, fixer.id)
+      return { reviewerId: parent.id, actingForId: child.id, postId, post: { user_id: parent.id, group_id: null } }
+    },
+  },
+  {
+    name: 'a parent switched to a child who admins the post group (parent not in the group)',
     allowed: true,
     via: 'parent_of_group_admin',
     setup: async () => {
@@ -143,7 +187,7 @@ const scenarios: Scenario[] = [
       await addMember(g, child.id, 'admin')
       await addMember(g, owner.id, 'member')
       const postId = await seedPendingPost(owner.id, g, fixer.id)
-      return { reviewerId: parent.id, postId, post: { user_id: owner.id, group_id: g } }
+      return { reviewerId: parent.id, actingForId: child.id, postId, post: { user_id: owner.id, group_id: g } }
     },
   },
   {
@@ -159,7 +203,7 @@ const scenarios: Scenario[] = [
       await addMember(g, child.id, 'member')
       await addMember(g, owner.id, 'admin')
       const postId = await seedPendingPost(owner.id, g, fixer.id)
-      return { reviewerId: parent.id, postId, post: { user_id: owner.id, group_id: g } }
+      return { reviewerId: parent.id, actingForId: child.id, postId, post: { user_id: owner.id, group_id: g } }
     },
   },
   {
@@ -174,7 +218,7 @@ const scenarios: Scenario[] = [
       const g = await seedGroup(owner.id)
       await addMember(g, child.id, 'admin', 'pending')
       const postId = await seedPendingPost(owner.id, g, fixer.id)
-      return { reviewerId: parent.id, postId, post: { user_id: owner.id, group_id: g } }
+      return { reviewerId: parent.id, actingForId: child.id, postId, post: { user_id: owner.id, group_id: g } }
     },
   },
   {
@@ -190,7 +234,7 @@ const scenarios: Scenario[] = [
       const g = await seedGroup(child.id)
       await addMember(g, child.id, 'admin')
       const postId = await seedPendingPost(owner.id, g, fixer.id)
-      return { reviewerId: parent.id, postId, post: { user_id: owner.id, group_id: g } }
+      return { reviewerId: parent.id, actingForId: child.id, postId, post: { user_id: owner.id, group_id: g } }
     },
   },
   {
@@ -203,7 +247,7 @@ const scenarios: Scenario[] = [
       await seedConnectedAccount(parent.id, child.id)
       await suspend(child.id)
       const postId = await seedPendingPost(child.id, null, fixer.id)
-      return { reviewerId: parent.id, postId, post: { user_id: child.id, group_id: null } }
+      return { reviewerId: parent.id, actingForId: child.id, postId, post: { user_id: child.id, group_id: null } }
     },
   },
   {
@@ -220,7 +264,7 @@ const scenarios: Scenario[] = [
       const otherGroup = await seedGroup(owner.id)
       await addMember(otherGroup, owner.id, 'admin')
       const postId = await seedPendingPost(owner.id, otherGroup, fixer.id)
-      return { reviewerId: parent.id, postId, post: { user_id: owner.id, group_id: otherGroup } }
+      return { reviewerId: parent.id, actingForId: child.id, postId, post: { user_id: owner.id, group_id: otherGroup } }
     },
   },
   {
@@ -234,7 +278,7 @@ const scenarios: Scenario[] = [
       await seedConnectedAccount(grandparent.id, parent.id)
       await seedConnectedAccount(parent.id, child.id)
       const postId = await seedPendingPost(child.id, null, fixer.id)
-      return { reviewerId: grandparent.id, postId, post: { user_id: child.id, group_id: null } }
+      return { reviewerId: grandparent.id, actingForId: child.id, postId, post: { user_id: child.id, group_id: null } }
     },
   },
   {
@@ -246,7 +290,7 @@ const scenarios: Scenario[] = [
       const fixer = await seedUser()
       await seedConnectedAccount(parent.id, child.id)
       const postId = await seedPendingPost(parent.id, null, fixer.id)
-      return { reviewerId: child.id, postId, post: { user_id: parent.id, group_id: null } }
+      return { reviewerId: child.id, actingForId: parent.id, postId, post: { user_id: parent.id, group_id: null } }
     },
   },
   {
@@ -276,8 +320,8 @@ describe('who may review a pending fix', () => {
   describe('authorizePostReview (server actions)', () => {
     for (const s of scenarios) {
       it(`${s.allowed ? 'allows' : 'denies'} ${s.name}`, async () => {
-        const { reviewerId, post } = await s.setup()
-        const access = await authorizePostReview(getServiceClient() as any, reviewerId, post)
+        const { reviewerId, actingForId, post } = await s.setup()
+        const access = await authorizePostReview(getServiceClient() as any, reviewerId, post, actingForId)
         expect(access.allowed).toBe(s.allowed)
         if (s.allowed && access.allowed) expect(access.via).toBe(s.via)
       })
@@ -293,11 +337,12 @@ describe('who may review a pending fix', () => {
   describe('review_submitted_fix_atomic (database rule, real user session)', () => {
     for (const s of scenarios) {
       it(`${s.allowed ? 'lets' : 'blocks'} ${s.name} send back the fix`, async () => {
-        const { reviewerId, postId } = await s.setup()
+        const { reviewerId, actingForId, postId } = await s.setup()
         const { error } = await getAuthenticatedClient(reviewerId).rpc('review_submitted_fix_atomic' as any, {
           p_post_id: postId,
           p_approve: false,
           p_rejection_reason: null,
+          p_acting_for: actingForId ?? null,
         })
         const state = await postState(postId)
         if (s.allowed) {
@@ -438,7 +483,15 @@ describe('self-dealing approvals are blocked', () => {
   type Case = {
     name: string
     blocked: boolean
-    setup: () => Promise<{ reviewerId: string; ownerId: string; groupId: string | null; fixerId: string; fixerUsername: string }>
+    setup: () => Promise<{
+      reviewerId: string
+      /** The account the app is switched to, if not the reviewer's own */
+      actingForId?: string
+      ownerId: string
+      groupId: string | null
+      fixerId: string
+      fixerUsername: string
+    }>
   }
 
   async function seedZeroRewardPendingPost(ownerId: string, groupId: string | null, fixerId: string) {
@@ -472,7 +525,7 @@ describe('self-dealing approvals are blocked', () => {
       },
     },
     {
-      name: 'a parent (via an admin child) approving their own fix',
+      name: 'a parent (switched to an admin child) approving their own fix',
       blocked: true,
       setup: async () => {
         const owner = await seedUser()
@@ -481,11 +534,11 @@ describe('self-dealing approvals are blocked', () => {
         await seedConnectedAccount(parent.id, child.id)
         const g = await seedGroup(child.id)
         await addMember(g, child.id, 'admin')
-        return { reviewerId: parent.id, ownerId: owner.id, groupId: g, fixerId: parent.id, fixerUsername: parent.username }
+        return { reviewerId: parent.id, actingForId: child.id, ownerId: owner.id, groupId: g, fixerId: parent.id, fixerUsername: parent.username }
       },
     },
     {
-      name: 'a parent (via an admin child) approving that same child\'s fix',
+      name: 'a parent (switched to an admin child) approving that same child\'s fix',
       blocked: true,
       setup: async () => {
         const owner = await seedUser()
@@ -494,11 +547,11 @@ describe('self-dealing approvals are blocked', () => {
         await seedConnectedAccount(parent.id, child.id)
         const g = await seedGroup(child.id)
         await addMember(g, child.id, 'admin')
-        return { reviewerId: parent.id, ownerId: owner.id, groupId: g, fixerId: child.id, fixerUsername: child.username }
+        return { reviewerId: parent.id, actingForId: child.id, ownerId: owner.id, groupId: g, fixerId: child.id, fixerUsername: child.username }
       },
     },
     {
-      name: 'a parent (via an admin child) approving an unrelated fixer',
+      name: 'a parent (switched to an admin child) approving an unrelated fixer',
       blocked: false,
       setup: async () => {
         const owner = await seedUser()
@@ -508,7 +561,7 @@ describe('self-dealing approvals are blocked', () => {
         await seedConnectedAccount(parent.id, child.id)
         const g = await seedGroup(child.id)
         await addMember(g, child.id, 'admin')
-        return { reviewerId: parent.id, ownerId: owner.id, groupId: g, fixerId: fixer.id, fixerUsername: fixer.username }
+        return { reviewerId: parent.id, actingForId: child.id, ownerId: owner.id, groupId: g, fixerId: fixer.id, fixerUsername: fixer.username }
       },
     },
     {
@@ -522,25 +575,40 @@ describe('self-dealing approvals are blocked', () => {
       },
     },
     {
-      name: "a parent approving their own fix on their child's post",
+      name: "a parent switched to their child, approving the parent's fix on the child's post",
       blocked: false,
       setup: async () => {
         const parent = await seedUser()
         const child = await seedUser()
         await seedConnectedAccount(parent.id, child.id)
-        return { reviewerId: parent.id, ownerId: child.id, groupId: null, fixerId: parent.id, fixerUsername: parent.username }
+        return { reviewerId: parent.id, actingForId: child.id, ownerId: child.id, groupId: null, fixerId: parent.id, fixerUsername: parent.username }
+      },
+    },
+    {
+      // A parent who also admins the family group, on their own account
+      name: "a group-admin parent (not switched) approving their own fix on their child's post",
+      blocked: true,
+      setup: async () => {
+        const parent = await seedUser()
+        const child = await seedUser()
+        await seedConnectedAccount(parent.id, child.id)
+        const g = await seedGroup(parent.id)
+        await addMember(g, parent.id, 'admin')
+        await addMember(g, child.id, 'admin')
+        return { reviewerId: parent.id, ownerId: child.id, groupId: g, fixerId: parent.id, fixerUsername: parent.username }
       },
     },
   ]
 
   for (const c of cases) {
     it(`${c.blocked ? 'blocks' : 'allows'} ${c.name} (approve RPC)`, async () => {
-      const { reviewerId, ownerId, groupId, fixerId } = await c.setup()
+      const { reviewerId, actingForId, ownerId, groupId, fixerId } = await c.setup()
       const postId = await seedZeroRewardPendingPost(ownerId, groupId, fixerId)
       const { error } = await getAuthenticatedClient(reviewerId).rpc('review_submitted_fix_atomic' as any, {
         p_post_id: postId,
         p_approve: true,
         p_rejection_reason: null,
+        p_acting_for: actingForId ?? null,
       })
       const state = await queryOne<{ fixed: boolean; fixed_by: string | null }>('SELECT fixed, fixed_by FROM posts WHERE id = $1', [postId])
       if (c.blocked) {
@@ -553,11 +621,12 @@ describe('self-dealing approvals are blocked', () => {
     })
 
     it(`${c.blocked ? 'blocks' : 'allows'} ${c.name} (close-issue RPC naming the fixer)`, async () => {
-      const { reviewerId, ownerId, groupId, fixerId, fixerUsername } = await c.setup()
+      const { reviewerId, actingForId, ownerId, groupId, fixerId, fixerUsername } = await c.setup()
       const postId = await seedZeroRewardPendingPost(ownerId, groupId, fixerId)
       const { error } = await getAuthenticatedClient(reviewerId).rpc('close_issue_atomic' as any, {
         p_post_id: postId,
         p_fixer_username: fixerUsername,
+        p_acting_for: actingForId ?? null,
       })
       const state = await queryOne<{ fixed: boolean }>('SELECT fixed FROM posts WHERE id = $1', [postId])
       if (c.blocked) {
@@ -570,9 +639,9 @@ describe('self-dealing approvals are blocked', () => {
     })
 
     it(`${c.blocked ? 'flags' : 'does not flag'} ${c.name} (isSelfDealingReview)`, async () => {
-      const { reviewerId, ownerId, groupId, fixerId } = await c.setup()
+      const { reviewerId, actingForId, ownerId, groupId, fixerId } = await c.setup()
       const service = getServiceClient() as any
-      const access = await authorizePostReview(service, reviewerId, { user_id: ownerId, group_id: groupId })
+      const access = await authorizePostReview(service, reviewerId, { user_id: ownerId, group_id: groupId }, actingForId)
       expect(access.allowed).toBe(true)
       expect(await isSelfDealingReview(service, reviewerId, access, fixerId)).toBe(c.blocked)
     })
@@ -634,7 +703,7 @@ describe('self-dealing approvals are blocked', () => {
       expect(await isSelfDealingReview(service, admin.id, access, null)).toBe(true)
     })
 
-    it('blocks a parent (via an admin child) approving an anonymous fix', async () => {
+    it('blocks a parent (switched to an admin child) approving an anonymous fix', async () => {
       const owner = await seedUser()
       const parent = await seedUser()
       const child = await seedUser()
@@ -644,7 +713,7 @@ describe('self-dealing approvals are blocked', () => {
       const postId = await seedAnonymousPendingPost(owner.id, g)
 
       const { error } = await getAuthenticatedClient(parent.id).rpc('review_submitted_fix_atomic' as any, {
-        p_post_id: postId, p_approve: true, p_rejection_reason: null,
+        p_post_id: postId, p_approve: true, p_rejection_reason: null, p_acting_for: child.id,
       })
       expect(error).not.toBeNull()
       expect((await postState(postId))?.fixed).toBe(false)
@@ -676,7 +745,7 @@ describe('self-dealing approvals are blocked', () => {
     })
   })
 
-  it("lets a reviewer who is both a group admin and the owner's parent pay their other child (owner rights win)", async () => {
+  it("a group-admin parent pays their other child only after switching to the owning child", async () => {
     const parent = await seedUser()
     const ownerKid = await seedUser()
     const fixerKid = await seedUser()
@@ -687,12 +756,22 @@ describe('self-dealing approvals are blocked', () => {
     const postId = await seedPendingPost(ownerKid.id, g, fixerKid.id, 0)
 
     const service = getServiceClient() as any
-    const access = await authorizePostReview(service, parent.id, { user_id: ownerKid.id, group_id: g })
-    expect(access).toMatchObject({ allowed: true, via: 'parent_of_owner' })
-    expect(await isSelfDealingReview(service, parent.id, access, fixerKid.id)).toBe(false)
-
-    const { error } = await getAuthenticatedClient(parent.id).rpc('review_submitted_fix_atomic' as any, {
+    // On their own account they are a group admin paying their own child
+    const own = await authorizePostReview(service, parent.id, { user_id: ownerKid.id, group_id: g })
+    expect(own).toMatchObject({ allowed: true, via: 'group_admin' })
+    expect(await isSelfDealingReview(service, parent.id, own, fixerKid.id)).toBe(true)
+    const blocked = await getAuthenticatedClient(parent.id).rpc('review_submitted_fix_atomic' as any, {
       p_post_id: postId, p_approve: true, p_rejection_reason: null,
+    })
+    expect(blocked.error).not.toBeNull()
+    expect((await postState(postId))?.fixed).toBe(false)
+
+    // Switched to the child who owns the post: owner rights
+    const asOwner = await authorizePostReview(service, parent.id, { user_id: ownerKid.id, group_id: g }, ownerKid.id)
+    expect(asOwner).toMatchObject({ allowed: true, via: 'parent_of_owner' })
+    expect(await isSelfDealingReview(service, parent.id, asOwner, fixerKid.id)).toBe(false)
+    const { error } = await getAuthenticatedClient(parent.id).rpc('review_submitted_fix_atomic' as any, {
+      p_post_id: postId, p_approve: true, p_rejection_reason: null, p_acting_for: ownerKid.id,
     })
     expect(error).toBeNull()
     expect((await postState(postId))?.fixed).toBe(true)

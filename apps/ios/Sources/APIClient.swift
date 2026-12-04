@@ -283,7 +283,9 @@ actor APIClient {
         if !result.success { throw APIError.server(result.error ?? "This fix is no longer available.") }
     }
 
-    func reviewFix(postID: UUID, approve: Bool, rejectionReason: String? = nil, accessToken: String) async throws -> FixReviewResult {
+    /// `actingFor`: the connected child account the app is switched to, if any.
+    /// A parent reviews a child's posts only as that child; the server checks the link.
+    func reviewFix(postID: UUID, approve: Bool, rejectionReason: String? = nil, actingFor: UUID? = nil, accessToken: String) async throws -> FixReviewResult {
         guard let baseURL = configuration.supabaseURL else { throw APIError.notConfigured }
         var request = authorizedRequest(url: baseURL.appending(path: "rest/v1/rpc/review_submitted_fix_atomic"), accessToken: accessToken)
         request.httpMethod = "POST"
@@ -292,20 +294,23 @@ actor APIClient {
             "p_post_id": postID.uuidString.lowercased(),
             "p_approve": approve,
             "p_rejection_reason": rejectionReason,
+            "p_acting_for": actingFor?.uuidString.lowercased(),
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: payload.mapValues { $0 ?? NSNull() })
         return try await decode(request, as: FixReviewResult.self)
     }
 
-    func closeIssue(postID: UUID, fixerUsername: String, accessToken: String) async throws -> FixReviewResult {
+    func closeIssue(postID: UUID, fixerUsername: String, actingFor: UUID? = nil, accessToken: String) async throws -> FixReviewResult {
         guard let baseURL = configuration.supabaseURL else { throw APIError.notConfigured }
         var request = authorizedRequest(url: baseURL.appending(path: "rest/v1/rpc/close_issue_atomic"), accessToken: accessToken)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
+        let payload: [String: Any?] = [
             "p_post_id": postID.uuidString.lowercased(),
             "p_fixer_username": fixerUsername,
-        ])
+            "p_acting_for": actingFor?.uuidString.lowercased(),
+        ]
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload.mapValues { $0 ?? NSNull() })
         return try await decode(request, as: FixReviewResult.self)
     }
 

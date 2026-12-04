@@ -86,6 +86,8 @@ export async function payAnonymousFixLightningAddressAction(
   postId: string,
   /** IGNORED: the payout always goes to the address the fixer submitted (stored on the post). */
   _lightningAddress?: string,
+  /** The child account the app is switched to (verified server-side), if any. */
+  actingForUserId?: string | null,
 ): Promise<{ success: boolean; paymentHash?: string; error?: string }> {
   if (!postId) {
     return { success: false, error: "Post ID is required." }
@@ -128,9 +130,9 @@ export async function payAnonymousFixLightningAddressAction(
       return { success: false, error: "Post not found." }
     }
 
-    // SECURITY: owner, approved group admin, or a parent acting for one of
-    // those (child derived server-side from connected_accounts)
-    const reviewAccess = await authorizePostReview(supabase, user.id, post)
+    // SECURITY: owner or approved group admin, or a parent switched to a
+    // child who is one (the child is verified against connected_accounts)
+    const reviewAccess = await authorizePostReview(supabase, user.id, post, actingForUserId)
     const isAuthorized = reviewAccess.allowed
     logParentReview(user.id, reviewAccess, post)
     if (!isAuthorized) {
@@ -348,6 +350,8 @@ export async function payAnonymousFixLightningAddressAction(
  */
 export async function approveAnonymousFixAction(
   postId: string,
+  /** The child account the app is switched to (verified server-side), if any. */
+  actingForUserId?: string | null,
 ): Promise<{ success: boolean; error?: string }> {
   if (!postId) return { success: false, error: "Post ID is required." }
 
@@ -364,9 +368,9 @@ export async function approveAnonymousFixAction(
       .single()
     if (fetchError || !post) return { success: false, error: "Post not found." }
 
-    // SECURITY: owner, approved group admin, or a parent acting for one of
-    // those (child derived server-side from connected_accounts)
-    const reviewAccess = await authorizePostReview(admin, user.id, post)
+    // SECURITY: owner or approved group admin, or a parent switched to a
+    // child who is one (the child is verified against connected_accounts)
+    const reviewAccess = await authorizePostReview(admin, user.id, post, actingForUserId)
     const isAuthorized = reviewAccess.allowed
     logParentReview(user.id, reviewAccess, post)
     if (!isAuthorized) {
@@ -1940,6 +1944,8 @@ export async function createFixRewardAction(params: {
   reward?: number
   postTitle?: string
   isPostOwnerClosing?: boolean // Post owner / group admin approving the submitted fix
+  /** With isPostOwnerClosing: the child account the app is switched to (verified server-side), if any. */
+  actingForUserId?: string | null
   // Fixer auto-approval: the server re-verifies this image itself
   fixDetails?: {
     fixImageUrl: string
@@ -1954,7 +1960,7 @@ export async function createFixRewardAction(params: {
   try {
     const cookieStore = await getCookieStore()
     const supabase = createServerSupabaseClient({ cookieStore })
-    const { postId, userId, isPostOwnerClosing, fixDetails } = params
+    const { postId, userId, isPostOwnerClosing, fixDetails, actingForUserId } = params
 
     // SECURITY: Require verified user
     const {
@@ -1991,9 +1997,9 @@ export async function createFixRewardAction(params: {
     let markedFixedHere = false
 
     if (isPostOwnerClosing) {
-      // SECURITY: owner, approved group admin, or a parent acting for one of
-      // those (child derived server-side from connected_accounts)
-      const reviewAccess = await authorizePostReview(admin, user.id, post)
+      // SECURITY: owner or approved group admin, or a parent switched to a
+      // child who is one (the child is verified against connected_accounts)
+      const reviewAccess = await authorizePostReview(admin, user.id, post, actingForUserId)
       const isAuthorized = reviewAccess.allowed
       logParentReview(user.id, reviewAccess, post)
       if (!isAuthorized) {
@@ -2036,8 +2042,15 @@ export async function createFixRewardAction(params: {
           })
           .eq('id', postId)
           .eq('fixed', false)
+          // Still the submission the reviewer saw: if the fixer withdrew it
+          // (or it was rejected) meanwhile, nothing is marked and nobody is paid
+          .eq('under_review', true)
+          .eq('submitted_fix_by_id', designatedFixer)
           .select('id')
         markedFixedHere = !!updated?.length
+        if (!markedFixedHere) {
+          return { success: false, error: 'This fix was withdrawn or already reviewed. Refresh to see the latest.' }
+        }
       }
     } else {
       // Fixer auto-approval: fixer must be crediting themselves or a connected account
@@ -2158,7 +2171,8 @@ export async function createFixRewardAction(params: {
  */
 export async function closeIssueAction(
   postId: string,
-  _effectiveUserId: string,
+  /** The account the app is acting as: the session user, or a child they've switched to (verified server-side). */
+  effectiveUserId: string,
   fixerUsername: string
 ): Promise<{ success: boolean; error?: string }> {
   'use server'
@@ -2189,9 +2203,9 @@ export async function closeIssueAction(
     }
 
     // SECURITY: Only the post owner OR a group admin can close the issue, or
-    // a parent acting for a connected child who is one of those (the child is
-    // derived server-side from connected_accounts, never taken from the client).
-    const closeAccess = await authorizePostReview(createAdminClient(), user.id, post)
+    // a parent switched to a connected child who is one of those (the child
+    // is verified against connected_accounts, not trusted from the client).
+    const closeAccess = await authorizePostReview(createAdminClient(), user.id, post, effectiveUserId)
     const isPostOwner = closeAccess.allowed && (closeAccess.via === 'owner' || closeAccess.via === 'parent_of_owner')
     const isGroupAdmin = closeAccess.allowed && (closeAccess.via === 'group_admin' || closeAccess.via === 'parent_of_group_admin')
     logParentReview(user.id, closeAccess, post)

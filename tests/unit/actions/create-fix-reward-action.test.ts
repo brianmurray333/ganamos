@@ -586,7 +586,7 @@ describe('createFixRewardAction', () => {
       expect(profile(GROUP_ADMIN_ID).balance).toBe(0)
     })
 
-    it("lets a parent approve, via an admin child, an unrelated user's fix", async () => {
+    const parentOfKidAdmin = () =>
       setup({ ...submittedByFixer, group_id: GROUP_ID }, {
         group_members: [{ group_id: GROUP_ID, user_id: 'kid-admin', role: 'admin', status: 'approved' }],
         connected_accounts: [{ id: 'conn-2', primary_user_id: OTHER_ID, connected_user_id: 'kid-admin' }],
@@ -596,19 +596,75 @@ describe('createFixRewardAction', () => {
         ],
       }, OTHER_ID)
 
-      const result = await ownerApproves(FIXER_ID)
+    it("lets a parent switched to an admin child approve an unrelated user's fix", async () => {
+      parentOfKidAdmin()
+
+      const result = await ownerApproves(FIXER_ID, { actingForUserId: 'kid-admin' })
 
       expect(result.success).toBe(true)
       expect(profile(FIXER_ID).balance).toBe(FIXER_START.balance + POST_REWARD)
     })
 
-    it("rejects a parent approving, via an admin child, their own fix", async () => {
+    it("rejects that parent on their own account (not switched to the admin child)", async () => {
+      parentOfKidAdmin()
+
+      const result = await ownerApproves(FIXER_ID)
+
+      expect(result.success).toBe(false)
+      expect(payoutRpcs()).toHaveLength(0)
+      expect(profile(FIXER_ID).balance).toBe(FIXER_START.balance)
+    })
+
+    it("rejects an actingForUserId that isn't the user's child", async () => {
+      parentOfKidAdmin()
+
+      const result = await ownerApproves(FIXER_ID, { actingForUserId: GROUP_ADMIN_ID })
+
+      expect(result.success).toBe(false)
+      expect(payoutRpcs()).toHaveLength(0)
+    })
+
+    // A parent who admins the family group, fixing a chore on their child's
+    // post: their own account may not pay themselves; switched to the child
+    // (the poster) they may.
+    const parentFixedChildsPost = () =>
+      setup({ ...submittedByFixer, user_id: CHILD_ID, group_id: GROUP_ID }, {
+        group_members: [
+          { group_id: GROUP_ID, user_id: FIXER_ID, role: 'admin', status: 'approved' },
+          { group_id: GROUP_ID, user_id: CHILD_ID, role: 'admin', status: 'approved' },
+        ],
+        profiles: world().profiles.map(p => (p.id === CHILD_ID ? { ...p, status: 'active' } : p)),
+        // The child funded the reward when posting
+        transactions: world().transactions.map(t => ({ ...t, user_id: CHILD_ID })),
+      }, FIXER_ID)
+
+    it("rejects a group-admin parent (not switched) approving their own fix on their child's post", async () => {
+      parentFixedChildsPost()
+
+      const result = await ownerApproves(FIXER_ID)
+
+      expect(result.success).toBe(false)
+      expect(payoutRpcs()).toHaveLength(0)
+      expect(profile(FIXER_ID).balance).toBe(FIXER_START.balance)
+    })
+
+    it("lets that parent approve once switched to the child who posted it", async () => {
+      parentFixedChildsPost()
+
+      const result = await ownerApproves(FIXER_ID, { actingForUserId: CHILD_ID })
+
+      expect(result.error).toBeUndefined()
+      expect(result.success).toBe(true)
+      expect(profile(FIXER_ID).balance).toBe(FIXER_START.balance + POST_REWARD)
+    })
+
+    it("rejects a parent switched to an admin child approving their own fix", async () => {
       setup({ ...submittedByFixer, group_id: GROUP_ID }, {
         group_members: [{ group_id: GROUP_ID, user_id: CHILD_ID, role: 'admin', status: 'approved' }],
         profiles: world().profiles.map(p => (p.id === CHILD_ID ? { ...p, status: 'active' } : p)),
       }, FIXER_ID)
 
-      const result = await ownerApproves(FIXER_ID)
+      const result = await ownerApproves(FIXER_ID, { actingForUserId: CHILD_ID })
 
       expect(result.success).toBe(false)
       expect(payoutRpcs()).toHaveLength(0)

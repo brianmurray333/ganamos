@@ -708,7 +708,7 @@ struct PostDetailView: View {
         isReviewing = true
         defer { isReviewing = false }
         do {
-            _ = try await APIClient.shared.reviewFix(postID: post.id, approve: approve, rejectionReason: reason, accessToken: token)
+            _ = try await APIClient.shared.reviewFix(postID: post.id, approve: approve, rejectionReason: reason, actingFor: session.activeUserID, accessToken: token)
             try? await session.refreshProfile()
             dismiss()
         } catch { reviewError = error.localizedDescription }
@@ -720,7 +720,7 @@ struct PostDetailView: View {
         isReviewing = true
         defer { isReviewing = false }
         do {
-            _ = try await APIClient.shared.closeIssue(postID: post.id, fixerUsername: fixerUsername, accessToken: token)
+            _ = try await APIClient.shared.closeIssue(postID: post.id, fixerUsername: fixerUsername, actingFor: session.activeUserID, accessToken: token)
             try? await session.refreshProfile()
             dismiss()
         } catch { reviewError = error.localizedDescription }
