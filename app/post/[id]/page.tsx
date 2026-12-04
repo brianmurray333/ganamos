@@ -76,6 +76,8 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   const supabase = createBrowserSupabaseClient()
   const [displayLocation, setDisplayLocation] = useState<string>("")
   const [isReviewing, setIsReviewing] = useState(false)
+  const [showWithdrawSheet, setShowWithdrawSheet] = useState(false)
+  const [isWithdrawing, setIsWithdrawing] = useState(false)
   const [showLightningModal, setShowLightningModal] = useState(false)
   const [showAnonymousFixSubmissionModal, setShowAnonymousFixSubmissionModal] = useState(false)
   const [pendingAnonymousFixPostId, setPendingAnonymousFixPostId] = useState<string | null>(null)
@@ -1308,6 +1310,44 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
     }
   }
 
+  // The submitter takes their own fix back while it awaits review. The DB
+  // function locks the post like approval does, so the two can't interleave.
+  const handleWithdrawFix = async () => {
+    if (!post || !user || !supabase) return
+    setIsWithdrawing(true)
+    try {
+      const { error } = await supabase.rpc("withdraw_submitted_fix", {
+        p_post_id: post.id,
+        p_acting_for: actingForUserId,
+      })
+      if (error) {
+        console.error("Error withdrawing fix:", error)
+        toast.error("Couldn't withdraw", { description: error.message || "Please try again." })
+        return
+      }
+      setPost((prevPost) =>
+        prevPost
+          ? {
+              ...prevPost,
+              under_review: false,
+              submitted_fix_by_id: null,
+              submitted_fix_by_name: null,
+              submitted_fix_by_avatar: null,
+              submitted_fix_at: null,
+              submitted_fix_image_url: null,
+              submitted_fix_note: null,
+              submitted_fix_proof_text: null,
+            }
+          : null,
+      )
+      setShowWithdrawSheet(false)
+      refreshPendingReviews()
+      toast("Submission withdrawn", { description: "The issue is open again." })
+    } finally {
+      setIsWithdrawing(false)
+    }
+  }
+
   const handleRejectFix = async () => {
     if (!post || !user) return
     setIsReviewing(true)
@@ -1383,6 +1423,9 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   // Group admins can't review a fix they submitted themselves
   const canReviewFix = isOriginalPoster || (isGroupAdmin && !!post && post.submitted_fix_by_id !== viewerId)
   const canManagePost = isOriginalPoster || isGroupAdmin
+  // The account in view submitted the fix that awaits review
+  const viewerSubmittedFix =
+    !!post && !!viewerId && !post.fixed && !!post.under_review && post.submitted_fix_by_id === viewerId
   const canCloseIssue = canManagePost && !post?.fixed && !post?.under_review && !post?.deleted_at
   // Deadlines only matter while a post is open
   const canEditDeadline = !!isOriginalPoster && !!post && !post.fixed && !post.deleted_at
@@ -2423,6 +2466,15 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                   <span>Fix submitted by {post.submitted_fix_by_name}</span>
                 </div>
               )}
+              {viewerSubmittedFix && (
+                <button
+                  type="button"
+                  onClick={() => setShowWithdrawSheet(true)}
+                  className="mt-phi-2 text-sm font-medium text-orange-600 underline decoration-dotted underline-offset-4 dark:text-orange-400"
+                >
+                  Withdraw my submission
+                </button>
+              )}
               
             </div>
             
@@ -2707,6 +2759,36 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                     }}
                   >
                     Create Account & Save Reward
+                  </Button>
+                </div>
+              </div>
+            </BottomSheetContent>
+          </BottomSheet>
+          {/* Withdraw my submission: confirm in a bottom sheet */}
+          <BottomSheet open={showWithdrawSheet} onOpenChange={(open) => !isWithdrawing && setShowWithdrawSheet(open)}>
+            <BottomSheetContent
+              onDismiss={() => setShowWithdrawSheet(false)}
+              dismissible={!isWithdrawing}
+              onOpenAutoFocus={(e) => {
+                e.preventDefault()
+                ;(e.currentTarget as HTMLElement | null)?.focus()
+              }}
+              header={
+                <div className="px-5 pb-phi-2 pt-1 text-left lg:pt-6">
+                  <BottomSheetTitle className="pr-10 text-xl font-bold">Withdraw your submission?</BottomSheetTitle>
+                </div>
+              }
+            >
+              <div className="space-y-phi-4 px-5 pb-phi-4 pt-phi-1">
+                <BottomSheetDescription className="text-phi-base text-muted-foreground">
+                  Your fix comes off review and the issue opens again for anyone to fix. You won&apos;t be paid for it.
+                </BottomSheetDescription>
+                <div className="space-y-phi-2">
+                  <Button size="xl" variant="destructive" onClick={handleWithdrawFix} disabled={isWithdrawing} className="w-full">
+                    {isWithdrawing ? "Withdrawing..." : "Withdraw submission"}
+                  </Button>
+                  <Button size="xl" variant="outline" onClick={() => setShowWithdrawSheet(false)} disabled={isWithdrawing} className="w-full">
+                    Cancel
                   </Button>
                 </div>
               </div>

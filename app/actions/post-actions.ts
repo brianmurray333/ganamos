@@ -2042,8 +2042,15 @@ export async function createFixRewardAction(params: {
           })
           .eq('id', postId)
           .eq('fixed', false)
+          // Still the submission the reviewer saw: if the fixer withdrew it
+          // (or it was rejected) meanwhile, nothing is marked and nobody is paid
+          .eq('under_review', true)
+          .eq('submitted_fix_by_id', designatedFixer)
           .select('id')
         markedFixedHere = !!updated?.length
+        if (!markedFixedHere) {
+          return { success: false, error: 'This fix was withdrawn or already reviewed. Refresh to see the latest.' }
+        }
       }
     } else {
       // Fixer auto-approval: fixer must be crediting themselves or a connected account
