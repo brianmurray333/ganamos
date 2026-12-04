@@ -1345,9 +1345,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
             : null,
         )
         refreshPendingReviews()
-        toast("❌ Fix rejected", {
-          description: "The fix has been rejected. The issue is still open for others to fix.",
-        })
+        toast("Fix rejected", { description: "The issue is open again." })
 
         // Add activity for reject
         if (fixerUserId) {
@@ -1606,9 +1604,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         message: `"${post.title?.substring(0, 30) || 'Issue'}" was rejected`,
       })
       
-      toast("❌ Submission rejected", {
-        description: "The fixer has been notified. The issue is still open.",
-      })
+      toast("Fix rejected", { description: "The issue is open again." })
       
       // Clear the selected fixer and close dialog
       setSelectedFixerUsername("")
@@ -2123,7 +2119,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                     postId: post.id,
                     message: `"${post.title?.substring(0, 30) || 'Issue'}" was rejected`,
                   })
-                  toast("❌ Fix Rejected", { description: "The fixer has been notified. The issue is still open." })
+                  toast("Fix rejected", { description: "The issue is open again." })
                   closeDeviceFixReview()
                   setDeviceFixerProfile(null)
                 } catch (error) {
@@ -2137,7 +2133,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
               disabled={isRejectingDeviceFix || isReviewing}
               className="w-full text-orange-600 border-orange-500 hover:bg-orange-500/10 dark:text-orange-400"
             >
-              {isRejectingDeviceFix || isReviewing ? "Sending..." : "Not done yet"}
+              {isRejectingDeviceFix || isReviewing ? "Rejecting..." : "Reject"}
             </Button>
             
             <button
@@ -2629,7 +2625,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                   )}
                 </Button>
                 <Button size="xl" onClick={handleRejectFix} disabled={isReviewing} variant="outline" className="w-full">
-                  Reject Fix
+                  Reject
                 </Button>
               </div>
             </div>

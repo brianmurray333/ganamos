@@ -5,7 +5,7 @@
  *
  * The same rule is enforced twice and both are tested with one table of cases:
  *  - in SQL by public.ganamos_can_review_post, exercised through the
- *    review_submitted_fix_atomic RPC (what the web "Not done yet" and the iOS
+ *    review_submitted_fix_atomic RPC (what the web "Reject" and the iOS
  *    app call) with a real user session;
  *  - in TypeScript by authorizePostReview (lib/post-review-auth.ts), used by the
  *    approve-and-pay / close-issue server actions.

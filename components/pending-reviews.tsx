@@ -313,10 +313,13 @@ export function PendingReviewsProvider({ children }: { children: React.ReactNode
         if (resolved.length) {
           const { data: outcomes } = await supabase
             .from("posts")
-            .select("id, title, reward, fixed, fixed_by")
+            .select("id, title, reward, fixed, fixed_by, user_id")
             .in("id", resolved)
           if (stale()) return
-          for (const p of (outcomes || []) as Array<{ id: string; title: string | null; reward: number; fixed: boolean; fixed_by: string | null }>) {
+          for (const p of (outcomes || []) as Array<{ id: string; title: string | null; reward: number; fixed: boolean; fixed_by: string | null; user_id: string | null }>) {
+            // On their own post the viewer made the call themselves and
+            // already saw the reviewer's toast
+            if (p.user_id === viewerId) continue
             if (p.fixed && p.fixed_by === viewerId) {
               toast.success(`Fix approved · +${formatSatsValue(p.reward || 0)}`, {
                 id: `approved-${p.id}`,
