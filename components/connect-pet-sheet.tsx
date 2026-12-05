@@ -1,0 +1,246 @@
+"use client"
+
+/**
+ * Connect Pet as a bottom sheet, in three states:
+ *  - online: "Get <pet> online" (plug in, join SatoshiPet-Setup, pick home
+ *    Wi-Fi) while it watches for the pet,
+ *  - code: the pet is online (or the person says it shows a code): enter it,
+ *  - help: still nothing after a while: what each pet screen means.
+ *
+ * "Online" comes from /api/device/nearby, which says whether an unpaired pet
+ * called in from this phone's own network (lib/pet-sightings.ts). It's only a
+ * hint for which screen to show: pairing still needs the code from the pet.
+ */
+import { useEffect, useRef, useState } from "react"
+import { Check, Wifi } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { BottomSheet, BottomSheetContent, BottomSheetDescription, BottomSheetTitle } from "@/components/ui/bottom-sheet"
+
+export const PAIRING_CODE_LENGTH = 6
+export const cleanPairingCode = (raw: string) =>
+  raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, PAIRING_CODE_LENGTH)
+
+const POLL_MS = 3000
+const HELP_AFTER_MS = 60_000
+
+type Stage = "online" | "code" | "help"
+
+/** One of the pet's screens, drawn small */
+function PetScreen({ lines, big }: { lines: string[]; big?: string }) {
+  return (
+    <div aria-hidden="true" className="flex h-[54px] w-[104px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-md border-4 border-slate-200 bg-black font-mono text-sky-300">
+      {lines.map((l) => (
+        <span key={l} className="text-[8px] leading-tight">{l}</span>
+      ))}
+      {big && <span className="text-[13px] tracking-[2px]">{big}</span>}
+    </div>
+  )
+}
+
+export function ConnectPetSheet({
+  open,
+  onOpenChange,
+  petName,
+  petIcon,
+  code,
+  onCodeChange,
+  onConnect,
+  isConnecting,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  petName: string
+  /** The pet's icon, sized for the big circle */
+  petIcon: React.ReactNode
+  code: string
+  onCodeChange: (code: string) => void
+  onConnect: () => void
+  isConnecting: boolean
+}) {
+  const [stage, setStage] = useState<Stage>("online")
+  const [online, setOnline] = useState(false)
+  const openedAt = useRef(0)
+  const name = petName.trim() || "your pet"
+
+  // Fresh start each time the sheet opens
+  useEffect(() => {
+    if (!open) return
+    setStage("online")
+    setOnline(false)
+    openedAt.current = Date.now()
+  }, [open])
+
+  // Watch for the pet while the sheet is open and not yet on the code step
+  useEffect(() => {
+    if (!open || stage === "code") return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout>
+    const check = async () => {
+      try {
+        const res = await fetch("/api/device/nearby", { cache: "no-store" })
+        const data = res.ok ? await res.json() : null
+        if (cancelled) return
+        if (data?.waiting) {
+          setOnline(true)
+          setStage("code")
+          return
+        }
+      } catch {
+        // Offline for a moment (e.g. the phone is on SatoshiPet-Setup): keep watching
+      }
+      if (cancelled) return
+      if (Date.now() - openedAt.current > HELP_AFTER_MS) setStage((s) => (s === "online" ? "help" : s))
+      timer = setTimeout(check, POLL_MS)
+    }
+    check()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [open, stage])
+
+  const complete = code.length === PAIRING_CODE_LENGTH
+
+  return (
+    <BottomSheet open={open} onOpenChange={(o) => !isConnecting && onOpenChange(o)}>
+      <BottomSheetContent
+        onDismiss={() => onOpenChange(false)}
+        dismissible={!isConnecting}
+        onOpenAutoFocus={(e) => {
+          // The code step focuses its own field; the others don't need the keyboard
+          e.preventDefault()
+          ;(e.currentTarget as HTMLElement | null)?.focus()
+        }}
+      >
+        <div className="flex min-h-0 flex-1 flex-col gap-phi-4 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
+          {/* Pet */}
+          <div className="flex flex-col items-center gap-phi-3 text-center">
+            <div className="relative flex h-[89px] w-[89px] items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-blue-500">
+              {petIcon}
+              {stage === "code" && online && (
+                <span className="absolute bottom-0 right-0 flex h-[26px] w-[26px] items-center justify-center rounded-full border-[3px] border-background bg-green-600">
+                  <Check className="h-3.5 w-3.5 text-white" strokeWidth={3} />
+                </span>
+              )}
+            </div>
+            <div>
+              <BottomSheetTitle className="text-xl font-bold">
+                {stage === "code" ? (online ? `${petName || "Your pet"} is online` : `Connect ${petName || "your pet"}`) : stage === "help" ? `Still waiting for ${name}` : `Get ${name} online`}
+              </BottomSheetTitle>
+              <BottomSheetDescription className="mt-1 text-phi-sm text-muted-foreground">
+                {stage === "code"
+                  ? `Enter the code on ${name}'s screen.`
+                  : stage === "help"
+                    ? `What does ${name}'s screen say?`
+                    : `${petName || "Your pet"} needs your home Wi‑Fi before it can pair.`}
+              </BottomSheetDescription>
+            </div>
+          </div>
+
+          {stage === "online" && (
+            <>
+              <ol className="space-y-phi-2">
+                {[
+                  ["Plug it in", "Its screen says “On your phone, join SatoshiPet‑Setup”."],
+                  ["Join “SatoshiPet‑Setup”", "In Settings › Wi‑Fi on this phone. A page opens by itself."],
+                  ["Pick your home Wi‑Fi", "Enter its password, then come back here."],
+                ].map(([title, body], i) => (
+                  <li key={title} className="flex items-start gap-3 rounded-[13px] border p-3">
+                    <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-green-600 text-[13px] font-bold text-white">{i + 1}</span>
+                    <div className="min-w-0">
+                      <p className="text-[15px] font-semibold">{title}</p>
+                      <p className="text-phi-sm text-muted-foreground">{body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <div className="flex flex-col items-center gap-phi-1 text-center" aria-live="polite">
+                <div className="flex items-center gap-2.5">
+                  <span aria-hidden="true" className="h-[18px] w-[18px] animate-spin rounded-full border-2 border-muted-foreground/25 border-t-green-500" />
+                  <p className="text-[15px] font-semibold">Waiting for {name} to come online…</p>
+                </div>
+                <p className="text-phi-sm text-muted-foreground">This moves on by itself as soon as it connects.</p>
+              </div>
+            </>
+          )}
+
+          {stage === "help" && (
+            <>
+              <div className="space-y-phi-2">
+                <div className="flex items-center gap-3 rounded-[13px] border p-3">
+                  <PetScreen lines={["On your phone, join", "SatoshiPet-Setup"]} />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">“On your phone, join…”</p>
+                    <p className="text-phi-sm text-muted-foreground">Not on Wi‑Fi yet. Join SatoshiPet‑Setup in Settings › Wi‑Fi.</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 rounded-[13px] border p-3">
+                  <PetScreen lines={["Couldn't connect.", "Rejoin SatoshiPet-Setup"]} />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">“Couldn't connect”</p>
+                    <p className="text-phi-sm text-muted-foreground">Rejoin and try again. Check the password; pets need 2.4 GHz Wi‑Fi.</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 rounded-[13px] border p-3">
+                  <PetScreen lines={["Pairing code"]} big="ABC123" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">A 6‑letter code</p>
+                    <p className="text-phi-sm text-muted-foreground">It's online. Your phone may be on mobile data instead of your Wi‑Fi.</p>
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center justify-center gap-2.5" aria-live="polite">
+                <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-muted-foreground/25 border-t-green-500" />
+                <p className="text-sm text-muted-foreground">Still watching for {name}</p>
+              </div>
+            </>
+          )}
+
+          {stage === "code" ? (
+            <div className="space-y-phi-3">
+              <Input
+                id="deviceCode"
+                value={code}
+                onChange={(e) => onCodeChange(cleanPairingCode(e.target.value))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && complete && !isConnecting) onConnect()
+                }}
+                placeholder="Pairing code"
+                aria-label={`Pairing code from ${name}'s screen`}
+                maxLength={PAIRING_CODE_LENGTH}
+                className="h-12 text-center font-mono text-lg uppercase tracking-[0.3em]"
+                autoFocus
+                autoCapitalize="characters"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="go"
+              />
+              <p className="text-center text-phi-sm text-muted-foreground">
+                {complete ? "Looks good" : `${code.length} of ${PAIRING_CODE_LENGTH} characters`}
+              </p>
+              <Button onClick={onConnect} disabled={isConnecting || !complete} className="h-12 w-full text-lg text-white">
+                {isConnecting ? (
+                  <span className="flex items-center gap-2">
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                    Connecting {petName}...
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-2">
+                    <Wifi className="h-5 w-5" />
+                    Connect {petName}
+                  </span>
+                )}
+              </Button>
+            </div>
+          ) : (
+            <Button variant="ghost" onClick={() => setStage("code")} className="mx-auto text-green-600 dark:text-green-400">
+              {petName || "My pet"} already shows a code
+            </Button>
+          )}
+        </div>
+      </BottomSheetContent>
+    </BottomSheet>
+  )
+}

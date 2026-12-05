@@ -12,12 +12,7 @@ import { ArrowLeft, Wifi, Bluetooth, Zap, Heart, Cat, Dog, Rabbit, Squirrel, Tur
 import { OwlIcon } from "@/components/icons/owl-icon"
 import Image from "next/image"
 import { toast } from "@/components/ui/toast"
-
-// Pets show a 6-character code of capital letters and digits. Typing is
-// forgiving: lowercase becomes uppercase and spaces/dashes are dropped.
-const PAIRING_CODE_LENGTH = 6
-const cleanPairingCode = (raw: string) =>
-  raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, PAIRING_CODE_LENGTH)
+import { ConnectPetSheet, PAIRING_CODE_LENGTH } from "@/components/connect-pet-sheet"
 
 export default function ConnectPetPage() {
   const router = useRouter()
@@ -27,7 +22,8 @@ export default function ConnectPetPage() {
   const [selectedPet, setSelectedPet] = useState<'cat' | 'dog' | 'rabbit' | 'squirrel' | 'turtle' | 'owl'>('cat')
   const [petName, setPetName] = useState("")
   const [step, setStep] = useState<'get-started' | 'choose-pet' | 'name-pet' | 'connect-device'>('get-started')
-  const [showCodeEntry, setShowCodeEntry] = useState(false)
+  // Pairing happens in a sheet that first gets the pet online, then takes its code
+  const [showPairSheet, setShowPairSheet] = useState(false)
 
 
   const handleConnect = async () => {
@@ -107,14 +103,7 @@ export default function ConnectPetPage() {
   const handleBack = () => {
     if (step === 'choose-pet') setStep('get-started')
     else if (step === 'name-pet') setStep('choose-pet')
-    else if (step === 'connect-device') {
-      if (showCodeEntry) {
-        // Go back to Pair/Order options instead of previous step
-        setShowCodeEntry(false)
-      } else {
-        setStep('name-pet')
-      }
-    }
+    else if (step === 'connect-device') setStep('name-pet')
     else router.back()
   }
 
@@ -348,19 +337,6 @@ export default function ConnectPetPage() {
           {step === 'connect-device' && (
             <div className="space-y-6">
               {/* Pet Visual */}
-              {showCodeEntry ? (
-                /* Compact while typing the code, so the field and the Connect
-                   button fit above the keyboard */
-                <div className="flex items-center justify-center gap-phi-3">
-                  <div className="flex h-[55px] w-[55px] shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-blue-500">
-                    {getPetIcon(selectedPet, 34)}
-                  </div>
-                  <div className="text-left">
-                    <p className="text-phi-lg font-semibold">{petName}</p>
-                    <p className="text-phi-sm text-muted-foreground">Ready to connect</p>
-                  </div>
-                </div>
-              ) : (
               <div className="text-center">
                 <div className="relative mx-auto mb-4" style={{ width: '128px', height: '128px' }}>
                   {/* Sonar Rings */}
@@ -376,73 +352,24 @@ export default function ConnectPetPage() {
                 <p className="text-lg font-medium">{petName}</p>
                 <p className="text-sm text-foreground animate-pulse">Ready to connect</p>
               </div>
-              )}
 
-              {!showCodeEntry ? (
-                /* Initial Options */
-                <div className="space-y-4">
-                  <Button 
-                    onClick={() => setShowCodeEntry(true)}
-                    className="w-full h-12 text-lg text-white"
-                  >
-                    <Wifi className="h-5 w-5 mr-2" />
-                    Pair My Pet
-                  </Button>
-                  <Button 
-                    variant="outline" 
-                    onClick={() => window.open('https://satoshipet.com', '_blank')}
-                    className="w-full h-12 text-lg"
-                  >
-                    <Package className="h-5 w-5 mr-2" />
-                    Order Pet - $49
-                  </Button>
-                </div>
-              ) : (
-                /* Code entry: the Connect button sits right under the field so
-                   the on-screen keyboard never covers it */
-                <div className="space-y-phi-3">
-                  <Input
-                    id="deviceCode"
-                    value={deviceCode}
-                    onChange={(e) => setDeviceCode(cleanPairingCode(e.target.value))}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && canProceed() && !isConnecting) handleConnect()
-                    }}
-                    placeholder="Pairing code"
-                    aria-label="Pairing code from your pet's screen"
-                    maxLength={PAIRING_CODE_LENGTH}
-                    className="h-12 text-center font-mono text-lg uppercase tracking-[0.3em]"
-                    autoFocus
-                    autoCapitalize="characters"
-                    autoComplete="off"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    enterKeyHint="go"
-                  />
-                  <p className="text-center text-phi-sm text-muted-foreground">
-                    {deviceCode.length < PAIRING_CODE_LENGTH
-                      ? `The ${PAIRING_CODE_LENGTH}-character code on your pet's screen (${deviceCode.length}/${PAIRING_CODE_LENGTH})`
-                      : "Looks good"}
-                  </p>
-                  <Button
-                    onClick={handleConnect}
-                    disabled={isConnecting || !canProceed()}
-                    className="w-full h-12 text-lg text-white"
-                  >
-                    {isConnecting ? (
-                      <div className="flex items-center space-x-2">
-                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                        <span>Connecting {petName}...</span>
-                      </div>
-                    ) : (
-                      <div className="flex items-center space-x-2">
-                        <Wifi className="h-5 w-5" />
-                        <span>Connect {petName}</span>
-                      </div>
-                    )}
-                  </Button>
-                </div>
-              )}
+              <div className="space-y-4">
+                <Button
+                  onClick={() => setShowPairSheet(true)}
+                  className="w-full h-12 text-lg text-white"
+                >
+                  <Wifi className="h-5 w-5 mr-2" />
+                  Pair My Pet
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => window.open('https://satoshipet.com', '_blank')}
+                  className="w-full h-12 text-lg"
+                >
+                  <Package className="h-5 w-5 mr-2" />
+                  Order Pet - $49
+                </Button>
+              </div>
             </div>
           )}
         </div>
@@ -461,6 +388,17 @@ export default function ConnectPetPage() {
           ) : null}
         </div>
       </div>
+
+      <ConnectPetSheet
+        open={showPairSheet}
+        onOpenChange={setShowPairSheet}
+        petName={petName}
+        petIcon={getPetIcon(selectedPet, 55)}
+        code={deviceCode}
+        onCodeChange={setDeviceCode}
+        onConnect={handleConnect}
+        isConnecting={isConnecting}
+      />
     </div>
   )
 }
