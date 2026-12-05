@@ -1,9 +1,10 @@
 "use client"
 
 /**
- * The leaderboard page: one section per game, each with the game playable on
- * the pet's screen and, under it, an arcade-style high score table (top 10
- * pets, each pet's best score) from the same leaderboards the pets show.
+ * The leaderboard page: one section per game, each with an arcade-style high
+ * score table (top 10 pets, each pet's best score, from the same leaderboards
+ * the pets show) and, under it, the game playable on the pet's screen. On wide
+ * screens the three games sit side by side.
  */
 import { useEffect, useState } from "react"
 import Link from "next/link"
@@ -151,31 +152,35 @@ export function ArcadeLeaderboard({ fontClass, homeHref }: { fontClass: string; 
           </nav>
         </div>
 
-        {GAMES.map((g, i) => (
-          <section
-            key={g.id}
-            id={g.id}
-            aria-labelledby={`${g.id}-title`}
-            className={`scroll-mt-16 px-4 py-14 sm:py-20 ${i > 0 ? "border-t border-dashed border-white/10" : ""}`}
-          >
-            <div className="mx-auto max-w-3xl">
-              <p className={`${fontClass} text-center text-[10px] text-white/40`}>GAME {i + 1}</p>
-              <h2 id={`${g.id}-title`} className={`${fontClass} mt-3 text-center text-xl text-[#3bd9ff] sm:text-2xl`} style={{ textShadow: "0 0 14px rgba(59,217,255,.5)" }}>
-                {g.name.toUpperCase()}
-              </h2>
-              <p className="mt-4 text-center text-sm text-white/60">{g.how}</p>
-              <PetScreen
-                mode={g.id as PetScreenMode}
-                label={g.label}
-                frame="bezel"
-                className="mx-auto mt-6 w-full max-w-xl"
-              />
-              <div className={`${fontClass} mt-8`}>
-                <HighScores game={g.id} unit={g.unit} />
+        {/* Wide screens: the three games side by side, scores first */}
+        <div className="mx-auto max-w-6xl px-4 lg:grid lg:grid-cols-3 lg:gap-8 lg:pb-8">
+          {GAMES.map((g, i) => (
+            <section
+              key={g.id}
+              id={g.id}
+              aria-labelledby={`${g.id}-title`}
+              className={`min-w-0 scroll-mt-16 py-14 sm:py-20 lg:py-10 ${i > 0 ? "border-t border-dashed border-white/10 lg:border-t-0" : ""}`}
+            >
+              <div className="mx-auto max-w-3xl lg:max-w-none">
+                <p className={`${fontClass} text-center text-[10px] text-white/40`}>GAME {i + 1}</p>
+                <h2 id={`${g.id}-title`} className={`${fontClass} mt-3 text-center text-xl text-[#3bd9ff] sm:text-2xl lg:text-xl`} style={{ textShadow: "0 0 14px rgba(59,217,255,.5)" }}>
+                  {g.name.toUpperCase()}
+                </h2>
+                {/* Same height in each column so the tables line up */}
+                <p className="mt-4 text-center text-sm text-white/60 lg:min-h-[2.5rem]">{g.how}</p>
+                <div className={`${fontClass} mt-6`}>
+                  <HighScores game={g.id} unit={g.unit} />
+                </div>
+                <PetScreen
+                  mode={g.id as PetScreenMode}
+                  label={g.label}
+                  frame="bezel"
+                  className="mx-auto mt-8 w-full max-w-xl lg:max-w-[320px]"
+                />
               </div>
-            </div>
-          </section>
-        ))}
+            </section>
+          ))}
+        </div>
 
         <footer className="border-t border-white/10 px-4 py-10 text-center text-sm text-white/50">
           <Link href={home} className="hover:text-white hover:underline">
