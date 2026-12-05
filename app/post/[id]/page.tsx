@@ -2222,7 +2222,8 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
               {/* Left Panel - Post Details (scrollable) */}
               {/* A column as tall as the screen, so the treasure pile sits at its bottom */}
               <div className="flex min-h-[100dvh] w-full flex-col lg:min-h-0 lg:w-[380px] xl:w-[420px] lg:flex-shrink-0 lg:overflow-y-auto lg:border-r lg:border-gray-200 lg:dark:border-gray-800">
-                <div className="container flex flex-1 flex-col px-4 pt-4 pb-6 lg:pt-4 lg:pb-8 mx-auto max-w-md lg:max-w-none">
+                {/* Children keep their own height ([&>*]:shrink-0): in the desktop panel the column scrolls instead of squeezing the photo */}
+                <div className="container flex flex-1 flex-col px-4 pt-4 pb-6 lg:pt-4 lg:pb-8 mx-auto max-w-md lg:max-w-none [&>*]:shrink-0">
             {/* Updated image display logic to handle anonymous reviews */}
             {/* Show before/after for post owner, group admins, or completed fixes */}
             {/* Fixed takes priority over under_review */}
