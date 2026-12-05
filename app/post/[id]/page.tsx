@@ -34,6 +34,7 @@ import dynamic from "next/dynamic"
 import PostDetailSkeleton from "@/components/post-detail-skeleton"
 import { usePendingPost, consumePendingPost, watchPendingPost, claimFailedPendingPost } from "@/lib/pending-post-store"
 import { StaticMapWidget } from "@/components/static-map-widget"
+import { TreasurePile } from "@/components/treasure-pile"
 import { BottomSheet, BottomSheetContent, BottomSheetTitle, BottomSheetDescription, BottomSheetTrigger } from "@/components/ui/bottom-sheet"
 
 // Dynamically import the map to avoid SSR issues with Google Maps
@@ -2219,8 +2220,10 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
             {/* Desktop: Side-by-side layout | Mobile: Single column */}
             <div className="min-h-[100dvh] lg:min-h-0 lg:flex lg:h-[calc(100vh-64px)] lg:overflow-hidden bg-background animate-in fade-in duration-300">
               {/* Left Panel - Post Details (scrollable) */}
-              <div className="w-full lg:w-[380px] xl:w-[420px] lg:flex-shrink-0 lg:overflow-y-auto lg:border-r lg:border-gray-200 lg:dark:border-gray-800">
-                <div className="container px-4 pt-4 pb-6 lg:pt-4 lg:pb-8 mx-auto max-w-md lg:max-w-none">
+              {/* A column as tall as the screen, so the treasure pile sits at its bottom */}
+              <div className="flex min-h-[100dvh] w-full flex-col lg:min-h-0 lg:w-[380px] xl:w-[420px] lg:flex-shrink-0 lg:overflow-y-auto lg:border-r lg:border-gray-200 lg:dark:border-gray-800">
+                {/* Children keep their own height ([&>*]:shrink-0): in the desktop panel the column scrolls instead of squeezing the photo */}
+                <div className="container flex flex-1 flex-col px-4 pt-4 pb-6 lg:pt-4 lg:pb-8 mx-auto max-w-md lg:max-w-none [&>*]:shrink-0">
             {/* Updated image display logic to handle anonymous reviews */}
             {/* Show before/after for post owner, group admins, or completed fixes */}
             {/* Fixed takes priority over under_review */}
@@ -2883,6 +2886,11 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
               {`Expires ${formatAbbreviatedTimeRemaining(deadline)}`}
               {canEditDeadline && <span className="sr-only">. Change deadline</span>}
             </button>
+          )}
+
+          {/* The reward as treasure: open posts with sats on them */}
+          {!post.fixed && !post.deleted_at && (post.reward || 0) > 0 && (
+            <TreasurePile className="-mx-4 -mb-6 mt-auto pt-6 lg:-mb-8" />
           )}
 
           <BottomSheet open={showDeadlinePicker && canEditDeadline} onOpenChange={setShowDeadlinePicker}>

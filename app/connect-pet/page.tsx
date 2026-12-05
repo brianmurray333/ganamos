@@ -316,7 +316,7 @@ export default function ConnectPetPage() {
                   }}
                   placeholder="Enter your pet's name..."
                   aria-label="Pet name"
-                  className="h-12 text-center text-lg"
+                  className="h-12 text-left text-lg"
                   maxLength={30}
                   autoFocus
                   autoComplete="off"
