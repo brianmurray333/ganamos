@@ -1,8 +1,8 @@
 "use client"
 
 /**
- * Profile card: fixes this account submitted that are waiting on the poster,
- * plus ones approved in the last two weeks. Hidden when there are none.
+ * Profile card: fixes this account submitted that still await review
+ * (neither approved nor rejected). Hidden when there are none.
  * The last result is kept per account so it shows instantly on return visits.
  */
 
@@ -26,10 +26,9 @@ type SubmittedFix = {
 }
 
 const FIELDS = "id, title, description, reward, image_url, created_by, fixed, fixed_at, submitted_fix_at"
-const RECENT_DAYS = 14
 const MAX_ROWS = 5
 
-const cacheKey = (userId: string) => `ganamos_my_submitted_fixes_${userId}`
+const cacheKey = (userId: string) => `ganamos_my_submitted_fixes_v2_${userId}`
 
 function readCache(userId: string | null): SubmittedFix[] | null {
   if (!userId || typeof window === "undefined") return null
@@ -58,29 +57,17 @@ export function MySubmittedFixes({ userId, className }: { userId: string | null;
     let cancelled = false
 
     const load = async () => {
-      const since = new Date(Date.now() - RECENT_DAYS * 24 * 60 * 60 * 1000).toISOString()
-      const [pending, approved] = await Promise.all([
-        supabase
-          .from("posts")
-          .select(FIELDS)
-          .eq("submitted_fix_by_id", userId)
-          .eq("under_review", true)
-          .eq("fixed", false)
-          .is("deleted_at", null)
-          .order("submitted_fix_at", { ascending: false })
-          .limit(MAX_ROWS),
-        supabase
-          .from("posts")
-          .select(FIELDS)
-          .eq("fixed_by", userId)
-          .eq("fixed", true)
-          .gte("fixed_at", since)
-          .is("deleted_at", null)
-          .order("fixed_at", { ascending: false })
-          .limit(MAX_ROWS),
-      ])
-      if (cancelled || pending.error || approved.error) return
-      const rows = [...((pending.data || []) as SubmittedFix[]), ...((approved.data || []) as SubmittedFix[])].slice(0, MAX_ROWS)
+      const pending = await supabase
+        .from("posts")
+        .select(FIELDS)
+        .eq("submitted_fix_by_id", userId)
+        .eq("under_review", true)
+        .eq("fixed", false)
+        .is("deleted_at", null)
+        .order("submitted_fix_at", { ascending: false })
+        .limit(MAX_ROWS)
+      if (cancelled || pending.error) return
+      const rows = (pending.data || []) as SubmittedFix[]
       setFixes(rows)
       try {
         localStorage.setItem(cacheKey(userId), JSON.stringify(rows))
@@ -105,7 +92,7 @@ export function MySubmittedFixes({ userId, className }: { userId: string | null;
   return (
     <Card className={`${className ?? ""} ${animate ? "animate-in fade-in duration-500 ease-out" : ""}`}>
       <CardContent className="p-4">
-        <h2 className="mb-3 text-base font-semibold">Your submitted fixes</h2>
+        <h2 className="mb-3 text-base font-semibold">Your submissions</h2>
         <ul className="space-y-2">
           {fixes.map((fix) => (
             <li key={fix.id}>
@@ -122,15 +109,9 @@ export function MySubmittedFixes({ userId, className }: { userId: string | null;
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px] font-semibold">{fix.title || fix.description || "Untitled"}</p>
-                  {fix.fixed ? (
-                    <p className="truncate text-[13px] font-medium text-green-700 dark:text-green-400">
-                      Approved · paid {formatSatsValue(fix.reward || 0)}
-                    </p>
-                  ) : (
-                    <p className="truncate text-[13px] font-medium text-amber-700 dark:text-amber-400">
-                      Waiting on {firstName(fix.created_by)} · {formatSatsValue(fix.reward || 0)}
-                    </p>
-                  )}
+                  <p className="truncate text-[13px] font-medium text-amber-700 dark:text-amber-400">
+                    Waiting on {firstName(fix.created_by)} · {formatSatsValue(fix.reward || 0)}
+                  </p>
                 </div>
               </button>
             </li>

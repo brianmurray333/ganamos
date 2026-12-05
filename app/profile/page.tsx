@@ -780,9 +780,6 @@ export default function ProfilePage() {
           </CardContent>
         </Card>
 
-        {/* Fixes I submitted: waiting on the poster, or recently paid */}
-        <MySubmittedFixes userId={targetUserId || null} className={PROFILE_CARD_CLASS} />
-
         {/* Family Section Card */}
         <Card className={PROFILE_CARD_CLASS}>
           <CardContent className="p-4">
@@ -794,6 +791,9 @@ export default function ProfilePage() {
           />
         </CardContent>
       </Card>
+
+        {/* Fixes I submitted that still await review */}
+        <MySubmittedFixes userId={targetUserId || null} className={PROFILE_CARD_CLASS} />
 
         {/* Menu - iOS-style grouped list, same width and surface as the cards above */}
         <nav aria-label="Account" className={cn(PROFILE_CARD_CLASS, "overflow-hidden")}>

@@ -88,6 +88,13 @@ export const usePendingReviews = () => useContext(PendingReviewsContext)
 
 /** Ask the review counter to re-check now (e.g. right after approving). */
 export const PENDING_REVIEWS_REFRESH_EVENT = "ganamos:pending-reviews-refresh"
+
+// Fixes the viewer withdrew themselves: they already saw that toast, so the
+// "Fix sent back" one is skipped for these
+const withdrawnHere = new Set<string>()
+export function markFixWithdrawnHere(postId: string) {
+  withdrawnHere.add(postId)
+}
 export function refreshPendingReviews() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(PENDING_REVIEWS_REFRESH_EVENT))
 }
@@ -320,6 +327,7 @@ export function PendingReviewsProvider({ children }: { children: React.ReactNode
             // On their own post the viewer made the call themselves and
             // already saw the reviewer's toast
             if (p.user_id === viewerId) continue
+            if (withdrawnHere.delete(p.id)) continue
             if (p.fixed && p.fixed_by === viewerId) {
               toast.success(`Fix approved · +${formatSatsValue(p.reward || 0)}`, {
                 id: `approved-${p.id}`,
