@@ -281,7 +281,7 @@ export function DesktopHeader() {
                     <Wallet className="h-4 w-4" />
                     Wallet
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => router.push("/pet-settings")} className="py-2.5 px-3 rounded-lg flex items-center gap-3 active:opacity-60 transition-opacity">
+                  <DropdownMenuItem onClick={() => pathname === "/profile" ? window.dispatchEvent(new Event("ganamos:open-pet-settings")) : router.push("/profile?pet=settings")} className="py-2.5 px-3 rounded-lg flex items-center gap-3 active:opacity-60 transition-opacity">
                     <PawPrint className="h-4 w-4" />
                     Pet
                   </DropdownMenuItem>

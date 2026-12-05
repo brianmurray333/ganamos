@@ -1,6 +1,7 @@
 "use client";
 
 import { MySubmittedFixes } from "@/components/my-submitted-fixes"
+import { PetSettingsSheet, type PetDevice } from "@/components/pet-settings-sheet"
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -174,6 +175,18 @@ export default function ProfilePage() {
   const [showDisconnectDialog, setShowDisconnectDialog] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [connectedDevices, setConnectedDevices] = useState<any[]>([]);
+  // Pet settings sheet; ?pet=settings (old /pet-settings links, desktop menu) opens it
+  const [showPetSettings, setShowPetSettings] = useState(false);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("pet") === "settings") {
+      setShowPetSettings(true);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    // The desktop menu opens it in place when the profile is already showing
+    const open = () => setShowPetSettings(true);
+    window.addEventListener("ganamos:open-pet-settings", open);
+    return () => window.removeEventListener("ganamos:open-pet-settings", open);
+  }, []);
   const [isDevicesLoading, setIsDevicesLoading] = useState(true);
   const [isRemoveMode, setIsRemoveMode] = useState(false);
 
@@ -758,7 +771,7 @@ export default function ProfilePage() {
                 {/* Connect Pet Row */}
                 <div 
                   className="pt-3 cursor-pointer hover:opacity-80 transition-opacity"
-                  onClick={() => hasPet ? router.push('/pet-settings') : router.push('/connect-pet')}
+                  onClick={() => hasPet ? setShowPetSettings(true) : router.push('/connect-pet')}
                 >
                   {!hasPet && isDevicesLoading && !petStatusKnown ? (
                     <div className="w-7 h-7 rounded-full bg-muted animate-pulse" aria-label="Loading" />
@@ -813,6 +826,26 @@ export default function ProfilePage() {
         </div>
 
         {/* Dialogs */}
+      <PetSettingsSheet
+        open={showPetSettings}
+        onOpenChange={setShowPetSettings}
+        device={(connectedDevices[0] as PetDevice) ?? null}
+        onSaved={(updated) => {
+          setConnectedDevices((devices) => devices.map((d, i) => (i === 0 ? { ...d, ...updated } : d)));
+          const petData = { pet_type: updated.pet_type, pet_name: updated.pet_name };
+          setCachedPet(petData);
+          try {
+            if (targetUserId) localStorage.setItem(`${CACHE_KEYS.PET}_${targetUserId}`, JSON.stringify({ pet: petData, timestamp: Date.now() }));
+          } catch {}
+        }}
+        onUnpaired={() => {
+          setConnectedDevices([]);
+          setCachedPet(null);
+          try {
+            if (targetUserId) localStorage.setItem(`${CACHE_KEYS.PET}_${targetUserId}`, JSON.stringify({ pet: null, timestamp: Date.now() }));
+          } catch {}
+        }}
+      />
       <AvatarSelector
         isOpen={showAvatarSelector}
         onOpenChange={setShowAvatarSelector}
