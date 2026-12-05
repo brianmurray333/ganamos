@@ -543,6 +543,13 @@ export default function ProfilePage() {
   }
 
   const hasPet = connectedDevices.length > 0 || cachedPet;
+  // Pet settings asked for (old link, desktop menu) but no pet is paired: pair one
+  useEffect(() => {
+    if (showPetSettings && !isDevicesLoading && petStatusKnown && connectedDevices.length === 0 && !cachedPet) {
+      setShowPetSettings(false);
+      router.push('/connect-pet');
+    }
+  }, [showPetSettings, isDevicesLoading, petStatusKnown, connectedDevices.length, cachedPet, router]);
 
   return (
     <div className="classic-corners min-h-screen bg-white dark:bg-background">

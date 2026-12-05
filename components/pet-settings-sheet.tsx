@@ -141,7 +141,8 @@ export function PetSettingsSheet({
               <span className="h-6 w-6 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" aria-label="Loading" />
             </div>
           ) : (
-            <div className="flex flex-col gap-phi-5 px-5 pb-phi-4 pt-phi-2">
+            // Scrolls inside the sheet on short screens or with the keyboard up
+            <div className="flex min-h-0 flex-1 flex-col gap-phi-5 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
               {/* Pet */}
               <div className="flex flex-col items-center gap-phi-3">
                 <div className="flex h-[89px] w-[89px] items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-blue-500">
