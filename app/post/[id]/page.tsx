@@ -25,7 +25,7 @@ import { uploadImage, generateImagePath, isBase64Image } from "@/lib/storage"
 import { markPostFixedAnonymouslyAction, submitAnonymousFixForReviewAction, submitLoggedInFixForReviewAction, closeIssueAction, deletePostAction, recordDeviceRejectionAction } from "@/app/actions/post-actions"
 import { Clock, MoreHorizontal, PawPrint, Share, User, X } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { POSTS_CHANGED_EVENT, refreshPendingReviews } from "@/components/pending-reviews"
+import { POSTS_CHANGED_EVENT, markFixWithdrawnHere, refreshPendingReviews } from "@/components/pending-reviews"
 import { LightningInvoiceModal } from "@/components/lightning-invoice-modal"
 import { saveClaimToken } from "@/lib/anonymous-claim"
 import { AnonymousFixSubmissionModal } from "@/components/anonymous-fix-submission-modal"
@@ -1341,8 +1341,14 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           : null,
       )
       setShowWithdrawSheet(false)
+      markFixWithdrawnHere(post.id)
       refreshPendingReviews()
-      toast("Submission withdrawn", { description: "The issue is open again." })
+      const postId = post.id
+      toast("Submission withdrawn", {
+        id: `withdrawn-${postId}`,
+        duration: 8000,
+        action: { label: "View", onClick: () => router.push(`/post/${postId}`) },
+      })
     } finally {
       setIsWithdrawing(false)
     }
