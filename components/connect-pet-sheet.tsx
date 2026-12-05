@@ -142,8 +142,8 @@ export function ConnectPetSheet({
             <>
               <ol className="space-y-phi-2">
                 {[
-                  ["Plug it in", "Its screen says “On your phone, join SatoshiPet‑Setup”."],
-                  ["Join “SatoshiPet‑Setup”", "In Settings › Wi‑Fi on this phone. A page opens by itself."],
+                  ["Plug it in", "Wait for its “Wi‑Fi setup” screen."],
+                  ["Join “SatoshiPet‑Setup”", "In Settings › Wi‑Fi. A page pops up."],
                   ["Pick your home Wi‑Fi", "Enter its password, then come back here."],
                 ].map(([title, body], i) => (
                   <li key={title} className="flex items-start gap-3 rounded-[13px] border p-3">
