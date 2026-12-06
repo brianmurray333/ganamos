@@ -1,6 +1,7 @@
 import { createMiddlewareClient } from "@supabase/auth-helpers-nextjs"
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
+import { isRelativePath } from "@/lib/safe-redirect"
 
 export async function middleware(req: NextRequest) {
   const res = NextResponse.next()
@@ -112,9 +113,9 @@ export async function middleware(req: NextRequest) {
     if (path === "/leaderboard") {
       return NextResponse.rewrite(new URL("/satoshi-pet/leaderboard", req.url))
     }
-    // If at /setup, redirect to main page with #setup hash to scroll to section
+    // The setup guide (linked from order emails and the order page)
     if (path === "/setup") {
-      return NextResponse.redirect(new URL("/#setup", req.url))
+      return NextResponse.rewrite(new URL("/satoshi-pet/setup", req.url))
     }
     // If at /order/*, rewrite to /satoshi-pet/order/* (keep the query: it carries the ?t= access token)
     if (path.startsWith("/order/")) {
@@ -218,7 +219,8 @@ export async function middleware(req: NextRequest) {
     if (isExactAuthRoute && session) {
       // Redirect authenticated users away from auth pages
       const redirectTo = req.nextUrl.searchParams.get("redirect")
-      if (redirectTo && !authRoutes.includes(redirectTo)) {
+      // Same-origin paths only: never bounce a signed-in visitor to another site
+      if (isRelativePath(redirectTo) && !authRoutes.includes(redirectTo)) {
         return NextResponse.redirect(new URL(redirectTo, req.url))
       }
       return NextResponse.redirect(new URL("/", req.url))

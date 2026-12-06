@@ -58,3 +58,59 @@ export async function isPetWaitingNear(admin: SupabaseClient, ip: string | null,
   }
   return !!data?.length
 }
+
+/*
+ * Pairing-code sightings share the pet_sightings table (no schema change).
+ * The same keyed HMAC, over a different prefix (`pet-code:` instead of
+ * `pet-sighting:`), keeps the two kinds of row apart: a code row can never
+ * collide with or be mistaken for an IP row, and neither reveals its input.
+ * Register uses it to refuse a code that no pet is actually showing.
+ */
+
+/** A code counts as on a pet's screen if the pet asked about it this recently. */
+export const CODE_SIGHTING_WINDOW_SECONDS = 90
+
+/** Upper-cases a typed pairing code and drops spaces. */
+export function normalizePairingCode(code: string): string {
+  return code.trim().toUpperCase()
+}
+
+/** Keyed hash of a pairing code, in its own namespace in pet_sightings. */
+export function hashPairingCode(code: string, key = process.env.SUPABASE_SECRET_API_KEY || ""): string | null {
+  const clean = normalizePairingCode(code)
+  if (!key || !clean) return null
+  return createHmac("sha256", key).update(`pet-code:${clean}`).digest("hex")
+}
+
+/** Records that an unpaired pet is showing this code. Never throws. */
+export async function recordPairingCodeSeen(admin: SupabaseClient, code: string | null): Promise<void> {
+  const codeHash = code ? hashPairingCode(code) : null
+  if (!codeHash) return
+  try {
+    await admin.from("pet_sightings").upsert({ ip_hash: codeHash, last_seen: new Date().toISOString() })
+  } catch (error) {
+    console.error("[pet-sightings] code record failed:", error)
+  }
+}
+
+/** True if a pet asked about this code within the window. */
+export async function wasPairingCodeSeenRecently(
+  admin: SupabaseClient,
+  code: string | null,
+  now = Date.now(),
+): Promise<boolean> {
+  const codeHash = code ? hashPairingCode(code) : null
+  if (!codeHash) return false
+  const since = new Date(now - CODE_SIGHTING_WINDOW_SECONDS * 1000).toISOString()
+  const { data, error } = await admin
+    .from("pet_sightings")
+    .select("ip_hash")
+    .eq("ip_hash", codeHash)
+    .gte("last_seen", since)
+    .limit(1)
+  if (error) {
+    console.error("[pet-sightings] code lookup failed:", error)
+    return false
+  }
+  return !!data?.length
+}

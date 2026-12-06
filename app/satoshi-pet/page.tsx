@@ -26,6 +26,8 @@ import {
   PET_PREORDER_ACTIVE,
   PREORDER_SHIP_ESTIMATE,
   SUPPORT_EMAIL,
+  GANAMOS_CONNECT_PET_URL,
+  GANAMOS_SIGNUP_FOR_PET_URL,
   currentPetDevicePriceSats,
   preorderShipEstimateText,
 } from "@/lib/pet-order-constants"
@@ -247,17 +249,17 @@ export default function SatoshiPetPage() {
     {
       icon: <Smartphone className="h-5 w-5 text-white/40" aria-hidden="true" />,
       title: "Make an account",
-      body: <>Sign up free at <a href="https://ganamos.earth" className="text-[#F7931A] hover:underline">ganamos.earth</a> and add your pet.</>,
+      body: <>Sign up free at <a href={GANAMOS_SIGNUP_FOR_PET_URL} className="text-[#F7931A] hover:underline">ganamos.earth</a>. Your pet shows the sats in that wallet.</>,
     },
     {
       icon: <Wifi className="h-5 w-5 text-white/40" aria-hidden="true" />,
       title: "Connect to WiFi",
-      body: <>Turn the pet on, join the &quot;SatoshiPet-Setup&quot; network and enter your home WiFi.</>,
+      body: <>Plug it in, join the &quot;SatoshiPet-Setup&quot; network on your phone and pick your home WiFi (2.4 GHz).</>,
     },
     {
       icon: <Link2 className="h-5 w-5 text-white/40" aria-hidden="true" />,
       title: "Pair it",
-      body: <>Enter the 6-character code from the pet&apos;s screen in your pet&apos;s settings.</>,
+      body: <>Open <a href={GANAMOS_CONNECT_PET_URL} className="text-[#F7931A] hover:underline">Connect Pet</a> in the Ganamos app. It finds your pet and asks for the 6-character code on its screen.</>,
     },
   ]
 
@@ -351,7 +353,7 @@ export default function SatoshiPetPage() {
               <span className="hidden sm:inline">Open source</span>
             </a>
             <Button asChild size="sm" variant="outline" className="ml-1 gap-1.5 border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white">
-              <a href="https://ganamos.earth/connect-pet">
+              <a href={GANAMOS_CONNECT_PET_URL}>
                 <Cat className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
                 Connect Pet
               </a>
@@ -506,6 +508,16 @@ export default function SatoshiPetPage() {
                     Get Your Satoshi Pet
                     <ArrowRight className="ml-2 h-5 w-5" aria-hidden="true" />
                   </Button>
+                  <p className="mt-5 text-sm text-white/60">
+                    Already have one?{" "}
+                    <a href={GANAMOS_CONNECT_PET_URL} className="font-medium text-[#F7931A] hover:underline">
+                      Connect your pet
+                    </a>
+                    {" · "}
+                    <a href="/satoshi-pet/setup" className="font-medium text-white/80 hover:text-white hover:underline">
+                      Full setup guide
+                    </a>
+                  </p>
                 </div>
               </div>
             </section>

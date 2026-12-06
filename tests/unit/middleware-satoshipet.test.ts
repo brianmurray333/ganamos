@@ -37,6 +37,12 @@ describe('middleware on satoshipet.com', () => {
     expect(res.headers.get('x-middleware-rewrite')).toContain('/satoshi-pet/leaderboard')
   })
 
+  it('serves the setup guide at /setup', async () => {
+    const res = await middleware(req('https://satoshipet.com/setup'))
+    expect(res.headers.get('location')).toBeNull()
+    expect(res.headers.get('x-middleware-rewrite')).toContain('/satoshi-pet/setup')
+  })
+
   it('sends /leaderboard on other hosts to the page under /satoshi-pet', async () => {
     const res = await middleware(req('https://preview.vercel.app/leaderboard'))
     expect(res.status).toBe(307)

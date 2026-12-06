@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
 import { cookies } from "next/headers"
 import { isActiveChildOf } from "@/lib/connected-account-access"
+import { createAdminClient } from "@/lib/payouts"
+import { normalizePairingCode, wasPairingCodeSeenRecently } from "@/lib/pet-sightings"
 
 export async function POST(request: NextRequest) {
   try {
@@ -31,7 +33,8 @@ export async function POST(request: NextRequest) {
     const user = session.user
 
     const body = await request.json()
-    const { deviceCode, petName, petType, targetUserId } = body
+    const { deviceCode: rawDeviceCode, petName, petType, targetUserId, replace } = body
+    const deviceCode = typeof rawDeviceCode === "string" ? normalizePairingCode(rawDeviceCode) : ""
 
     if (!deviceCode || !petName || !petType) {
       return NextResponse.json(
@@ -70,7 +73,7 @@ export async function POST(request: NextRequest) {
     const { data: existingDevice, error: checkError } = await supabase
       .from('devices')
       .select('id, user_id, pet_name')
-      .eq('pairing_code', deviceCode.toUpperCase())
+      .eq('pairing_code', deviceCode)
       .single()
 
     if (checkError && checkError.code !== 'PGRST116') { // PGRST116 = not found
@@ -118,39 +121,31 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    // If this user already has a device record, update it with new details
+    // Anything else must be a code a pet is showing right now: unpaired pets
+    // ask /api/device/config about their code every few seconds, which
+    // records it (lib/pet-sightings.ts). This stops a mistyped code from
+    // "connecting" to a pet that doesn't exist.
+    const codeSeen = await wasPairingCodeSeenRecently(createAdminClient(), deviceCode)
+    if (!codeSeen) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "CODE_NOT_SEEN",
+          error: `No pet is showing that code. Check ${petName}'s screen and try again.`,
+        },
+        { status: 400 }
+      )
+    }
+
+    // Each account has one pet (devices.user_id is unique). If this account
+    // already has a different one, the app must confirm replacing it.
     const { data: userDevice, error: userDeviceError } = await supabase
       .from('devices')
-      .select('id')
+      .select('id, pet_name')
       .eq('user_id', deviceOwnerId)
       .single()
 
-    if (!userDeviceError && userDevice) {
-      const { error: updateExistingError } = await supabase
-        .from('devices')
-        .update({
-          pairing_code: deviceCode.toUpperCase(),
-          pet_name: petName,
-          pet_type: petType,
-          status: 'paired',
-          last_seen_at: new Date().toISOString(),
-        })
-        .eq('id', userDevice.id)
-
-      if (updateExistingError) {
-        console.error('Error updating existing device for user:', updateExistingError)
-        return NextResponse.json(
-          { success: false, error: "Failed to update device" },
-          { status: 500 }
-        )
-      }
-
-      return NextResponse.json({
-        success: true,
-        message: `${petName} has been connected successfully!`,
-        deviceId: userDevice.id,
-      })
-    } else if (userDeviceError && userDeviceError.code !== 'PGRST116') {
+    if (userDeviceError && userDeviceError.code !== 'PGRST116') {
       console.error('Error fetching user device:', userDeviceError)
       return NextResponse.json(
         { success: false, error: "Database error" },
@@ -158,12 +153,44 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    if (userDevice) {
+      if (replace !== true) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: "HAS_PET",
+            existingPetName: userDevice.pet_name,
+            error: `This account already has ${userDevice.pet_name}. Each account has one pet.`,
+          },
+          { status: 409 }
+        )
+      }
+
+      // Replace = unpair the old pet, then pair the new one as a new row.
+      // Removing the row (rather than rewriting it in place) matters: the old
+      // pet asks for its config by device id, so it then gets a 404, clears
+      // its saved pairing and goes back to showing a new code.
+      const { error: removeError } = await supabase
+        .from('devices')
+        .delete()
+        .eq('id', userDevice.id)
+        .eq('user_id', deviceOwnerId)
+
+      if (removeError) {
+        console.error('Error removing previous device:', removeError)
+        return NextResponse.json(
+          { success: false, error: "Failed to replace your pet" },
+          { status: 500 }
+        )
+      }
+    }
+
     // Create new device
     const { data: newDevice, error: createError } = await supabase
       .from('devices')
       .insert({
         user_id: deviceOwnerId,
-        pairing_code: deviceCode.toUpperCase(),
+        pairing_code: deviceCode,
         pet_name: petName,
         pet_type: petType,
         status: 'paired',

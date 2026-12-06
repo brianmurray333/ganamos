@@ -10,6 +10,10 @@ import { Label } from "@/components/ui/label"
 import { useAuth } from "@/components/auth-provider"
 import { toast } from "@/components/ui/toast"
 import { LoadingSpinner } from "@/components/loading-spinner"
+import { safeRedirectPath } from "@/lib/safe-redirect"
+
+/** Where the sign-up came from (e.g. /connect-pet), carried through email confirmation and the auth callback */
+const REDIRECT_STORAGE_KEY = "auth_redirect"
 
 export default function RegisterPage() {
   const [name, setName] = useState("")
@@ -23,6 +27,21 @@ export default function RegisterPage() {
   const isSubmittingRef = useRef(false) // Guard against rapid double-clicks
   const { signInWithGoogle, signUpWithEmail } = useAuth()
   const router = useRouter()
+  // Allow-listed in-app path to return to after sign-up ("/" if none)
+  const [redirect, setRedirect] = useState("/")
+  useEffect(() => {
+    setRedirect(safeRedirectPath(new URLSearchParams(window.location.search).get("redirect")))
+  }, [])
+  const withRedirect = (path: string) =>
+    redirect === "/" ? path : `${path}${path.includes("?") ? "&" : "?"}redirect=${encodeURIComponent(redirect)}`
+  // /auth/callback reads this after Google sign-in or the email confirmation link
+  const rememberRedirect = () => {
+    try {
+      if (redirect !== "/") localStorage.setItem(REDIRECT_STORAGE_KEY, redirect)
+    } catch {
+      // Private mode: they land on the home page instead
+    }
+  }
 
   // Check if signups are enabled
   useEffect(() => {
@@ -42,6 +61,7 @@ export default function RegisterPage() {
     
     setIsLoading(true)
     try {
+      rememberRedirect()
       await signInWithGoogle()
       // The redirect is handled by Supabase OAuth
     } catch (error) {
@@ -69,9 +89,10 @@ export default function RegisterPage() {
     setIsLoading(true)
 
     try {
+      rememberRedirect()
       await signUpWithEmail(email, password, name)
       // Redirect to confirmation page with email as query parameter
-      router.push(`/auth/confirm-email?email=${encodeURIComponent(email)}`)
+      router.push(withRedirect(`/auth/confirm-email?email=${encodeURIComponent(email)}`))
     } catch (error: any) {
       toast.error("Registration failed", {
         description: error?.message || "There was an error creating your account. Please try again.",
@@ -102,7 +123,7 @@ export default function RegisterPage() {
             <p className="text-gray-600 mb-6">
               New account registrations are currently disabled. Please try again later.
             </p>
-            <Link href="/auth/login">
+            <Link href={withRedirect("/auth/login")}>
               <Button>Return to Login</Button>
             </Link>
           </div>
@@ -245,7 +266,7 @@ export default function RegisterPage() {
           <div className="text-center">
             <p className="text-sm text-muted-foreground">
               Already have an account?{" "}
-              <Link href="/auth/login" className="text-green-600 hover:underline">
+              <Link href={withRedirect("/auth/login")} className="text-green-600 hover:underline">
                 Log in
               </Link>
             </p>
