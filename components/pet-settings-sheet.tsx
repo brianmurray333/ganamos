@@ -239,8 +239,8 @@ export function PetSettingsSheet({
         >
           <div className="space-y-phi-4 px-5 pb-phi-4 pt-phi-1">
             <BottomSheetDescription className="text-phi-base text-muted-foreground">
-              This disconnects {petName || "your pet"} from your account. You can pair it again later with the same
-              pairing code, or pair a different device.
+              This disconnects {petName || "your pet"} from your account. It will show a new pairing code, so you can
+              pair it again later or pair a different device.
             </BottomSheetDescription>
             <div className="space-y-phi-2">
               <Button size="xl" variant="destructive" onClick={handleUnpair} disabled={isUnpairing} className="w-full">
