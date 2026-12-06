@@ -51,6 +51,14 @@ vi.mock('@supabase/auth-helpers-nextjs', async () => {
   }
 })
 
+// Whether a pet "is showing" the code (normally recorded by /api/device/config
+// polls in pet_sightings). Default: yes, so these tests exercise the DB paths.
+const sightingState = vi.hoisted(() => ({ seen: true }))
+vi.mock('@/lib/pet-sightings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/pet-sightings')>()
+  return { ...actual, wasPairingCodeSeenRecently: vi.fn(async () => sightingState.seen) }
+})
+
 // Import route after mocks are set up
 import { POST } from '@/app/api/device/register/route'
 import { NextRequest } from 'next/server'
@@ -74,6 +82,7 @@ describe('POST /api/device/register', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     authState.userId = null
+    sightingState.seen = true
   })
 
   describe('Authentication', () => {
@@ -229,8 +238,45 @@ describe('POST /api/device/register', () => {
     })
   })
 
+  describe('Code sightings', () => {
+    it('should return 400 when no pet is showing the code', async () => {
+      const { id: userId } = await seedUser()
+      authState.userId = userId
+      sightingState.seen = false
+
+      const request = createRegisterRequest({
+        deviceCode: `NOPE-${Date.now()}`,
+        petName: 'Fluffy',
+        petType: 'cat',
+      })
+      const response = await POST(request)
+
+      expect(response.status).toBe(400)
+      const data = await response.json()
+      expect(data.code).toBe('CODE_NOT_SEEN')
+    })
+  })
+
   describe('Re-pairing Existing Device', () => {
-    it('should update existing device when user already has one', async () => {
+    it('should ask before replacing the pet a user already has', async () => {
+      const { id: userId } = await seedUser()
+      await seedDevice(userId, { petName: 'OldPet', petType: 'dog' })
+      authState.userId = userId
+
+      const request = createRegisterRequest({
+        deviceCode: `NEWCODE-${Date.now()}`,
+        petName: 'NewPet',
+        petType: 'cat',
+      })
+      const response = await POST(request)
+
+      expect(response.status).toBe(409)
+      const data = await response.json()
+      expect(data.code).toBe('HAS_PET')
+      expect(data.existingPetName).toBe('OldPet')
+    })
+
+    it('should replace the existing device with a new row when confirmed', async () => {
       const { id: userId } = await seedUser()
       const { id: existingDeviceId } = await seedDevice(userId, {
         petName: 'OldPet',
@@ -243,20 +289,28 @@ describe('POST /api/device/register', () => {
         deviceCode: newCode,
         petName: 'NewPet',
         petType: 'cat',
+        replace: true,
       })
       const response = await POST(request)
 
       expect(response.status).toBe(200)
       const data = await response.json()
       expect(data.success).toBe(true)
-      expect(data.deviceId).toBe(existingDeviceId)
+      // A new row, so the old pet (which asks by device id) gets a 404
+      expect(data.deviceId).not.toBe(existingDeviceId)
 
-      // Verify device was updated
       const serviceClient = getServiceClient()
+      const { data: oldRow } = await serviceClient
+        .from('devices')
+        .select('id')
+        .eq('id', existingDeviceId)
+        .maybeSingle()
+      expect(oldRow).toBeNull()
+
       const { data: device } = await serviceClient
         .from('devices')
         .select('*')
-        .eq('id', existingDeviceId)
+        .eq('id', data.deviceId)
         .single()
 
       expect(device?.pet_name).toBe('NewPet')

@@ -1,5 +1,15 @@
 import { describe, it, expect, vi } from "vitest"
-import { clientIp, hashIp, isPetWaitingNear, recordPetSighting, SIGHTING_WINDOW_SECONDS } from "@/lib/pet-sightings"
+import {
+  clientIp,
+  CODE_SIGHTING_WINDOW_SECONDS,
+  hashIp,
+  hashPairingCode,
+  isPetWaitingNear,
+  recordPairingCodeSeen,
+  recordPetSighting,
+  SIGHTING_WINDOW_SECONDS,
+  wasPairingCodeSeenRecently,
+} from "@/lib/pet-sightings"
 
 const KEY = "test-secret"
 
@@ -62,5 +72,32 @@ describe("pet sightings", () => {
     const old = new Date(Date.now() - (SIGHTING_WINDOW_SECONDS + 5) * 1000).toISOString()
     const admin = fakeAdmin([{ ip_hash: hashIp("203.0.113.7", KEY)!, last_seen: old }])
     expect(await isPetWaitingNear(admin as any, "203.0.113.7")).toBe(false)
+  })
+
+  it("keeps pairing codes in their own keyed namespace", () => {
+    const h = hashPairingCode("abc123", KEY)
+    expect(h).toMatch(/^[0-9a-f]{64}$/)
+    expect(hashPairingCode(" ABC123 ", KEY)).toBe(h) // normalised
+    expect(hashPairingCode("ABC124", KEY)).not.toBe(h)
+    expect(hashPairingCode("ABC123", "")).toBeNull()
+    // The same string as an IP and as a code never share a row
+    expect(hashIp("ABC123", KEY)).not.toBe(h)
+  })
+
+  it("remembers a code a pet asked about, and only for the window", async () => {
+    process.env.SUPABASE_SECRET_API_KEY = KEY
+    const admin = fakeAdmin()
+    await recordPairingCodeSeen(admin as any, "abc123")
+    expect(admin.rows).toHaveLength(1)
+    expect(admin.rows[0].ip_hash).not.toContain("ABC123")
+
+    expect(await wasPairingCodeSeenRecently(admin as any, "ABC123")).toBe(true)
+    expect(await wasPairingCodeSeenRecently(admin as any, "XYZ789")).toBe(false)
+    expect(await wasPairingCodeSeenRecently(admin as any, null)).toBe(false)
+    // A code sighting is not a network sighting
+    expect(await isPetWaitingNear(admin as any, "ABC123")).toBe(false)
+
+    const later = Date.now() + (CODE_SIGHTING_WINDOW_SECONDS + 5) * 1000
+    expect(await wasPairingCodeSeenRecently(admin as any, "ABC123", later)).toBe(false)
   })
 })
