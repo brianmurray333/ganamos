@@ -3,6 +3,13 @@ import { createChatCompletion } from "@/lib/groq-wrapper"
 /** Minimum AI confidence (1-10) for a fix to be approved without human review. */
 export const AUTO_APPROVE_CONFIDENCE = 7
 
+/**
+ * Groq vision model that compares the before/after photos. Llama 4 Scout,
+ * used before, was shut down by Groq on 17 July 2026, which made every check
+ * fail. Override with GROQ_VISION_MODEL when Groq retires this one too.
+ */
+export const FIX_VERIFICATION_MODEL = process.env.GROQ_VISION_MODEL || "qwen/qwen3.8-27b"
+
 export interface FixVerification {
   confidence: number
   reasoning: string
@@ -52,12 +59,16 @@ REASONING: [your explanation]`
         ],
       },
     ],
-    model: "meta-llama/llama-4-scout-17b-16e-instruct",
+    model: FIX_VERIFICATION_MODEL,
     temperature: 0.1,
     max_completion_tokens: 1024,
+    // Qwen can think out loud first; keep only the answer
+    reasoning_format: "hidden",
   })
 
-  const response = chatCompletion.choices[0]?.message?.content || ""
+  // Drop any <think> block that still comes through, so the format match
+  // below reads the answer, not the model's notes
+  const response = (chatCompletion.choices[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "")
   const confidenceMatch = response.match(/CONFIDENCE:\s*(\d+)/)
   const reasoningMatch = response.match(/REASONING:\s*(.+)/)
 

@@ -957,12 +957,17 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         }),
       })
       console.log("🔍 FIX SUBMISSION - Verification API response status:", verificationResponse.status)
-      if (!verificationResponse.ok) {
-        const errorData = await verificationResponse.text()
-        console.error("🔍 FIX SUBMISSION - AI Verification API Error:", errorData)
-        throw new Error(`Failed to verify fix with AI. Status: ${verificationResponse.status}. ${errorData}`)
+      // If the AI check is down, the fix still goes to the poster for a
+      // manual review (the low-confidence path below) instead of failing.
+      // Approval never relies on this number: the server re-checks.
+      let verificationResult: { confidence: number; reasoning: string | null }
+      if (verificationResponse.ok) {
+        verificationResult = await verificationResponse.json()
+      } else {
+        const errorData = await verificationResponse.text().catch(() => "")
+        console.error("🔍 FIX SUBMISSION - AI verification unavailable, sending for manual review:", verificationResponse.status, errorData)
+        verificationResult = { confidence: 0, reasoning: null }
       }
-      const verificationResult = await verificationResponse.json()
       console.log("🔍 FIX SUBMISSION - AI Verification Result:", verificationResult)
 
       // ANONYMOUS FIX HANDLING
