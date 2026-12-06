@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils"
  */
 export const MAP_SEARCH_WRAPPER_CLASS =
   "absolute left-1/2 -translate-x-1/2 z-50 w-72 max-w-[calc(100%-2rem)]"
-export const MAP_SEARCH_TOP = "calc(env(safe-area-inset-top, 0px) + 16px)"
+// Below the iOS safe area, or the "Viewing as" banner (which includes it)
+export const MAP_SEARCH_TOP = "calc(var(--app-top-inset, env(safe-area-inset-top, 0px)) + 16px)"
 export const MAP_SEARCH_INPUT_CLASS =
   "w-full px-4 py-3 pr-10 rounded-full shadow-lg text-sm bg-white dark:bg-gray-900/90 dark:backdrop-blur-md border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
 export const MAP_FAB_STACK_CLASS = "absolute z-20 flex flex-col gap-3 right-6"

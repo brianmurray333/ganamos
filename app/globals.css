@@ -12,6 +12,18 @@
   display: none;            /* Chrome, Safari, Opera */
 }
 
+/* --viewing-as-h: full height of the "Viewing as" banner
+   (components/viewing-as-banner.tsx), iOS safe area included; 0 when it isn't
+   shown. --app-top-inset: what top-pinned content must clear: the safe area,
+   or the banner when shown (never both). */
+:root {
+  --viewing-as-h: 0px;
+  --app-top-inset: max(var(--viewing-as-h), env(safe-area-inset-top, 0px));
+}
+:root[data-viewing-as] {
+  --viewing-as-h: calc(2.25rem + env(safe-area-inset-top, 0px));
+}
+
 @layer base {
   :root {
     --background: 0 0% 100%;

@@ -17,6 +17,7 @@ import { createServerSupabaseClient } from "@/lib/supabase"
 import { createAdminClient } from "@/lib/payouts"
 import { sendFixReviewReminderEmail } from "@/lib/transaction-emails"
 import { parseDbTime } from "@/lib/review-reminders"
+import { isActiveChildOf } from "@/lib/connected-account-access"
 
 async function getCookieStore() {
   const { cookies } = await import("next/headers")
@@ -57,21 +58,7 @@ export async function sendReviewReminderAction(postId: string): Promise<ReviewRe
     const submitterId = String(post.submitted_fix_by_id)
     let allowed = submitterId === user.id
     if (!allowed) {
-      const { data: link } = await admin
-        .from("connected_accounts")
-        .select("connected_user_id")
-        .eq("primary_user_id", user.id)
-        .eq("connected_user_id", submitterId)
-        .limit(1)
-      if (link?.length) {
-        const { data: child } = await admin
-          .from("profiles")
-          .select("id")
-          .eq("id", submitterId)
-          .or("status.is.null,status.eq.active")
-          .limit(1)
-        allowed = !!child?.length
-      }
+      allowed = await isActiveChildOf(admin, user.id, submitterId)
     }
     if (!allowed) {
       console.error("SECURITY ALERT: review reminder by someone who didn't submit the fix", { postId, userId: user.id })

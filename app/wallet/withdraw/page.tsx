@@ -24,7 +24,11 @@ import {
 function WithdrawPageContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { user, profile, connectedAccounts, mainAccountProfile, activeUserId, loading: authLoading, refreshProfile } = useAuth()
+  const { user, profile, connectedAccounts, mainAccountProfile, activeUserId, isConnectedAccount, accountResolved, loading: authLoading, refreshProfile } = useAuth()
+  // Viewing as a child: whose money moves must be explicit. The connected
+  // (NWC) wallet is always the signed-in parent's own.
+  const viewingAsChild = isConnectedAccount && !!activeUserId
+  const childFirstName = profile?.name?.split(" ")[0] || "this account"
   const [amount, setAmount] = useState("")
   const [recipient, setRecipient] = useState("")
   const [recipientType, setRecipientType] = useState<"lightning" | "username" | "">("")
@@ -119,11 +123,8 @@ function WithdrawPageContent() {
               name: data.wallet.name,
               hasWallet: true,
             })
-            // Default to NWC if user has a connected wallet
-            setPaymentSource("nwc")
           } else {
             setNwcWallet(null)
-            setPaymentSource("custodial")
           }
         }
       } catch (error) {
@@ -135,6 +136,15 @@ function WithdrawPageContent() {
       fetchNWCStatus()
     }
   }, [user])
+
+  // Default source: the connected wallet for your own account; while viewing
+  // as a child, the child's Ganamos balance (the connected wallet is yours)
+  useEffect(() => {
+    setPaymentSource(nwcWallet?.hasWallet && !viewingAsChild ? "nwc" : "custodial")
+  }, [nwcWallet?.hasWallet, viewingAsChild])
+
+  const custodialSourceLabel = viewingAsChild ? `From ${childFirstName}'s balance` : "From your Ganamos balance"
+  const nwcSourceLabel = nwcWallet ? `From your wallet (${nwcWallet.name})` : ""
 
   // Prefetch profile route for instant X button navigation
   useEffect(() => {
@@ -475,7 +485,7 @@ function WithdrawPageContent() {
 
   // Process withdrawal or transfer
   const handleWithdrawal = async () => {
-    if (!user || !profile) return
+    if (!user || !profile || !accountResolved) return
 
     const satsAmount = parseInt(amount)
     if (!satsAmount || satsAmount <= 0) {
@@ -488,7 +498,9 @@ function WithdrawPageContent() {
     // Only check custodial balance if paying from custodial wallet
     if (paymentSource === "custodial" && satsAmount > (profile.balance || 0)) {
       toast.error("Insufficient Balance", {
-        description: "You don't have enough sats in your Ganamos wallet.",
+        description: viewingAsChild
+          ? `${childFirstName} doesn't have enough sats.`
+          : "You don't have enough sats in your Ganamos wallet.",
       })
       return
     }
@@ -580,8 +592,9 @@ function WithdrawPageContent() {
     }
   }
 
-  // Show loading state while checking authentication
-  if (authLoading) {
+  // Show loading state while checking authentication (and, after a reload,
+  // which account is being viewed as: it decides whose money moves)
+  if (authLoading || (user && (!accountResolved || !profile))) {
     return (
       <div className="container max-w-md mx-auto py-8 px-4">
         <div className="flex items-center mb-6">
@@ -728,7 +741,9 @@ function WithdrawPageContent() {
             )}
             {/* Only show insufficient balance for custodial payments */}
             {paymentSource === "custodial" && parseInt(amount) > (profile?.balance || 0) && (
-              <p className="text-sm text-red-500">Insufficient Ganamos balance</p>
+              <p className="text-sm text-red-500">
+                {viewingAsChild ? `Not enough in ${childFirstName}'s balance` : "Insufficient Ganamos balance"}
+              </p>
             )}
           </div>
 
@@ -752,9 +767,7 @@ function WithdrawPageContent() {
                     <div className="flex items-center gap-2">
                       <Wallet className="h-4 w-4 text-gray-500" />
                       <span className="text-sm">
-                        {paymentSource === "nwc" 
-                          ? nwcWallet.name 
-                          : "Ganamos Wallet"}
+                        {paymentSource === "nwc" ? nwcSourceLabel : custodialSourceLabel}
                       </span>
                       {paymentSource === "nwc" && (
                         <span className="text-xs px-1.5 py-0.5 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded">
@@ -773,8 +786,10 @@ function WithdrawPageContent() {
                     <div className="flex items-center gap-2">
                       <Wallet className="h-4 w-4" />
                       <div>
-                        <p className="font-medium">{nwcWallet.name}</p>
-                        <p className="text-xs text-muted-foreground">Non-custodial wallet</p>
+                        <p className="font-medium">{nwcSourceLabel}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {viewingAsChild ? `Your own connected wallet, not ${childFirstName}'s` : "Non-custodial wallet"}
+                        </p>
                       </div>
                     </div>
                     {paymentSource === "nwc" && (
@@ -788,7 +803,7 @@ function WithdrawPageContent() {
                     <div className="flex items-center gap-2">
                       <Image src="/images/bitcoin-logo.png" alt="Bitcoin" width={16} height={16} />
                       <div>
-                        <p className="font-medium">Ganamos Wallet</p>
+                        <p className="font-medium">{custodialSourceLabel}</p>
                         <p className="text-xs text-muted-foreground">
                           Balance: {formatSatsValue(profile?.balance || 0)}
                         </p>
@@ -800,6 +815,18 @@ function WithdrawPageContent() {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+            </div>
+          )}
+
+          {/* Viewing as a child with no source picker: still say whose balance pays */}
+          {viewingAsChild && !(recipientType === "lightning" && nwcWallet?.hasWallet) && (
+            <div className="px-4">
+              <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                <Image src="/images/bitcoin-logo.png" alt="" width={14} height={14} />
+                <span>
+                  {custodialSourceLabel} · {formatSatsValue(profile?.balance || 0)}
+                </span>
+              </div>
             </div>
           )}
 
@@ -820,8 +847,10 @@ function WithdrawPageContent() {
               {loading 
                 ? "Sending..." 
                 : paymentSource === "nwc" && recipientType === "lightning"
-                  ? "Pay from Wallet"
-                  : "Send Sats"
+                  ? viewingAsChild ? "Pay from your wallet" : "Pay from Wallet"
+                  : viewingAsChild
+                    ? `Send from ${childFirstName}`
+                    : "Send Sats"
               }
             </Button>
           </div>

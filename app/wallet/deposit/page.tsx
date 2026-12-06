@@ -29,7 +29,7 @@ export default function DepositPage() {
   const [receivedAmount, setReceivedAmount] = useState<number | null>(null)
   const supabase = createBrowserSupabaseClient()
 
-  const { user, profile, loading: authLoading, refreshProfile, activeUserId } = useAuth()
+  const { user, profile, loading: authLoading, refreshProfile, activeUserId, accountResolved } = useAuth()
 
   // Auto-generate invoice on page load
   const initialInvoiceGenerated = useRef(false)
@@ -45,13 +45,33 @@ export default function DepositPage() {
     }
   }, [user, authLoading, router, toast])
 
-  // Auto-generate invoice when user is ready
+  // Auto-generate invoice when user (and the account viewed as) is ready
   useEffect(() => {
-    if (user && !initialInvoiceGenerated.current && !invoice) {
+    if (user && accountResolved && !initialInvoiceGenerated.current && !invoice) {
       initialInvoiceGenerated.current = true
       handleCreateInvoice()
     }
-  }, [user])
+  }, [user, accountResolved])
+
+  // Switched account while an invoice is shown: it would credit the previous
+  // account, so replace it with one for the account now in view
+  const depositTarget = accountResolved && user ? activeUserId || user.id : null
+  const invoiceTarget = useRef<string | null>(null)
+  useEffect(() => {
+    if (!depositTarget) return
+    if (invoiceTarget.current === null) {
+      invoiceTarget.current = depositTarget
+      return
+    }
+    if (invoiceTarget.current === depositTarget) return
+    invoiceTarget.current = depositTarget
+    if (checkIntervalRef.current) {
+      clearInterval(checkIntervalRef.current)
+      checkIntervalRef.current = null
+    }
+    if (initialInvoiceGenerated.current) handleRegenerateWithAmount()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [depositTarget])
 
   // Cleanup interval on unmount
   useEffect(() => {
@@ -70,6 +90,9 @@ export default function DepositPage() {
       })
       return
     }
+    // Whose wallet receives this isn't known until a restored "viewing as"
+    // account is verified (the page shows its loading state until then)
+    if (!accountResolved) return
 
     setLoading(true)
 
@@ -228,8 +251,9 @@ export default function DepositPage() {
     handleCreateInvoice()
   }
 
-  // Loading state
-  if (authLoading) {
+  // Loading state (also while a restored "viewing as" account is verified:
+  // it decides whose wallet the deposit goes to)
+  if (authLoading || (user && !accountResolved)) {
     return (
       <div className="container max-w-md mx-auto py-8 px-4">
         <div className="flex items-center justify-center min-h-[400px]">

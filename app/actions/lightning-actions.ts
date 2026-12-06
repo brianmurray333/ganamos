@@ -8,6 +8,7 @@ import { v4 as uuidv4 } from "uuid"
 import { sendBitcoinReceivedEmail } from "@/lib/transaction-emails"
 import { alertLargeDeposit } from "@/lib/sms-alerts"
 import { checkBalanceCap } from "@/lib/safety-caps"
+import { isActiveChildOf } from "@/lib/connected-account-access"
 
 // Dynamic import for cookies to avoid issues with pages directory
 async function getCookieStore() {
@@ -49,15 +50,8 @@ export async function createDepositInvoice(amount: number, userId: string) {
       let isAuthorized = isOwnAccount
 
       if (!isOwnAccount) {
-        // Check if userId is a connected account
-        const { data: connectedAccount } = await supabase
-          .from('connected_accounts')
-          .select('id')
-          .eq('primary_user_id', authenticatedUserId)
-          .eq('connected_user_id', userId)
-          .maybeSingle()
-
-        isAuthorized = !!connectedAccount
+        // Must be an active (not deleted/suspended) connected child
+        isAuthorized = await isActiveChildOf(supabase, authenticatedUserId, userId)
       }
 
       if (!isAuthorized) {

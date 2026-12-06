@@ -69,7 +69,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   const [showTextProofForm, setShowTextProofForm] = useState(false)
   const [fixProofText, setFixProofText] = useState("")
   const router = useRouter()
-  const { user, profile, updateBalance, activeUserId, refreshProfile, connectedAccounts, mainAccountProfile, sessionLoaded } = useAuth() // user can be null for anonymous
+  const { user, profile, updateBalance, activeUserId, refreshProfile, connectedAccounts, mainAccountProfile, sessionLoaded, accountResolved } = useAuth() // user can be null for anonymous
   // The signed-in parent's child accounts: a parent may review for a child who
   // owns the post or admins its group (enforced server-side too)
   // The child account the app is switched to (the server verifies it), if any
@@ -147,10 +147,15 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   // Check if user is a group admin for this post's group
   // This allows group admins to approve fixes for any post in their group
   useEffect(() => {
+    let cancelled = false
     const checkGroupAdminStatus = async () => {
       // Reset when user or post changes
       setIsGroupAdmin(false)
       setGroupAdminCheckComplete(false)
+
+      // Until a restored "viewing as" account is verified we don't know
+      // whose rights to check: stay incomplete (review UI waits)
+      if (user && !accountResolved) return
       
       // Need user, post, and post must be in a group
       if (!user || !post?.group_id) {
@@ -172,6 +177,8 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         .eq('role', 'admin')
         .limit(1)
       
+      // Switched account meanwhile: a newer check decides
+      if (cancelled) return
       if (!error && data && data.length > 0) {
         setIsGroupAdmin(true)
       }
@@ -179,7 +186,10 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
     }
     
     checkGroupAdminStatus()
-  }, [user, activeUserId, post?.group_id, supabase])
+    return () => {
+      cancelled = true
+    }
+  }, [user, activeUserId, accountResolved, post?.group_id, supabase])
 
   // Handle ?verify=true&fixer=username query params (from SatoshiPet device email)
   useEffect(() => {
@@ -240,7 +250,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
     setDeviceReviewClosed(true)
   }
   useEffect(() => {
-    if (!post || loading || !user) return
+    if (!post || loading || !user || !accountResolved) return
     if (post.fixed || !post.under_review || !post.submitted_fix_by_id) return
     if (post.submitted_fix_image_url || post.submitted_fix_proof_text) return
     const viewer = activeUserId || user.id
@@ -267,7 +277,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           setDeviceReviewClosed(true)
         }
       })
-  }, [post, loading, user, activeUserId, isGroupAdmin, groupAdminCheckComplete, supabase])
+  }, [post, loading, user, activeUserId, accountResolved, isGroupAdmin, groupAdminCheckComplete, supabase])
 
   // Fetch Bitcoin price on mount
   useEffect(() => {
@@ -1425,7 +1435,8 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   // Check if current user is the original poster or a group admin
   // Group admins have the same authority as post owners for posts in their group
   // The account in view: a parent acts for a child only after switching to it
-  const viewerId = activeUserId || user?.id || null
+  // (unknown until a restored "viewing as" account has been verified)
+  const viewerId = accountResolved ? activeUserId || user?.id || null : null
   const isOriginalPoster = !!post && !!viewerId && post.user_id === viewerId
   // Group admins can't review a fix they submitted themselves
   const canReviewFix = isOriginalPoster || (isGroupAdmin && !!post && post.submitted_fix_by_id !== viewerId)
@@ -2218,7 +2229,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         {post && (
           <>
             {/* Desktop: Side-by-side layout | Mobile: Single column */}
-            <div className="min-h-[100dvh] lg:min-h-0 lg:flex lg:h-[calc(100vh-64px)] lg:overflow-hidden bg-background animate-in fade-in duration-300">
+            <div className="min-h-[100dvh] lg:min-h-0 lg:flex lg:h-[calc(100vh-64px-var(--viewing-as-h))] lg:overflow-hidden bg-background animate-in fade-in duration-300">
               {/* Left Panel - Post Details (scrollable) */}
               {/* A column as tall as the screen, so the treasure pile sits at its bottom */}
               <div className="flex min-h-[100dvh] w-full flex-col lg:min-h-0 lg:w-[380px] xl:w-[420px] lg:flex-shrink-0 lg:overflow-y-auto lg:border-r lg:border-gray-200 lg:dark:border-gray-800">

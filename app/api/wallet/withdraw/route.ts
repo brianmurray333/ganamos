@@ -20,6 +20,7 @@ import {
 import { emergencyDisableWithdrawals } from "@/lib/withdrawal-security"
 import { extractInvoiceAmount, isAmountlessInvoice, validateLightningInvoice } from "@/lib/lightning-validation"
 import { authenticatedRequestClient } from "@/lib/request-auth"
+import { isActiveChildOf } from "@/lib/connected-account-access"
 
 export async function POST(request: Request) {
   // Get headers early for audit logging
@@ -151,16 +152,12 @@ export async function POST(request: Request) {
     const authenticatedUserId = user.id
     let userId = authenticatedUserId // Default to authenticated user
     
-    // If a different userId is requested, verify it's a connected account
+    // If a different userId is requested, verify it's an active connected
+    // child. A deleted child's leftover balance can only be moved to the
+    // parent with an internal transfer (see /api/wallet/transfer), never
+    // withdrawn.
     if (requestedUserId && requestedUserId !== authenticatedUserId) {
-      const { data: connectedAccount } = await supabase
-        .from('connected_accounts')
-        .select('id')
-        .eq('primary_user_id', authenticatedUserId)
-        .eq('connected_user_id', requestedUserId)
-        .maybeSingle()
-      
-      if (!connectedAccount) {
+      if (!(await isActiveChildOf(supabase, authenticatedUserId, requestedUserId))) {
         console.error('SECURITY ALERT: User attempted to withdraw from another account', {
           authenticatedUserId,
           requestedUserId
