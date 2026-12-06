@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/toast"
 import { BottomNav } from "@/components/bottom-nav"
 import { DesktopHeader } from "@/components/desktop-header"
 import { MainContent } from "@/components/main-content"
+import { ViewingAsBanner } from "@/components/viewing-as-banner"
 import { AuthProvider } from "@/components/auth-provider"
 import { DonationModalProvider } from "@/components/donation-modal-provider"
 import { DashboardCacheProvider } from "@/components/dashboard-cache-provider"
@@ -111,6 +112,7 @@ export default function RootLayout({
               >
                 <PendingReviewsProvider>
                   <DesktopHeader />
+                  <ViewingAsBanner />
                   <MainContent>
                     {children}
                   </MainContent>

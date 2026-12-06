@@ -4,7 +4,7 @@ import { createServerSupabaseClient } from "@/lib/supabase"
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter"
 import { getDeviceIdFromRequest, getPairingCodeFromRequest, maskDeviceId } from "@/lib/device-identity"
 import { createAdminClient } from "@/lib/payouts"
-import { clientIp, recordPetSighting } from "@/lib/pet-sightings"
+import { clientIp, recordPairingCodeSeen, recordPetSighting } from "@/lib/pet-sightings"
 
 // Force dynamic rendering and disable caching
 export const dynamic = 'force-dynamic'
@@ -74,10 +74,15 @@ export async function GET(request: NextRequest) {
     if (deviceError) {
       if (deviceError.code === 'PGRST116') {
         console.log("[Device Config] Device not found (PGRST116) - returning 404")
-        // An unpaired pet waiting for its code: note its network so the
-        // Connect Pet sheet on the same Wi-Fi can tell it's online
+        // An unpaired pet waiting for its code: note its network (so the
+        // Connect Pet sheet on the same Wi-Fi can tell it's online) and its
+        // code (so register only accepts a code a pet is really showing)
         if (!deviceId && pairingCode) {
-          await recordPetSighting(createAdminClient(), clientIp(request.headers))
+          const admin = createAdminClient()
+          await Promise.all([
+            recordPetSighting(admin, clientIp(request.headers)),
+            recordPairingCodeSeen(admin, pairingCode),
+          ])
         }
         return NextResponse.json(
           {

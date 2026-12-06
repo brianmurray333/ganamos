@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
+import { isActiveChildOf } from "@/lib/connected-account-access"
 
 // Force dynamic rendering
 export const dynamic = 'force-dynamic'
@@ -42,15 +43,9 @@ export async function POST(request: Request) {
     const targetUserId = activeUserId || user.id
 
     // Verify permission: must be own account OR a connected account they manage
+    // Must be an active (not deleted/suspended) connected child
     if (targetUserId !== user.id) {
-      const { data: connection } = await supabase
-        .from('connected_accounts')
-        .select('primary_user_id')
-        .eq('connected_user_id', targetUserId)
-        .eq('primary_user_id', user.id)
-        .single()
-
-      if (!connection) {
+      if (!(await isActiveChildOf(supabase, user.id, targetUserId))) {
         return NextResponse.json(
           {
             success: false,

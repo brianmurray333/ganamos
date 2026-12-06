@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/components/auth-provider"
 import { Button } from "@/components/ui/button"
@@ -13,10 +13,43 @@ import { OwlIcon } from "@/components/icons/owl-icon"
 import Image from "next/image"
 import { toast } from "@/components/ui/toast"
 import { ConnectPetSheet, PAIRING_CODE_LENGTH } from "@/components/connect-pet-sheet"
+import { SATOSHI_PET_STORE_URL } from "@/lib/pet-order-constants"
+
+/** Where sign-up / sign-in send people back to (keeps ?from=pet) */
+const authHref = (path: string, fromPet: boolean) =>
+  `${path}?redirect=${encodeURIComponent(fromPet ? "/connect-pet?from=pet" : "/connect-pet")}`
+
+/** Signed out: pets belong to a Ganamos account, so make one (or sign in) first */
+function SignInFirst({ fromPet }: { fromPet: boolean }) {
+  return (
+    <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-phi-5 px-4 pb-phi-6 pt-16">
+      <div className="flex flex-col items-center gap-phi-3 text-center">
+        <div className="flex h-[89px] w-[89px] items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-blue-500">
+          <Cat size={55} color="white" strokeWidth={1.5} />
+        </div>
+        <div>
+          <h1 className="text-xl font-bold">Pets live in a Ganamos account</h1>
+          <p className="mt-1 text-phi-sm text-muted-foreground">
+            Your SatoshiPet shows the sats in your Ganamos wallet. Kids earn sats by fixing things nearby, and their pet
+            reacts. Make a free account, then you&apos;ll come straight back here.
+          </p>
+        </div>
+      </div>
+      <div className="space-y-phi-2">
+        <Button asChild size="xl" className="w-full text-white">
+          <a href={authHref("/auth/register", fromPet)}>Create account</a>
+        </Button>
+        <Button asChild size="xl" variant="outline" className="w-full">
+          <a href={authHref("/auth/login", fromPet)}>Sign in</a>
+        </Button>
+      </div>
+    </div>
+  )
+}
 
 export default function ConnectPetPage() {
   const router = useRouter()
-  const { profile, activeUserId, user, isConnectedAccount } = useAuth()
+  const { profile, activeUserId, user, isConnectedAccount, accountResolved, sessionLoaded } = useAuth()
   const [isConnecting, setIsConnecting] = useState(false)
   const [deviceCode, setDeviceCode] = useState("")
   const [selectedPet, setSelectedPet] = useState<'cat' | 'dog' | 'rabbit' | 'squirrel' | 'turtle' | 'owl'>('cat')
@@ -24,15 +57,44 @@ export default function ConnectPetPage() {
   const [step, setStep] = useState<'get-started' | 'choose-pet' | 'name-pet' | 'connect-device'>('get-started')
   // Pairing happens in a sheet that first gets the pet online, then takes its code
   const [showPairSheet, setShowPairSheet] = useState(false)
+  // Why the last code was refused, shown under the code field
+  const [codeError, setCodeError] = useState<string | null>(null)
+  // The account already has this other pet: the sheet asks before replacing it
+  const [replacePetName, setReplacePetName] = useState<string | null>(null)
+  // Opened from the pet's Wi-Fi page (?from=pet): it's online now, so skip the
+  // intro and open the pairing sheet as soon as the pet has a name
+  const [fromPet, setFromPet] = useState(false)
+  const autoOpenedSheet = useRef(false)
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("from") === "pet") {
+      setFromPet(true)
+      setStep((s) => (s === "get-started" ? "choose-pet" : s))
+    }
+  }, [])
+
+  useEffect(() => {
+    if (fromPet && user && step === "connect-device" && !autoOpenedSheet.current) {
+      autoOpenedSheet.current = true
+      setShowPairSheet(true)
+    }
+  }, [fromPet, user, step])
 
 
-  const handleConnect = async () => {
+  const handleConnect = async (replace = false) => {
     if (!deviceCode || !petName) {
       alert("Please enter a device code and pet name")
       return
     }
+    // Whose pet this becomes isn't known until a restored "viewing as"
+    // account is verified
+    if (user && !accountResolved) {
+      toast.error("One moment", { description: "Still loading your account. Please try again." })
+      return
+    }
     
     setIsConnecting(true)
+    setCodeError(null)
     
     try {
       const response = await fetch('/api/device/register', {
@@ -45,18 +107,28 @@ export default function ConnectPetPage() {
           petName,
           petType: selectedPet,
           targetUserId: activeUserId || user?.id || null,
+          replace,
         }),
       })
 
       const result = await response.json()
 
       if (result.success) {
+        setReplacePetName(null)
         toast.success("Pet Connected!", {
           description: result.message,
         })
         // Redirect to profile page to see the new pet
         router.push('/profile')
+      } else if (response.status === 409 && result.code === 'HAS_PET') {
+        // Each account has one pet: confirm before replacing it
+        setReplacePetName(result.existingPetName || 'your current pet')
+      } else if (response.status === 400 || response.status === 409) {
+        // Wrong code, or a pet that's someone else's: say so under the field
+        setReplacePetName(null)
+        setCodeError(result.error || "That code didn't work. Check the pet's screen and try again.")
       } else {
+        setReplacePetName(null)
         toast.error("Connection Failed", {
           description: result.error,
         })
@@ -104,7 +176,17 @@ export default function ConnectPetPage() {
     if (step === 'choose-pet') setStep('get-started')
     else if (step === 'name-pet') setStep('choose-pet')
     else if (step === 'connect-device') setStep('name-pet')
-    else router.back()
+    else if (hasInAppHistory()) router.back()
+    else router.push('/profile') // Opened in a fresh tab: Back would leave the app
+  }
+
+  const hasInAppHistory = () => {
+    if (typeof window === 'undefined' || window.history.length <= 1) return false
+    try {
+      return !!document.referrer && new URL(document.referrer).origin === window.location.origin
+    } catch {
+      return false
+    }
   }
 
   const canProceed = () => {
@@ -135,6 +217,32 @@ export default function ConnectPetPage() {
     }
   }
 
+  // Wait for the session before choosing between the flow and "sign in first"
+  if (!sessionLoaded) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background" aria-busy="true">
+        <span className="h-6 w-6 animate-spin rounded-full border-2 border-muted-foreground/25 border-t-green-500" />
+      </div>
+    )
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Back"
+          onClick={() => (hasInAppHistory() ? router.back() : router.push('/'))}
+          className="fixed top-4 left-4 z-50 bg-background/80 backdrop-blur-sm border shadow-sm"
+        >
+          <ArrowLeft className="h-5 w-5" />
+        </Button>
+        <SignInFirst fromPet={fromPet} />
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen bg-background">
       {/* Floating Back Button */}
@@ -142,7 +250,7 @@ export default function ConnectPetPage() {
         variant="ghost" 
         size="icon" 
         onClick={handleBack}
-        className="fixed top-4 left-4 z-50 bg-background/80 backdrop-blur-sm border shadow-sm"
+        className="fixed top-[calc(1rem+var(--viewing-as-h))] left-4 z-50 bg-background/80 backdrop-blur-sm border shadow-sm"
       >
         <ArrowLeft className="h-5 w-5" />
       </Button>
@@ -363,11 +471,11 @@ export default function ConnectPetPage() {
                 </Button>
                 <Button
                   variant="outline"
-                  onClick={() => window.open('https://satoshipet.com', '_blank')}
+                  onClick={() => window.open(SATOSHI_PET_STORE_URL, '_blank', 'noopener,noreferrer')}
                   className="w-full h-12 text-lg"
                 >
                   <Package className="h-5 w-5 mr-2" />
-                  Order Pet - $49
+                  Order a pet
                 </Button>
               </div>
             </div>
@@ -391,13 +499,26 @@ export default function ConnectPetPage() {
 
       <ConnectPetSheet
         open={showPairSheet}
-        onOpenChange={setShowPairSheet}
+        onOpenChange={(open) => {
+          setShowPairSheet(open)
+          if (!open) {
+            setReplacePetName(null)
+            setCodeError(null)
+          }
+        }}
         petName={petName}
         petIcon={getPetIcon(selectedPet, 55)}
         code={deviceCode}
-        onCodeChange={setDeviceCode}
-        onConnect={handleConnect}
+        onCodeChange={(c) => {
+          setDeviceCode(c)
+          setCodeError(null)
+        }}
+        onConnect={() => handleConnect()}
         isConnecting={isConnecting}
+        codeError={codeError}
+        replacePetName={replacePetName}
+        onConfirmReplace={() => handleConnect(true)}
+        onCancelReplace={() => setReplacePetName(null)}
       />
     </div>
   )

@@ -1444,6 +1444,7 @@ describe('updatePostExpirationAction', () => {
     it('should allow connected account to update expiration', async () => {
       // ARRANGE
       const CONNECTED_USER_ID = 'connected-user-789'
+      const childStatus: string | null = 'active'
       const expiresAt = new Date(Date.now() + 2 * 3600_000).toISOString() // 2 hours from now
 
       const mockUserClient: any = {
@@ -1463,11 +1464,23 @@ describe('updatePostExpirationAction', () => {
               select: vi.fn(() => ({
                 eq: vi.fn(() => ({
                   eq: vi.fn(() => ({
-                    maybeSingle: vi.fn().mockResolvedValue({
-                      data: { id: 'connection-123' }, // Connection exists
+                    limit: vi.fn().mockResolvedValue({
+                      data: [{ connected_user_id: CONNECTED_USER_ID }], // Connection exists
                       error: null
                     }),
                   })),
+                })),
+              })),
+            }
+          }
+          if (table === 'profiles') {
+            return {
+              select: vi.fn(() => ({
+                eq: vi.fn(() => ({
+                  limit: vi.fn().mockResolvedValue({
+                    data: [{ id: CONNECTED_USER_ID, status: childStatus }],
+                    error: null,
+                  }),
                 })),
               })),
             }
@@ -1511,6 +1524,92 @@ describe('updatePostExpirationAction', () => {
 
       // ASSERT
       expect(result.success).toBe(true)
+    })
+
+    it('should reject a soft-deleted connected account', async () => {
+      // ARRANGE
+      const CONNECTED_USER_ID = 'connected-user-789'
+      const childStatus: string | null = 'deleted'
+      const expiresAt = new Date(Date.now() + 2 * 3600_000).toISOString() // 2 hours from now
+
+      const mockUserClient: any = {
+        auth: {
+          getSession: vi.fn().mockResolvedValue({
+            data: {
+              session: {
+                user: { id: TEST_USER_ID, email: 'parent@example.com' },
+              }
+            },
+            error: null,
+          }),
+        },
+        from: vi.fn((table: string) => {
+          if (table === 'connected_accounts') {
+            return {
+              select: vi.fn(() => ({
+                eq: vi.fn(() => ({
+                  eq: vi.fn(() => ({
+                    limit: vi.fn().mockResolvedValue({
+                      data: [{ connected_user_id: CONNECTED_USER_ID }], // Connection exists
+                      error: null
+                    }),
+                  })),
+                })),
+              })),
+            }
+          }
+          if (table === 'profiles') {
+            return {
+              select: vi.fn(() => ({
+                eq: vi.fn(() => ({
+                  limit: vi.fn().mockResolvedValue({
+                    data: [{ id: CONNECTED_USER_ID, status: childStatus }],
+                    error: null,
+                  }),
+                })),
+              })),
+            }
+          }
+          if (table === 'posts') {
+            return {
+              select: vi.fn(() => ({
+                eq: vi.fn(() => ({
+                  single: vi.fn().mockResolvedValue({
+                    data: {
+                      id: TEST_POST_ID,
+                      user_id: CONNECTED_USER_ID,
+                      fixed: false,
+                      under_review: false,
+                      deleted_at: null,
+                    },
+                    error: null,
+                  }),
+                })),
+              })),
+            }
+          }
+          return {}
+        }),
+      }
+
+      const mockAdminClient: any = {
+        from: vi.fn(() => ({
+          update: vi.fn(() => ({
+            eq: vi.fn().mockResolvedValue({ data: null, error: null }),
+          })),
+        })),
+      }
+
+      // Only the session client is used: it's rejected before the admin write
+      vi.mocked(createServerSupabaseClient).mockReturnValueOnce(mockUserClient)
+
+      // ACT
+      const result = await updatePostExpirationAction(TEST_POST_ID, CONNECTED_USER_ID, expiresAt)
+
+      // ASSERT
+      expect(result.success).toBe(false)
+      expect(result.error).toBe('Unauthorized')
+      expect(mockAdminClient.from).not.toHaveBeenCalled()
     })
   })
 

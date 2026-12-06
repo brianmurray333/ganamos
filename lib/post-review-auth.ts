@@ -27,6 +27,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { isActiveChildOf } from "@/lib/connected-account-access"
 
 export type PostReviewAccess =
   | { allowed: false }
@@ -38,28 +39,6 @@ export type PostReviewAccess =
     }
 
 const DENY: PostReviewAccess = { allowed: false }
-
-/**
- * Is `childId` a direct, active connected child of `parentId`? Fails closed.
- * NULL status counts as active (same as close_issue_atomic).
- */
-async function isActiveChildOf(admin: SupabaseClient, parentId: string, childId: string): Promise<boolean> {
-  if (!childId || childId === parentId) return false
-  const { data: links, error: linksError } = await admin
-    .from("connected_accounts")
-    .select("connected_user_id")
-    .eq("primary_user_id", parentId)
-    .eq("connected_user_id", childId)
-    .limit(1)
-  if (linksError || !links?.length) return false
-  const { data: child, error: childError } = await admin
-    .from("profiles")
-    .select("id")
-    .eq("id", childId)
-    .or("status.is.null,status.eq.active")
-    .limit(1)
-  return !childError && !!child?.length
-}
 
 async function isApprovedGroupAdmin(admin: SupabaseClient, groupId: string, userId: string): Promise<boolean | null> {
   const { data, error } = await admin

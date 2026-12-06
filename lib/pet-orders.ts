@@ -14,6 +14,7 @@ import { Resend } from "resend"
 import { checkInvoice } from "@/lib/lightning"
 import { escapeHtml } from "@/lib/email-layout"
 import {
+  GANAMOS_SIGNUP_FOR_PET_URL,
   PET_INVOICE_EXPIRY_SECONDS,
   SUPPORT_EMAIL,
   preorderShipEstimateText,
@@ -353,7 +354,7 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
     </ul>
 
     <p style="text-align:center;">
-      <a href="https://ganamos.earth/auth/register" style="display:inline-block;background:#16a34a;color:#ffffff;padding:12px 32px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:16px;">Create Your Account</a>
+      <a href="${GANAMOS_SIGNUP_FOR_PET_URL}" style="display:inline-block;background:#16a34a;color:#ffffff;padding:12px 32px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:16px;">Create Your Account</a>
     </p>
 
     <div style="text-align:center;margin-top:40px;color:#6b7280;font-size:14px;">

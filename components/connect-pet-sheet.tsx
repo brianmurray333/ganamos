@@ -6,6 +6,8 @@
  *    Wi-Fi) while it watches for the pet,
  *  - code: the pet is online (or the person says it shows a code): enter it,
  *  - help: still nothing after a while: what each pet screen means.
+ * Over the code step, a confirm replaces it when the account already has a
+ * different pet (register answered 409 HAS_PET): each account has one pet.
  *
  * "Online" comes from /api/device/nearby, which says whether an unpaired pet
  * called in from this phone's own network (lib/pet-sightings.ts). It's only a
@@ -47,6 +49,10 @@ export function ConnectPetSheet({
   onCodeChange,
   onConnect,
   isConnecting,
+  codeError,
+  replacePetName,
+  onConfirmReplace,
+  onCancelReplace,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -57,10 +63,18 @@ export function ConnectPetSheet({
   onCodeChange: (code: string) => void
   onConnect: () => void
   isConnecting: boolean
+  /** Why the last code was refused (e.g. no pet is showing it), shown under the field */
+  codeError?: string | null
+  /** Set when the account already has this other pet: ask before replacing it */
+  replacePetName?: string | null
+  onConfirmReplace?: () => void
+  onCancelReplace?: () => void
 }) {
   const [stage, setStage] = useState<Stage>("online")
   const [online, setOnline] = useState(false)
   const openedAt = useRef(0)
+  // Chose "Not seeing a code?": stay on help even if the pet is seen online
+  const askedForHelp = useRef(false)
   const name = petName.trim() || "your pet"
 
   // Fresh start each time the sheet opens
@@ -68,6 +82,7 @@ export function ConnectPetSheet({
     if (!open) return
     setStage("online")
     setOnline(false)
+    askedForHelp.current = false
     openedAt.current = Date.now()
   }, [open])
 
@@ -83,8 +98,10 @@ export function ConnectPetSheet({
         if (cancelled) return
         if (data?.waiting) {
           setOnline(true)
-          setStage("code")
-          return
+          if (!askedForHelp.current) {
+            setStage("code")
+            return
+          }
         }
       } catch {
         // Offline for a moment (e.g. the phone is on SatoshiPet-Setup): keep watching
@@ -101,6 +118,8 @@ export function ConnectPetSheet({
   }, [open, stage])
 
   const complete = code.length === PAIRING_CODE_LENGTH
+  const confirming = stage === "code" && !!replacePetName
+  const newName = petName.trim() || "your new pet"
 
   return (
     <BottomSheet open={open} onOpenChange={(o) => !isConnecting && onOpenChange(o)}>
@@ -118,7 +137,7 @@ export function ConnectPetSheet({
           <div className="flex flex-col items-center gap-phi-3 text-center">
             <div className="relative flex h-[89px] w-[89px] items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-blue-500">
               {petIcon}
-              {stage === "code" && online && (
+              {stage === "code" && online && !confirming && (
                 <span className="absolute bottom-0 right-0 flex h-[26px] w-[26px] items-center justify-center rounded-full border-[3px] border-background bg-green-600">
                   <Check className="h-3.5 w-3.5 text-white" strokeWidth={3} />
                 </span>
@@ -126,10 +145,12 @@ export function ConnectPetSheet({
             </div>
             <div>
               <BottomSheetTitle className="text-xl font-bold">
-                {stage === "code" ? (online ? `${petName || "Your pet"} is online` : `Connect ${petName || "your pet"}`) : stage === "help" ? `Still waiting for ${name}` : `Get ${name} online`}
+                {confirming ? `Replace ${replacePetName} with ${newName}?` : stage === "code" ? (online ? `${petName || "Your pet"} is online` : `Connect ${petName || "your pet"}`) : stage === "help" ? `Still waiting for ${name}` : `Get ${name} online`}
               </BottomSheetTitle>
               <BottomSheetDescription className="mt-1 text-phi-sm text-muted-foreground">
-                {stage === "code"
+                {confirming
+                  ? `Each account has one pet. ${replacePetName} will go back to its setup screen.`
+                  : stage === "code"
                   ? `Enter the code on ${name}'s screen.`
                   : stage === "help"
                     ? `What does ${name}'s screen say?`
@@ -185,7 +206,7 @@ export function ConnectPetSheet({
                 <div className="flex items-center gap-3 rounded-[13px] border p-3">
                   <PetScreen lines={["Pairing code"]} big="ABC123" />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold">A 6‑letter code</p>
+                    <p className="text-sm font-semibold">A 6‑character code</p>
                     <p className="text-phi-sm text-muted-foreground">It's online. Your phone may be on mobile data instead of your Wi‑Fi.</p>
                   </div>
                 </div>
@@ -197,7 +218,23 @@ export function ConnectPetSheet({
             </>
           )}
 
-          {stage === "code" ? (
+          {confirming ? (
+            <div className="space-y-phi-2">
+              <Button size="xl" onClick={onConfirmReplace} disabled={isConnecting} className="w-full text-white">
+                {isConnecting ? (
+                  <span className="flex items-center gap-2">
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                    Replacing...
+                  </span>
+                ) : (
+                  "Replace"
+                )}
+              </Button>
+              <Button size="xl" variant="outline" onClick={onCancelReplace} disabled={isConnecting} className="w-full">
+                Cancel
+              </Button>
+            </div>
+          ) : stage === "code" ? (
             <div className="space-y-phi-3">
               <Input
                 id="deviceCode"
@@ -208,8 +245,12 @@ export function ConnectPetSheet({
                 }}
                 placeholder="Pairing code"
                 aria-label={`Pairing code from ${name}'s screen`}
+                aria-invalid={!!codeError}
+                aria-describedby="deviceCodeHint"
                 maxLength={PAIRING_CODE_LENGTH}
-                className="h-12 text-center font-mono text-lg uppercase tracking-[0.3em]"
+                className={`h-12 text-center font-mono text-lg uppercase tracking-[0.3em] ${
+                  codeError ? "border-red-500 focus-visible:ring-red-500 dark:border-red-400 dark:focus-visible:ring-red-400" : ""
+                }`}
                 autoFocus
                 autoCapitalize="characters"
                 autoComplete="off"
@@ -217,9 +258,15 @@ export function ConnectPetSheet({
                 spellCheck={false}
                 enterKeyHint="go"
               />
-              <p className="text-center text-phi-sm text-muted-foreground">
-                {complete ? "Looks good" : `${code.length} of ${PAIRING_CODE_LENGTH} characters`}
-              </p>
+              {codeError ? (
+                <p id="deviceCodeHint" role="alert" className="text-center text-phi-sm text-red-600 dark:text-red-400">
+                  {codeError}
+                </p>
+              ) : (
+                <p id="deviceCodeHint" className="text-center text-phi-sm text-muted-foreground">
+                  {complete ? "Looks good" : `${code.length} of ${PAIRING_CODE_LENGTH} characters`}
+                </p>
+              )}
               <Button onClick={onConnect} disabled={isConnecting || !complete} className="h-12 w-full text-lg text-white">
                 {isConnecting ? (
                   <span className="flex items-center gap-2">
@@ -232,6 +279,17 @@ export function ConnectPetSheet({
                     Connect {petName}
                   </span>
                 )}
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  askedForHelp.current = true
+                  setStage("help")
+                }}
+                disabled={isConnecting}
+                className="mx-auto flex text-muted-foreground"
+              >
+                Not seeing a code?
               </Button>
             </div>
           ) : (

@@ -9,6 +9,7 @@ import { createBrowserSupabaseClient } from "@/lib/supabase"
 import type { User, Session } from "@supabase/supabase-js"
 import type { Profile } from "@/lib/database.types"
 import { toast } from "@/components/ui/toast"
+import { getChildLinkState, isActiveProfileStatus } from "@/lib/connected-account-access"
 
 type AuthContextType = {
   user: User | null
@@ -27,6 +28,14 @@ type AuthContextType = {
   refreshProfile: () => Promise<void>
   activeUserId: string | null
   isConnectedAccount: boolean
+  /** True once the stored "viewing as" account (if any) has been verified or
+   *  cleared, so activeUserId can be trusted. Pages that act on identity
+   *  (fetch "my" data, pick a poster, a wallet) wait for it. */
+  accountResolved: boolean
+  /** An account switch (or switch back) is in flight */
+  switchingAccount: boolean
+  /** Account being switched to (the session user's id when switching back) */
+  switchingToUserId: string | null
   switchToAccount: (userId: string) => Promise<void>
   resetToMainAccount: () => Promise<void>
   connectedAccounts: Profile[]
@@ -38,6 +47,10 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 // Local storage key for active user
 const ACTIVE_USER_KEY = "ganamos_active_user_id"
+
+// profiles.status ('active' | 'deleted' | 'suspended' | NULL) isn't in the
+// generated Profile type
+const statusOf = (p: Profile) => (p as Profile & { status?: string | null }).status
 
 // Fire-and-forget seed data generation for mock user
 // Only runs in non-production with USE_MOCKS=true
@@ -89,9 +102,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isConnectedAccount, setIsConnectedAccount] = useState(false)
   const [connectedAccounts, setConnectedAccounts] = useState<Profile[]>([])
   const [mainAccountProfile, setMainAccountProfile] = useState<Profile | null>(null)
+  const [accountResolved, setAccountResolved] = useState(false)
+  const [switchingToUserId, setSwitchingToUserId] = useState<string | null>(null)
+  const switchingAccount = switchingToUserId !== null
 
-  // Add refs to prevent concurrent fetches
-  const fetchingProfile = useRef<Set<string>>(new Set())
+  // Every switch (or switch back) takes a sequence number; a result is applied
+  // only if no later switch has started, so a slow fetch can't win
+  const switchSeq = useRef(0)
+  // The account currently acted as (null = the session user). Updated
+  // synchronously whenever it changes, so async callbacks can check it.
+  const activeUserIdRef = useRef<string | null>(null)
+  // User whose stored active account has been resolved (see accountResolved)
+  const accountResolvedFor = useRef<string | null>(null)
+
+  // In-flight profile fetches, shared by concurrent callers for the same id
+  const fetchingProfile = useRef<Map<string, Promise<Profile | null>>>(new Map())
   const fetchingConnectedAccounts = useRef(false)
   const hashErrorHandled = useRef(false)
 
@@ -158,16 +183,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [router])
 
-  // Fetch user profile
-  const fetchProfile = useCallback(async (userId: string) => {
-    // Prevent concurrent fetches for the same user
-    if (fetchingProfile.current.has(userId)) {
-      console.log('Skipping duplicate profile fetch for:', userId)
-      return null
-    }
-    
-    fetchingProfile.current.add(userId)
-    
+  // Fetch user profile. Concurrent calls for the same id share one request.
+  const fetchProfile = useCallback((userId: string): Promise<Profile | null> => {
+    const inFlight = fetchingProfile.current.get(userId)
+    if (inFlight) return inFlight
+    const promise = loadProfile(userId).finally(() => {
+      fetchingProfile.current.delete(userId)
+    })
+    fetchingProfile.current.set(userId, promise)
+    return promise
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supabase])
+
+  async function loadProfile(userId: string): Promise<Profile | null> {
     try {
       const { data, error } = await supabase.from("profiles").select("*").eq("id", userId).single()
 
@@ -301,10 +329,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return data
     } catch (error) {
       return null
-    } finally {
-      fetchingProfile.current.delete(userId)
     }
-  }, [supabase])
+  }
 
   // Refresh the user's profile
   const refreshProfile = useCallback(async () => {
@@ -312,14 +338,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return
     }
 
-    const profileId = activeUserId || user.id
-    
+    // The account switched to while this refresh was in flight (another
+    // switch) must not be overwritten with this one's result
+    const stillActive = () => (activeUserIdRef.current || user.id) === (activeUserId || user.id)
+
     // If using main account, only fetch once
     if (!activeUserId || activeUserId === user.id) {
       const mainProfileData = await fetchProfile(user.id)
       if (mainProfileData) {
         setMainAccountProfile(mainProfileData)
-        setProfile(mainProfileData)
+        if (stillActive()) setProfile(mainProfileData)
       }
     } else {
       // If using a connected account, fetch both
@@ -331,7 +359,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (mainProfileData) {
         setMainAccountProfile(mainProfileData)
       }
-      if (activeProfileData) {
+      if (activeProfileData && stillActive()) {
         setProfile(activeProfileData)
       }
     }
@@ -372,12 +400,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         console.log('Connected user IDs:', userIds)
         
         // Fetch all profiles in a single query using IN clause (much faster)
-        // Filter out deleted accounts (status = 'deleted')
         const { data: profiles, error: profilesError } = await supabase
           .from("profiles")
           .select("*")
           .in("id", userIds)
-          .neq("status", "deleted")
         
         console.log('Bulk profile fetch results:', profiles, profilesError)
         
@@ -387,9 +413,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return
         }
         
-        // Filter out any null results and sort by the original connection order
+        // Only active children can be switched to: soft-deleted (or
+        // suspended) ones keep their connected_accounts row. Then sort by the
+        // original connection order.
         const accounts = (profiles || [])
-          .filter(profile => profile !== null)
+          .filter(profile => profile !== null && isActiveProfileStatus(statusOf(profile)))
           .sort((a, b) => {
             // Maintain the order from connections array
             const aIndex = userIds.indexOf(a.id)
@@ -410,29 +438,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [user, supabase])
 
+  // Apply the account being acted as. Keeps activeUserIdRef in step so async
+  // callbacks (realtime, refreshes) can tell whether they're stale.
+  const applyActiveAccount = (activeId: string | null, activeProfile: Profile) => {
+    activeUserIdRef.current = activeId
+    setActiveUserId(activeId)
+    setIsConnectedAccount(activeId !== null)
+    setProfile(activeProfile)
+  }
+
+  const beginSwitch = (targetId: string) => {
+    const seq = ++switchSeq.current
+    setSwitchingToUserId(targetId)
+    return seq
+  }
+  const endSwitch = (seq: number) => {
+    if (seq === switchSeq.current) setSwitchingToUserId(null)
+  }
+
   // Switch to a connected account
   const switchToAccount = async (userId: string) => {
     if (!user) return
+    if (userId === user.id) return resetToMainAccount()
 
+    const seq = beginSwitch(userId)
+    const superseded = () => seq !== switchSeq.current
     try {
-      // Verify this is a valid connected account
-      const { data, error } = await supabase
-        .from("connected_accounts")
-        .select("*")
-        .eq("primary_user_id", user.id)
-        .eq("connected_user_id", userId)
-        .single()
-
-      if (error || !data) {
+      // Verify this is an active (not deleted/suspended) connected child.
+      // The server re-checks every action; this keeps the UI honest.
+      const link = await getChildLinkState(supabase, user.id, userId)
+      if (superseded()) return
+      if (link !== "active") {
         toast.error("Error", {
-          description: "This account is not connected to your profile",
+          description: link === "inactive"
+            ? "This account is no longer active"
+            : "This account is not connected to your profile",
         })
         return
       }
 
       // Fetch the profile for the connected account
       const profileData = await fetchProfile(userId)
-      if (!profileData) {
+      if (superseded()) return
+      if (!profileData || !isActiveProfileStatus(statusOf(profileData))) {
         toast.error("Error", {
           description: "Could not load connected account profile",
         })
@@ -441,15 +489,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // Set the active user ID in localStorage
       localStorage.setItem(ACTIVE_USER_KEY, userId)
-
-      // Update state
-      setActiveUserId(userId)
-      setIsConnectedAccount(true)
-      setProfile(profileData)
+      applyActiveAccount(userId, profileData)
     } catch (error) {
+      if (superseded()) return
       toast.error("Error", {
         description: "Failed to switch accounts",
       })
+    } finally {
+      endSwitch(seq)
     }
   }
 
@@ -457,20 +504,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const resetToMainAccount = async () => {
     if (!user) return
 
+    const seq = beginSwitch(user.id)
     try {
+      // Fall back to the main profile we already have if the fetch fails
+      const profileData = (await fetchProfile(user.id)) ?? mainAccountProfile
+      if (seq !== switchSeq.current) return
+      if (!profileData) {
+        toast.error("Error", {
+          description: "Couldn't switch back to your account. Please try again.",
+        })
+        return
+      }
+
       // Clear the active user ID from localStorage
       localStorage.removeItem(ACTIVE_USER_KEY)
-
-      // Fetch the main user's profile
-      const profileData = await fetchProfile(user.id)
-
-      // Update state
-      setActiveUserId(null)
-      setIsConnectedAccount(false)
-      setProfile(profileData)
+      setMainAccountProfile(profileData)
+      applyActiveAccount(null, profileData)
     } catch (error) {
+    } finally {
+      endSwitch(seq)
     }
   }
+
+  // Latest switch functions, for listeners registered once
+  const switchToAccountRef = useRef(switchToAccount)
+  const resetToMainAccountRef = useRef(resetToMainAccount)
+  switchToAccountRef.current = switchToAccount
+  resetToMainAccountRef.current = resetToMainAccount
+
+  // Another tab switched account (or switched back): follow it, through the
+  // same verified path. Setting the same value again doesn't fire `storage`,
+  // so tabs don't ping-pong.
+  useEffect(() => {
+    if (!user?.id) return
+    const sessionUserId = user.id
+    const onStorage = (e: StorageEvent) => {
+      if (e.storageArea !== localStorage || (e.key !== ACTIVE_USER_KEY && e.key !== null)) return
+      let stored: string | null = null
+      try {
+        stored = localStorage.getItem(ACTIVE_USER_KEY)
+      } catch {}
+      if (stored && stored !== sessionUserId) {
+        if (stored !== activeUserIdRef.current) switchToAccountRef.current(stored)
+      } else if (activeUserIdRef.current) {
+        resetToMainAccountRef.current()
+      }
+    }
+    window.addEventListener("storage", onStorage)
+    return () => window.removeEventListener("storage", onStorage)
+  }, [user?.id])
 
   // Robust session management: only check session once on mount, and subscribe to changes
   useEffect(() => {
@@ -488,141 +570,141 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setSessionLoaded(true);
         setProfile(null);
         setMainAccountProfile(null);
+        setAccountResolved(true);
       }
     }, 2000); // 2 second timeout for session check
 
     // Helper function to load profile with support for connected accounts
     // Wrapped with timeout and error handling to prevent hanging
     const loadProfileWithActiveAccount = async (userId: string) => {
-      // The user?.id fix in subscription useEffect is the main protection against infinite loops
-      // No need for a concurrent call guard - if the infinite loop is fixed, concurrent calls shouldn't happen
+      // A user switch started after this restore began wins over it
+      const seqAtStart = switchSeq.current;
+      const canApply = () => isMounted && switchSeq.current === seqAtStart;
+      const firstResolve = accountResolvedFor.current !== userId;
+      const markResolved = () => {
+        if (!isMounted) return;
+        accountResolvedFor.current = userId;
+        setAccountResolved(true);
+      };
+      const fallBackToMainAccount = async () => {
+        try {
+          localStorage.removeItem(ACTIVE_USER_KEY);
+        } catch (e) {
+          console.error('[AUTH] Error clearing localStorage:', e);
+        }
+        if (canApply()) {
+          // Not acting as a child from here on, even if the profile is slow
+          activeUserIdRef.current = null;
+          setActiveUserId(null);
+          setIsConnectedAccount(false);
+        }
+        markResolved();
+        const mainProfile = await fetchProfile(userId);
+        if (isMounted && mainProfile) {
+          setMainAccountProfile(mainProfile);
+          if (canApply() && !activeUserIdRef.current) setProfile(mainProfile);
+        }
+      };
+
+      let savedActiveUserId: string | null = null;
+      try {
+        savedActiveUserId = localStorage.getItem(ACTIVE_USER_KEY);
+      } catch {}
+      // Validate savedActiveUserId - must be a valid UUID format (36 chars with dashes)
+      // If invalid, clear it immediately to prevent issues
+      if (savedActiveUserId && (savedActiveUserId.trim() === '' || savedActiveUserId.length !== 36 || !savedActiveUserId.includes('-'))) {
+        console.warn('[AUTH] Invalid savedActiveUserId format detected, clearing:', savedActiveUserId);
+        try { localStorage.removeItem(ACTIVE_USER_KEY); } catch {}
+        savedActiveUserId = null;
+      }
+      console.log('[AUTH] loadProfileWithActiveAccount - userId:', userId, 'savedActiveUserId:', savedActiveUserId);
+
+      // Nothing stored: the session user is the active account, known now
+      if (!savedActiveUserId || savedActiveUserId === userId) {
+        if (canApply() && firstResolve) {
+          activeUserIdRef.current = null;
+          setActiveUserId(null);
+          setIsConnectedAccount(false);
+        }
+        markResolved();
+      } else if (firstResolve && isMounted) {
+        // Until it's verified, pages must not act as either account
+        setAccountResolved(false);
+      }
+
       try {
         // Add timeout protection (5 seconds max)
-        const timeoutPromise = new Promise((_, reject) => {
+        const timeoutPromise = new Promise<never>((_, reject) => {
           setTimeout(() => reject(new Error('Profile loading timeout')), 5000);
         });
 
         const profilePromise = (async () => {
-          // Check if there's a saved active user ID in localStorage
-          let savedActiveUserId = localStorage.getItem(ACTIVE_USER_KEY);
-          console.log('[AUTH] loadProfileWithActiveAccount - userId:', userId, 'savedActiveUserId:', savedActiveUserId);
-          
-          // Validate savedActiveUserId - must be a valid UUID format (36 chars with dashes)
-          // If invalid, clear it immediately to prevent issues
-          if (savedActiveUserId && (savedActiveUserId.trim() === '' || savedActiveUserId.length !== 36 || !savedActiveUserId.includes('-'))) {
-            console.warn('[AUTH] Invalid savedActiveUserId format detected, clearing:', savedActiveUserId);
-            localStorage.removeItem(ACTIVE_USER_KEY);
-            savedActiveUserId = null;
-          }
-          
           // If using main account, fetch once
           if (!savedActiveUserId || savedActiveUserId === userId) {
             console.log('[AUTH] Loading main account profile');
             const mainProfile = await fetchProfile(userId);
             if (isMounted && mainProfile) {
               setMainAccountProfile(mainProfile);
-              setProfile(mainProfile);
-              setActiveUserId(null);
-              setIsConnectedAccount(false);
+              if (canApply() && !activeUserIdRef.current) setProfile(mainProfile);
             }
+            return;
+          }
+
+          // There's a saved active user ID: verify it's an active connected
+          // child (deleted / suspended children keep their link) first
+          console.log('[AUTH] Attempting to restore connected account from localStorage:', savedActiveUserId);
+          const checkTimeoutPromise = new Promise<never>((_, reject) => {
+            setTimeout(() => reject(new Error('Connected account check timeout')), 3000);
+          });
+          const link = await Promise.race([
+            getChildLinkState(supabase, userId, savedActiveUserId),
+            checkTimeoutPromise,
+          ]);
+
+          if (link !== 'active') {
+            console.log('[AUTH] Saved account is not an active connected account, clearing and using main');
+            if (canApply()) await fallBackToMainAccount();
+            else markResolved();
+            return;
+          }
+
+          // Valid connected account - fetch both profiles
+          const [mainProfile, activeProfile] = await Promise.all([
+            fetchProfile(userId),
+            fetchProfile(savedActiveUserId)
+          ]);
+
+          if (!isMounted) return;
+          if (mainProfile) setMainAccountProfile(mainProfile);
+          if (!canApply()) {
+            // The user switched while this was loading; their switch decides
+            markResolved();
+            return;
+          }
+
+          if (activeProfile && isActiveProfileStatus(statusOf(activeProfile))) {
+            console.log('[AUTH] Successfully restored connected account:', activeProfile.name);
+            applyActiveAccount(savedActiveUserId, activeProfile);
+            markResolved();
           } else {
-            // If there's a saved active user ID, verify it's a valid connected account first
-            console.log('[AUTH] Attempting to restore connected account from localStorage:', savedActiveUserId);
-            
-            // Add timeout to connected account check query (3 seconds)
-            const checkTimeoutPromise = new Promise<never>((_, reject) => {
-              setTimeout(() => reject(new Error('Connected account check timeout')), 3000);
-            });
-            
-            try {
-              const { data: connectedAccountCheck } = await Promise.race([
-                supabase
-                  .from('connected_accounts')
-                  .select('id')
-                  .eq('primary_user_id', userId)
-                  .eq('connected_user_id', savedActiveUserId)
-                  .maybeSingle(),
-                checkTimeoutPromise,
-              ]);
-              
-              if (!connectedAccountCheck) {
-                console.log('[AUTH] Saved account is not a valid connected account, clearing and using main');
-                localStorage.removeItem(ACTIVE_USER_KEY);
-                const mainProfile = await fetchProfile(userId);
-                if (isMounted && mainProfile) {
-                  setMainAccountProfile(mainProfile);
-                  setProfile(mainProfile);
-                  setActiveUserId(null);
-                  setIsConnectedAccount(false);
-                }
-                return;
-              }
-              
-              // Valid connected account - fetch both profiles
-              const [mainProfile, activeProfile] = await Promise.all([
-                fetchProfile(userId),
-                fetchProfile(savedActiveUserId)
-              ]);
-              
-              if (isMounted) {
-                if (mainProfile) {
-                  setMainAccountProfile(mainProfile);
-                }
-                
-                if (activeProfile) {
-                  console.log('[AUTH] Successfully restored connected account:', activeProfile.name);
-                  setProfile(activeProfile);
-                  setActiveUserId(savedActiveUserId);
-                  setIsConnectedAccount(true);
-                } else {
-                  // If the saved active user doesn't exist anymore, fall back to main account
-                  console.log("Saved active account not found, falling back to main account");
-                  localStorage.removeItem(ACTIVE_USER_KEY);
-                  setProfile(mainProfile);
-                  setActiveUserId(null);
-                  setIsConnectedAccount(false);
-                }
-              }
-            } catch (checkError) {
-              // If connected account check fails or times out, clear localStorage and use main account
-              console.error('[AUTH] Error checking connected account, falling back to main:', checkError);
-              localStorage.removeItem(ACTIVE_USER_KEY);
-              const mainProfile = await fetchProfile(userId);
-              if (isMounted && mainProfile) {
-                setMainAccountProfile(mainProfile);
-                setProfile(mainProfile);
-                setActiveUserId(null);
-                setIsConnectedAccount(false);
-              }
-            }
+            // If the saved active user doesn't exist anymore, fall back to main account
+            console.log("Saved active account not found, falling back to main account");
+            await fallBackToMainAccount();
           }
         })();
 
         await Promise.race([profilePromise, timeoutPromise]);
       } catch (error) {
-        // If profile loading fails or times out, clear potentially corrupted localStorage and load main profile
+        // If verification or profile loading fails or times out, clear the
+        // stored account and load the main profile (fail closed)
         console.error('[AUTH] Error in loadProfileWithActiveAccount, clearing localStorage and loading main profile:', error);
-        
-        // Clear potentially corrupted localStorage
         try {
-          localStorage.removeItem(ACTIVE_USER_KEY);
-        } catch (e) {
-          console.error('[AUTH] Error clearing localStorage:', e);
-        }
-        
-        // Try to load just the main profile
-        try {
-          const mainProfile = await fetchProfile(userId);
-          if (isMounted && mainProfile) {
-            setMainAccountProfile(mainProfile);
-            setProfile(mainProfile);
-            setActiveUserId(null);
-            setIsConnectedAccount(false);
-          }
+          if (canApply()) await fallBackToMainAccount();
+          else markResolved();
         } catch (profileError) {
           console.error('[AUTH] Error loading main profile after fallback:', profileError);
           // Even if profile loading fails, we should still allow the app to render
-          // The user can still use the app, they just won't have profile data initially
+          markResolved();
         }
       }
     };
@@ -642,6 +724,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } else {
         setProfile(null);
         setMainAccountProfile(null);
+        setAccountResolved(true);
       }
     }).catch((error) => {
       if (!isMounted) return;
@@ -653,6 +736,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSessionLoaded(true);
       setProfile(null);
       setMainAccountProfile(null);
+      setAccountResolved(true);
     });
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!isMounted) return;
@@ -745,8 +829,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               redirectTo,
             });
             
+            // Allow-listed, same-origin paths only (as lib/safe-redirect.ts)
             if (redirectTo === '/' || 
-                redirectTo.startsWith('/wallet') || redirectTo.startsWith('/profile')) {
+                redirectTo.startsWith('/wallet') || redirectTo.startsWith('/profile') ||
+                redirectTo === '/connect-pet' || redirectTo.startsWith('/connect-pet?') ||
+                redirectTo.startsWith('/post/')) {
               console.log('[AUTH-DEBUG] Calling router.replace with:', redirectTo);
               router.replace(redirectTo);
             } else {
@@ -834,6 +921,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } else {
         setProfile(null);
         setMainAccountProfile(null);
+        accountResolvedFor.current = null;
+        setAccountResolved(true);
       }
     });
     return () => {
@@ -860,12 +949,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Use a ref to track the current subscription to prevent rapid recreation
   const subscriptionRef = useRef<any>(null)
   const subscriptionUserIdRef = useRef<string | null>(null)
-  const activeUserIdRef = useRef<string | null>(null)
-  
-  // Keep activeUserIdRef in sync for use in subscription callback
-  useEffect(() => {
-    activeUserIdRef.current = activeUserId
-  }, [activeUserId])
   
   useEffect(() => {
     if (!user?.id) {
@@ -897,7 +980,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     console.log('🔔 Setting up profile real-time subscription for user:', targetUserId)
     subscriptionUserIdRef.current = targetUserId
     
-    const profileSubscription = supabase
+    const sessionUserId = user.id
+    // The account this channel was opened for is still the one acted as
+    const isCurrentTarget = () =>
+      subscriptionUserIdRef.current === targetUserId &&
+      (activeUserIdRef.current || sessionUserId) === targetUserId
+
+    const fetchFreshProfile = async (id: string) => {
+      const { data, error } = await supabase.from("profiles").select("*").eq("id", id).single()
+      if (error || !data) {
+        console.error('🔔 Error fetching fresh profile:', error)
+        return null
+      }
+      return data as Profile
+    }
+
+    let channel = supabase
       .channel(`profile-updates-${targetUserId}`)
       .on(
         "postgres_changes",
@@ -909,34 +1007,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
         async (payload) => {
           console.log('🔔 Profile update detected via real-time subscription!')
-          console.log('🔔 Payload:', payload)
           console.log('🔔 New balance:', payload.new?.balance)
-          
-          // Fetch fresh profile data
+          // A switch since this channel opened makes its updates stale
+          if (!isCurrentTarget()) return
+
           try {
-            const { data: freshProfile, error } = await supabase
-              .from("profiles")
-              .select("*")
-              .eq("id", targetUserId)
-              .single()
-            
-            if (freshProfile && !error) {
-              console.log('🔔 Successfully fetched fresh profile, updating state')
-              setProfile(freshProfile)
-              
-              // Also update main account profile if this is the main account
-              // Use ref to get current value without causing dependency issues
-              if (!activeUserIdRef.current) {
-                setMainAccountProfile(freshProfile)
-              }
-            } else {
-              console.error('🔔 Error fetching fresh profile:', error)
+            const freshProfile = await fetchFreshProfile(targetUserId)
+            // Re-check: the account may have been switched during the fetch
+            if (!freshProfile || !isCurrentTarget()) return
+            console.log('🔔 Successfully fetched fresh profile, updating state')
+            setProfile(freshProfile)
+            if (targetUserId === sessionUserId) {
+              setMainAccountProfile(freshProfile)
             }
           } catch (err) {
             console.error('🔔 Exception fetching fresh profile:', err)
           }
         },
       )
+
+    // While switched to a child, keep the parent's own profile (balance)
+    // fresh too, for the account switcher
+    if (targetUserId !== sessionUserId) {
+      channel = channel.on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "profiles",
+          filter: `id=eq.${sessionUserId}`,
+        },
+        async () => {
+          try {
+            const freshMain = await fetchFreshProfile(sessionUserId)
+            if (freshMain && subscriptionUserIdRef.current === targetUserId) {
+              setMainAccountProfile(freshMain)
+            }
+          } catch (err) {
+            console.error('🔔 Exception fetching fresh main profile:', err)
+          }
+        },
+      )
+    }
+
+    const profileSubscription = channel
       .subscribe((status) => {
         console.log('🔔 Profile subscription status:', status)
         if (status === 'SUBSCRIBED') {
@@ -1043,7 +1157,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Sign out
   const signOut = async () => {
     try {
-      // Clear active user on sign out
+      // Clear active user on sign out (and drop any switch in flight)
+      switchSeq.current++
+      setSwitchingToUserId(null)
+      activeUserIdRef.current = null
       localStorage.removeItem(ACTIVE_USER_KEY)
       // Profile caches are read under this id on mount (see app/profile)
       localStorage.removeItem("ganamos_main_user_id")
@@ -1287,6 +1404,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // New account switching functionality
         activeUserId,
         isConnectedAccount,
+        accountResolved,
+        switchingAccount,
+        switchingToUserId,
         switchToAccount,
         resetToMainAccount,
         connectedAccounts,
