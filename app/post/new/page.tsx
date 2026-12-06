@@ -75,7 +75,10 @@ export default function NewPostPage() {
   const [isSearchingUsername, setIsSearchingUsername] = useState(false)
   const previousSelectValueRef = useRef<string | null>(null)
   const router = useRouter()
-  const { user, profile, updateBalance, activeUserId, refreshProfile } = useAuth()
+  const { user, profile, updateBalance, activeUserId, refreshProfile, accountResolved } = useAuth()
+  // Signed in but a restored "viewing as" account isn't verified yet: we
+  // don't know whose post (and balance) this is, so hold off acting on it
+  const posterPending = !!user && !accountResolved
   const supabase = createBrowserSupabaseClient()
   const [showKeypad, setShowKeypad] = useState(false)
   const isAnonymous = !user
@@ -103,7 +106,7 @@ export default function NewPostPage() {
   // while the user is still typing, making the post-submit navigation instant.
   const [postId] = useState(() => uuidv4())
   const submittedRef = useRef(false)
-  const posterId = activeUserId || user?.id || null
+  const posterId = posterPending ? null : activeUserId || user?.id || null
 
   // The restored draft has been applied to state; don't restore it again.
   useEffect(() => {
@@ -150,7 +153,7 @@ export default function NewPostPage() {
   // Fetch user's groups only when they reach the details step (after taking photo)
   useEffect(() => {
     if (step !== "details") return // Only fetch when on details step
-    const userId = activeUserId || user?.id
+    const userId = posterId
     if (!userId) return
     async function fetchUserGroups() {
       setLoadingGroups(true)
@@ -194,7 +197,7 @@ export default function NewPostPage() {
       }
     }
     fetchUserGroups()
-  }, [user, activeUserId, supabase, toast, step])
+  }, [posterId, supabase, toast, step])
 
   // Fetch family members (connected accounts) when on details step
   useEffect(() => {
@@ -626,6 +629,8 @@ export default function NewPostPage() {
     if (pendingPlaceName) return
     // Already submitted (double tap while navigating away)
     if (submittedRef.current) return
+    // Whose post this is isn't known yet (button is disabled meanwhile)
+    if (posterPending) return
     setIsSubmitting(true)
 
     const isAnonymousSubmit = !user
@@ -1440,7 +1445,7 @@ export default function NewPostPage() {
               </div>
 
               {/* Submit button */}
-              <Button type="submit" className="w-full h-12 bg-green-600 hover:bg-green-700 text-white text-lg font-semibold" disabled={isSubmitting || isAwaitingPayment || !!pendingPlaceName}>
+              <Button type="submit" className="w-full h-12 bg-green-600 hover:bg-green-700 text-white text-lg font-semibold" disabled={isSubmitting || isAwaitingPayment || !!pendingPlaceName || posterPending}>
                 {isAwaitingPayment ? "Awaiting Payment..." : isSubmitting ? "Processing..." : "Post"}
               </Button>
             </form>

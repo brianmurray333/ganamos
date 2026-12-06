@@ -19,6 +19,7 @@ import { DonationModal } from "@/components/donation-modal"
 import { MapCanvasPlaceholder } from "@/components/map-placeholder"
 import { useDonationModal } from "@/components/donation-modal-provider"
 import { markAppReady } from "@/lib/app-ready"
+import { useAccountSwitchMenu, AccountSwitchRowStatus } from "@/components/account-switch-menu"
 
 // Supabase auth-helpers keep the session in an `sb-<project>-auth-token`
 // cookie (possibly chunked as .0, .1). Its presence means a session will most
@@ -115,9 +116,9 @@ export default function DashboardPage() {
     connectedAccounts,
     mainAccountProfile,
     activeUserId,
-    switchToAccount,
-    resetToMainAccount,
+    accountResolved,
   } = useAuth()
+  const switchMenu = useAccountSwitchMenu()
   const router = useRouter()
   const isDesktop = useIsDesktop()
   const { cache, setCachedPosts, clearCache, isCacheFresh } = useDashboardCache()
@@ -125,12 +126,18 @@ export default function DashboardPage() {
   // Review button as soon as a fix arrives or is handled, between feed fetches
   const { reviews: pendingReviews, loaded: pendingReviewsLoaded, resolved: resolvedReviews } = usePendingReviews()
   const pendingReviewById = useMemo(() => new Map(pendingReviews.map((r) => [r.id, r])), [pendingReviews])
-  // The saved feed may hold group-only/assigned posts, so only use it once the
-  // session is known and belongs to the same user it was fetched for.
-  const cacheOwner = session?.user?.id ?? null
-  const cacheIsMine = () => sessionLoaded && cache.ownerId !== undefined && cache.ownerId === cacheOwner
+  // The saved feed may hold group-only/assigned posts (and the viewer's own
+  // posts under review), so only use it once the session and the account
+  // being viewed as are known, and it was fetched for that same viewer.
+  const cacheOwner = activeUserId ?? session?.user?.id ?? null
+  const viewerReady = sessionLoaded && accountResolved
+  const cacheIsMine = () => viewerReady && cache.ownerId !== undefined && cache.ownerId === cacheOwner
   const [currentLocation, setCurrentLocation] = useState(getCurrentLocation())
   const [posts, setPosts] = useState<Post[]>(() => (cacheIsMine() ? cache.posts : []))
+  // Viewer the shown (or loading) page-1 feed belongs to; undefined = none yet
+  const fetchedViewer = useRef<string | null | undefined>(cacheIsMine() ? cacheOwner : undefined)
+  // Each fetch takes a token; only the latest one may apply its results
+  const fetchToken = useRef(0)
   // Returning to Home with fresh cached posts: render them immediately (no
   // skeleton, and the header doesn't drop back to its placeholder pill).
   const [isLoading, setIsLoading] = useState(() => !(cacheIsMine() && cache.posts.length > 0 && isCacheFresh()))
@@ -144,6 +151,8 @@ export default function DashboardPage() {
   const [filterCleared, setFilterCleared] = useState(false)
   const [showBalancePulse, setShowBalancePulse] = useState(false)
   const prevBalance = useRef<number | null>(null)
+  // Account the previous balance belongs to (no celebration on a switch)
+  const prevBalanceOwner = useRef<string | null>(null)
   const donationModal = useDonationModal()
   const showDonationModal = donationModal?.isOpen ?? false
   const closeDonationModal = donationModal?.closeDonationModal ?? (() => {})
@@ -159,7 +168,7 @@ export default function DashboardPage() {
 
   // Initialize from cache on mount
   useEffect(() => {
-    if (cacheInitialized.current || cache.posts.length === 0 || !sessionLoaded) return
+    if (cacheInitialized.current || cache.posts.length === 0 || !viewerReady) return
     if (!cacheIsMine()) {
       // Saved for another (or no) account: never show it, and drop it
       cacheInitialized.current = true
@@ -173,6 +182,7 @@ export default function DashboardPage() {
       setHasMore(cache.hasMore)
       setActiveFilters(cache.activeFilters)
       setIsLoading(false)
+      fetchedViewer.current = cacheOwner
       initialDataLoaded.current = true
       cacheInitialized.current = true
       return
@@ -186,7 +196,7 @@ export default function DashboardPage() {
       setHasMore(cache.hasMore)
       setIsLoading(false)
     }
-  }, [cache, isCacheFresh, sessionLoaded, cacheOwner])
+  }, [cache, isCacheFresh, viewerReady, cacheOwner])
 
   // PWA launch: tell the launch splash the first screen is ready once the feed
   // (cached or fetched) is rendered and the first card photos have loaded
@@ -293,12 +303,21 @@ export default function DashboardPage() {
         skipMountFetch.current = false
         return
       }
+      // First load is done by the initial fetch below, once the viewer is known
+      if (!viewerReady || !initialDataLoaded.current) return
       fetchPosts(1, activeFilters)
     }
   }, [activeFilters?.sortBy])
 
   useEffect(() => {
     if (profile?.balance !== undefined && profile.balance !== null) {
+      // Switched account: a different balance, not money arriving
+      if (prevBalanceOwner.current !== profile.id) {
+        prevBalanceOwner.current = profile.id
+        prevBalance.current = profile.balance
+        setShowBalancePulse(false)
+        return
+      }
       if (prevBalance.current === null) {
         console.log('💰 Initial balance set:', profile.balance)
         prevBalance.current = profile.balance
@@ -325,7 +344,7 @@ export default function DashboardPage() {
         prevBalance.current = profile.balance
       }
     }
-  }, [profile?.balance])
+  }, [profile?.balance, profile?.id])
 
   const getHeaderAvatars = () => {
     const accounts = [...connectedAccounts]
@@ -387,13 +406,18 @@ export default function DashboardPage() {
     clearCache()
   }
 
-  const fetchPosts = useCallback(async (page = currentPage, filters = activeFilters) => {
-    if (fetchingPosts.current) {
+  // `restart`: start over even if a fetch is in flight (the viewer changed);
+  // the older fetch's results are then dropped
+  const fetchPosts = useCallback(async (page = currentPage, filters = activeFilters, restart = false) => {
+    if (fetchingPosts.current && !restart) {
       console.log("Skipping fetch - already in progress")
       return
     }
     
     fetchingPosts.current = true
+    const token = ++fetchToken.current
+    const isLatest = () => token === fetchToken.current
+    if (page === 1) fetchedViewer.current = cacheOwner
     
     console.log("Fetching posts with filters:", filters)
     console.log("Session before API call:", !!session)
@@ -470,6 +494,7 @@ export default function DashboardPage() {
         query = query.range(from, to)
 
         const { data, error, count } = await query
+        if (!isLatest()) return
 
         if (error && error.code === '416') {
           console.warn('Received 416 Range Not Satisfiable, setting hasMore to false')
@@ -517,18 +542,33 @@ export default function DashboardPage() {
     } catch (error) {
       console.error("Error fetching posts:", error)
     } finally {
-      setIsLoading(false)
-      fetchingPosts.current = false
+      if (isLatest()) {
+        setIsLoading(false)
+        fetchingPosts.current = false
+      }
     }
-  }, [supabase, session, activeUserId, currentLocation, pageSize, activeFilters])
+  }, [supabase, session, activeUserId, cacheOwner, currentLocation, pageSize, activeFilters])
 
   useEffect(() => {
-    if (sessionLoaded && activeFilters && !initialDataLoaded.current) {
+    if (viewerReady && activeFilters && !initialDataLoaded.current) {
       console.log("Dashboard - Initial data fetch triggered", { user: !!user, session: !!session })
       fetchPosts(1, activeFilters)
       initialDataLoaded.current = true
     }
-  }, [sessionLoaded, user, session, activeFilters, fetchPosts])
+  }, [viewerReady, user, session, activeFilters, fetchPosts])
+
+  // Switched account (or another tab did, or sign-in/out changed the viewer):
+  // the feed shows the viewer's own posts under review, so reload page 1 for
+  // the new viewer. Skips the first load, which the effect above does.
+  useEffect(() => {
+    if (!viewerReady || !activeFilters || !initialDataLoaded.current) return
+    if (fetchedViewer.current === cacheOwner) return
+    setPosts([])
+    setCurrentPage(1)
+    setHasMore(true)
+    lastFetchedPage.current = 1
+    fetchPosts(1, activeFilters, true)
+  }, [viewerReady, cacheOwner, activeFilters, fetchPosts])
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -637,7 +677,7 @@ export default function DashboardPage() {
                 <PendingReviewsButton />
               </div>
               {/* Sats Balance Pill */}
-              <DropdownMenu>
+              <DropdownMenu open={switchMenu.open} onOpenChange={switchMenu.onOpenChange}>
                 <DropdownMenuTrigger asChild>
                   <div className="relative">
                     {/* Pulse Rings - only show when balance increases */}
@@ -707,28 +747,30 @@ export default function DashboardPage() {
 
                       {/* Main Account */}
                       <DropdownMenuItem
-                        onClick={resetToMainAccount}
-                        className={`flex items-center gap-3 py-3 px-3 text-base ${!isConnectedAccount ? "bg-primary/10" : ""}`}
+                        disabled={switchMenu.locked}
+                        onSelect={(e) => switchMenu.choose(e, null)}
+                        className={`flex items-center gap-3 py-3 px-3 text-base ${!isConnectedAccount ? "bg-primary/10" : ""} ${switchMenu.rowClassName(user?.id)}`}
                       >
                         <Avatar className="h-8 w-8">
                           <AvatarImage 
-                            src={!isConnectedAccount ? profile?.avatar_url : user?.user_metadata?.avatar_url ?? undefined} 
+                            src={(!isConnectedAccount ? profile?.avatar_url : mainAccountProfile?.avatar_url ?? user?.user_metadata?.avatar_url) ?? undefined} 
                             alt={user?.user_metadata?.full_name ?? "User"} 
                           />
                           <AvatarFallback>
                             <User className="h-4 w-4" />
                           </AvatarFallback>
                         </Avatar>
-                        <span className="flex-1 font-medium">{user?.user_metadata?.full_name || "Main Account"}</span>
-                        {!isConnectedAccount && <span className="text-primary">✓</span>}
+                        <span className="flex-1 font-medium">{mainAccountProfile?.name || user?.user_metadata?.full_name || "Main Account"}</span>
+                        <AccountSwitchRowStatus accountId={user?.id} selected={!isConnectedAccount} />
                       </DropdownMenuItem>
 
                       {/* Connected Accounts */}
                       {connectedAccounts.map((account: any) => (
                         <DropdownMenuItem
                           key={account.id}
-                          onClick={() => switchToAccount(account.id)}
-                          className={`flex items-center gap-3 py-3 px-3 text-base ${activeUserId === account.id ? "bg-primary/10" : ""}`}
+                          disabled={switchMenu.locked}
+                          onSelect={(e) => switchMenu.choose(e, account.id)}
+                          className={`flex items-center gap-3 py-3 px-3 text-base ${activeUserId === account.id ? "bg-primary/10" : ""} ${switchMenu.rowClassName(account.id)}`}
                         >
                           <Avatar className="h-8 w-8">
                             <AvatarImage src={account.avatar_url ?? undefined} alt={account.name ?? undefined} />
@@ -737,7 +779,7 @@ export default function DashboardPage() {
                             </AvatarFallback>
                           </Avatar>
                           <span className="flex-1 font-medium">{account.name}</span>
-                          {activeUserId === account.id && <span className="text-primary">✓</span>}
+                          <AccountSwitchRowStatus accountId={account.id} selected={activeUserId === account.id} />
                         </DropdownMenuItem>
                       ))}
                     </>

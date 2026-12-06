@@ -31,8 +31,10 @@ import {
 const transactionsCache = new Map<string, Transaction[]>()
 
 function TransactionHistory() {
-  const { user, profile, activeUserId } = useAuth()
-  const cacheKey = activeUserId || user?.id || ""
+  const { user, profile, activeUserId, accountResolved } = useAuth()
+  // Whose wallet this is isn't known until a restored "viewing as" account
+  // has been verified: until then show the loading rows, not anyone's list
+  const cacheKey = accountResolved ? activeUserId || user?.id || "" : ""
   const cached = cacheKey ? transactionsCache.get(cacheKey) : undefined
   const [transactions, setTransactions] = useState<Transaction[]>(cached ?? [])
   const [loading, setLoading] = useState(!cached)
@@ -47,8 +49,22 @@ function TransactionHistory() {
   const observerTarget = useRef<HTMLDivElement>(null)
   const TRANSACTIONS_PER_PAGE = 10
 
+  // Switched account: show that wallet's cached list (or loading rows) right
+  // away instead of the previous account's transactions
+  const shownKey = useRef(cacheKey)
+  useEffect(() => {
+    if (shownKey.current === cacheKey) return
+    shownKey.current = cacheKey
+    const c = cacheKey ? transactionsCache.get(cacheKey) : undefined
+    setTransactions(c ?? [])
+    setLoading(!c)
+    setHasMore(c ? c.length === TRANSACTIONS_PER_PAGE : false)
+    setFirstPageSettled(false)
+    setIsLoadingMore(false)
+  }, [cacheKey])
+
   const fetchTransactions = useCallback(async (pageNum: number, append: boolean = false) => {
-    if (!user || !profile) return
+    if (!user || !profile || !accountResolved) return
 
     const supabase = createBrowserSupabaseClient()
     
@@ -63,6 +79,9 @@ function TransactionHistory() {
         .eq("user_id", walletUserId)
         .order("created_at", { ascending: false })
         .range(offset, offset + TRANSACTIONS_PER_PAGE - 1)
+
+      // Switched account while this loaded: it's the old wallet's list
+      if (shownKey.current !== walletUserId) return
 
       if (error) {
         console.error("Error fetching transactions:", error)
@@ -79,7 +98,9 @@ function TransactionHistory() {
     } catch (error) {
       console.error("Failed to fetch transactions:", error)
     } finally {
-      if (append) {
+      if (shownKey.current !== walletUserId) {
+        // A newer account's fetch owns the loading state
+      } else if (append) {
         setIsLoadingMore(false)
       } else {
         setLoading(false)
@@ -87,7 +108,7 @@ function TransactionHistory() {
         setFirstPageSettled(true)
       }
     }
-  }, [user, profile, activeUserId])
+  }, [user, profile, activeUserId, accountResolved])
 
   useEffect(() => {
     fetchTransactions(0, false)

@@ -16,7 +16,7 @@ import { ConnectPetSheet, PAIRING_CODE_LENGTH } from "@/components/connect-pet-s
 
 export default function ConnectPetPage() {
   const router = useRouter()
-  const { profile, activeUserId, user, isConnectedAccount } = useAuth()
+  const { profile, activeUserId, user, isConnectedAccount, accountResolved } = useAuth()
   const [isConnecting, setIsConnecting] = useState(false)
   const [deviceCode, setDeviceCode] = useState("")
   const [selectedPet, setSelectedPet] = useState<'cat' | 'dog' | 'rabbit' | 'squirrel' | 'turtle' | 'owl'>('cat')
@@ -29,6 +29,12 @@ export default function ConnectPetPage() {
   const handleConnect = async () => {
     if (!deviceCode || !petName) {
       alert("Please enter a device code and pet name")
+      return
+    }
+    // Whose pet this becomes isn't known until a restored "viewing as"
+    // account is verified
+    if (user && !accountResolved) {
+      toast.error("One moment", { description: "Still loading your account. Please try again." })
       return
     }
     

@@ -15,6 +15,7 @@ import { loadGoogleMaps } from "@/lib/google-maps-loader"
 import { useIsDesktop } from "@/hooks/use-is-desktop"
 import { AuthPromptModal } from "@/components/auth-prompt-modal"
 import { PendingReviewsButton } from "@/components/pending-reviews"
+import { useAccountSwitchMenu, AccountSwitchRowStatus } from "@/components/account-switch-menu"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -51,10 +52,9 @@ export function DesktopHeader() {
     isConnectedAccount,
     connectedAccounts,
     activeUserId,
-    switchToAccount,
-    resetToMainAccount,
     mainAccountProfile,
   } = useAuth()
+  const switchMenu = useAccountSwitchMenu()
   
   const [searchQuery, setSearchQuery] = useState("")
   const [searchResults, setSearchResults] = useState<google.maps.places.AutocompletePrediction[]>([])
@@ -248,7 +248,7 @@ export function DesktopHeader() {
               </Button>
 
               {/* Profile Dropdown */}
-              <DropdownMenu>
+              <DropdownMenu open={switchMenu.open} onOpenChange={switchMenu.onOpenChange}>
                 <DropdownMenuTrigger asChild>
                   <Button 
                     variant="ghost" 
@@ -297,8 +297,9 @@ export function DesktopHeader() {
                       </div>
 
                       <DropdownMenuItem
-                        onClick={resetToMainAccount}
-                        className={`flex items-center gap-3 py-2.5 px-3 rounded-lg ${!isConnectedAccount ? "bg-emerald-50 dark:bg-emerald-950" : ""}`}
+                        disabled={switchMenu.locked}
+                        onSelect={(e) => switchMenu.choose(e, null)}
+                        className={`flex items-center gap-3 py-2.5 px-3 rounded-lg ${!isConnectedAccount ? "bg-emerald-50 dark:bg-emerald-950" : ""} ${switchMenu.rowClassName(user?.id)}`}
                       >
                         <Avatar className="h-8 w-8">
                           <AvatarImage 
@@ -312,14 +313,15 @@ export function DesktopHeader() {
                         <span className="flex-1 font-medium">
                           {mainAccountProfile?.name || user?.user_metadata?.full_name || "Main Account"}{!isConnectedAccount && " (You)"}
                         </span>
-                        {!isConnectedAccount && <span className="text-emerald-600">✓</span>}
+                        <AccountSwitchRowStatus accountId={user?.id} selected={!isConnectedAccount} checkClassName="text-emerald-600" />
                       </DropdownMenuItem>
 
                       {connectedAccounts.map((account: any) => (
                         <DropdownMenuItem
                           key={account.id}
-                          onClick={() => switchToAccount(account.id)}
-                          className={`flex items-center gap-3 py-2.5 px-3 rounded-lg ${activeUserId === account.id ? "bg-emerald-50 dark:bg-emerald-950" : ""}`}
+                          disabled={switchMenu.locked}
+                          onSelect={(e) => switchMenu.choose(e, account.id)}
+                          className={`flex items-center gap-3 py-2.5 px-3 rounded-lg ${activeUserId === account.id ? "bg-emerald-50 dark:bg-emerald-950" : ""} ${switchMenu.rowClassName(account.id)}`}
                         >
                           <Avatar className="h-8 w-8">
                             <AvatarImage src={account.avatar_url ?? undefined} alt={account.name ?? undefined} />
@@ -328,7 +330,7 @@ export function DesktopHeader() {
                             </AvatarFallback>
                           </Avatar>
                           <span className="flex-1 font-medium">{account.name}</span>
-                          {activeUserId === account.id && <span className="text-emerald-600">✓</span>}
+                          <AccountSwitchRowStatus accountId={account.id} selected={activeUserId === account.id} checkClassName="text-emerald-600" />
                         </DropdownMenuItem>
                       ))}
                     </>

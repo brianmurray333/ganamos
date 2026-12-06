@@ -16,6 +16,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/components/auth-provider";
+import { useAccountSwitchMenu, AccountSwitchRowStatus } from "@/components/account-switch-menu";
 import { createBrowserSupabaseClient } from "@/lib/supabase";
 import { toast } from "@/components/ui/toast";
 import { AvatarSelector } from "@/components/avatar-selector";
@@ -130,13 +131,15 @@ export default function ProfilePage() {
     sessionLoaded,
     signOut,
     isConnectedAccount,
-    switchToAccount,
     resetToMainAccount,
     connectedAccounts,
     fetchConnectedAccounts,
     activeUserId,
     updateProfile,
   } = useAuth();
+  const switchMenu = useAccountSwitchMenu((open) => {
+    if (!open) setIsRemoveMode(false);
+  });
   
   const router = useRouter();
   const [showQrDialog, setShowQrDialog] = useState(false);
@@ -603,7 +606,7 @@ export default function ProfilePage() {
                   <div className="flex items-center gap-1 justify-center">
                     {/* Account Switcher */}
                 {(connectedAccounts.length > 0 || cachedHasConnectedAccounts) ? (
-                      <DropdownMenu onOpenChange={(open) => { if (!open) setIsRemoveMode(false); }}>
+                      <DropdownMenu open={switchMenu.open} onOpenChange={switchMenu.onOpenChange}>
                     <DropdownMenuTrigger asChild>
                           <button className="flex items-center gap-1 focus:outline-none">
                             <span className="text-2xl font-bold text-gray-900 dark:text-white">
@@ -617,8 +620,9 @@ export default function ProfilePage() {
                         <DropdownMenuContent align="center" className="w-64 p-2">
                       {/* Primary Account */}
                       <DropdownMenuItem
-                            onClick={() => !isConnectedAccount ? null : resetToMainAccount()}
-                            className={`p-3 ${!isConnectedAccount ? "bg-muted" : "cursor-pointer"}`}
+                            disabled={switchMenu.locked}
+                            onSelect={(e) => isConnectedAccount ? switchMenu.choose(e, null) : undefined}
+                            className={`p-3 ${!isConnectedAccount ? "bg-muted" : "cursor-pointer"} ${switchMenu.rowClassName(user?.id)}`}
                       >
                         <div className="flex items-center justify-between w-full">
                           <div className="flex items-center">
@@ -633,11 +637,7 @@ export default function ProfilePage() {
                             </div>
                                 <span>{mainAccountProfile?.name?.split(' ')[0] || "Main Account"} (You)</span>
                           </div>
-                          {!isConnectedAccount && (
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <path d="M20 6 9 17l-5-5" />
-                            </svg>
-                          )}
+                          <AccountSwitchRowStatus accountId={user?.id} selected={!isConnectedAccount} checkClassName="text-current" />
                         </div>
                       </DropdownMenuItem>
 
@@ -645,8 +645,9 @@ export default function ProfilePage() {
                           {connectedAccounts.filter(a => a !== null).map((account) => (
                         <DropdownMenuItem
                           key={account.id}
-                              onClick={() => isConnectedAccount && profile?.id === account.id ? null : switchToAccount(account.id)}
-                              className={`p-3 ${isConnectedAccount && profile?.id === account.id ? "bg-muted" : "cursor-pointer"}`}
+                              disabled={switchMenu.locked}
+                              onSelect={(e) => isConnectedAccount && profile?.id === account.id ? undefined : switchMenu.choose(e, account.id)}
+                              className={`p-3 ${isConnectedAccount && profile?.id === account.id ? "bg-muted" : "cursor-pointer"} ${switchMenu.rowClassName(account.id)}`}
                         >
                           <div className="flex items-center justify-between w-full">
                             <div className="flex items-center">
@@ -662,11 +663,7 @@ export default function ProfilePage() {
                               <span>{account.name}</span>
                             </div>
                             <div className="flex items-center">
-                                  {isConnectedAccount && profile?.id === account.id && (
-                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                    <path d="M20 6 9 17l-5-5" />
-                                  </svg>
-                                )}
+                                  <AccountSwitchRowStatus accountId={account.id} selected={isConnectedAccount && profile?.id === account.id} checkClassName="text-current" />
                               {isRemoveMode && (
                                 <Button
                                   size="sm"
