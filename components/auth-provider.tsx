@@ -745,8 +745,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               redirectTo,
             });
             
+            // Allow-listed, same-origin paths only (as lib/safe-redirect.ts)
             if (redirectTo === '/' || 
-                redirectTo.startsWith('/wallet') || redirectTo.startsWith('/profile')) {
+                redirectTo.startsWith('/wallet') || redirectTo.startsWith('/profile') ||
+                redirectTo === '/connect-pet' || redirectTo.startsWith('/connect-pet?') ||
+                redirectTo.startsWith('/post/')) {
               console.log('[AUTH-DEBUG] Calling router.replace with:', redirectTo);
               router.replace(redirectTo);
             } else {

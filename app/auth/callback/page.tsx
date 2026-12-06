@@ -5,6 +5,7 @@ import { useEffect, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { LoadingSpinner } from "@/components/loading-spinner"
+import { safeRedirectPath } from "@/lib/safe-redirect"
 
 export default function AuthCallbackPage() {
   const router = useRouter()
@@ -39,8 +40,8 @@ export default function AuthCallbackPage() {
             console.log("Auth callback - Found redirect in URL params:", redirect)
           }
         }
-        // Default to dashboard if no redirect found
-        redirect = redirect || "/"
+        // Default to dashboard if no redirect found; only allow-listed in-app paths
+        redirect = safeRedirectPath(redirect)
         console.log("Auth callback - Final redirect destination:", redirect)
 
         if (code) {

@@ -6,10 +6,14 @@ import { Suspense } from "react"
 import { Button } from "@/components/ui/button"
 import { Mail, CheckCircle } from "lucide-react"
 import { LoadingSpinner } from "@/components/loading-spinner"
+import { safeRedirectPath } from "@/lib/safe-redirect"
 
 function ConfirmEmailContent() {
   const searchParams = useSearchParams()
   const email = searchParams.get("email")
+  // Where they were headed (e.g. /connect-pet): keep it on the links below
+  const redirect = safeRedirectPath(searchParams.get("redirect"))
+  const withRedirect = (path: string) => (redirect === "/" ? path : `${path}?redirect=${encodeURIComponent(redirect)}`)
 
   return (
     <div className="relative min-h-screen flex flex-col items-center justify-center bg-gradient-to-b from-blue-50 to-white dark:from-gray-900 dark:to-gray-800">
@@ -72,7 +76,7 @@ function ConfirmEmailContent() {
             <p>
               Didn't receive the email? Check your spam folder or{" "}
               <Link
-                href="/auth/register"
+                href={withRedirect("/auth/register")}
                 className="text-green-600 hover:underline font-medium"
               >
                 try signing up again
@@ -83,7 +87,7 @@ function ConfirmEmailContent() {
 
           {/* Action Buttons */}
           <div className="space-y-3 pt-4">
-            <Link href="/auth/login" className="block">
+            <Link href={withRedirect("/auth/login")} className="block">
               <Button className="w-full" size="lg">
                 Go to Login
               </Button>

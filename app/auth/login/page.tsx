@@ -11,6 +11,7 @@ import { useAuth } from "@/components/auth-provider"
 import { toast } from "@/components/ui/toast"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { MapPin } from "lucide-react"
+import { safeRedirectPath } from "@/lib/safe-redirect"
 
 export default function LoginPage() {
   const [email, setEmail] = useState("")
@@ -24,7 +25,8 @@ export default function LoginPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const error = searchParams.get("error")
-  const redirect = searchParams.get("redirect") || "/"
+  // Only allow-listed in-app paths (no open redirects)
+  const redirect = safeRedirectPath(searchParams.get("redirect"))
   const reason = searchParams.get("reason")
 
   // Show contextual toast based on reason parameter (e.g., from email links)
@@ -89,8 +91,9 @@ export default function LoginPage() {
       const result = await signInWithEmail(email, password)
 
       if (result?.success) {
-        // Redirect to the specified path or dashboard
-        router.push(redirect)
+        // The auth provider also sends a sign-in on this page to the same
+        // allow-listed target; replace (not push) so it's one history entry
+        router.replace(redirect)
       } else {
         toast.error("Login failed", {
           description: result?.message || "Please check your credentials and try again.",
@@ -298,7 +301,10 @@ export default function LoginPage() {
             <div className="text-center space-y-2 pt-4">
               <p className="text-sm text-muted-foreground">
                 Don't have an account?{" "}
-                <Link href="/auth/register" className="text-green-600 hover:underline">
+                <Link
+                  href={redirect === "/" ? "/auth/register" : `/auth/register?redirect=${encodeURIComponent(redirect)}`}
+                  className="text-green-600 hover:underline"
+                >
                   Sign up
                 </Link>
               </p>
