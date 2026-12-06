@@ -33,6 +33,13 @@ export const PET_INVOICE_EXPIRY_SECONDS = 3600
 
 export const SUPPORT_EMAIL = "support@ganamos.earth"
 
+// Where satoshipet.com sends people in the Ganamos app (absolute: another site).
+// Sign-up comes straight back to Connect Pet afterwards (allow-listed redirect).
+export const GANAMOS_CONNECT_PET_URL = "https://ganamos.earth/connect-pet"
+export const GANAMOS_SIGNUP_FOR_PET_URL = "https://ganamos.earth/auth/register?redirect=/connect-pet"
+// The Satoshi Pet store (the landing page's order flow)
+export const SATOSHI_PET_STORE_URL = "https://satoshipet.com"
+
 // Valid US state codes
 export const VALID_US_STATES = [
   'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',

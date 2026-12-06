@@ -1,302 +1,185 @@
-"use client"
-
+import type { Metadata } from "next"
+import { headers } from "next/headers"
+import { ArrowRight, Cat, Link2, Plug, Wifi } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { 
-  Cat, Check, CheckCircle2, Wifi, Link2, Smartphone, 
-  ArrowLeft, Package, ExternalLink 
-} from "lucide-react"
+import { GANAMOS_CONNECT_PET_URL, GANAMOS_SIGNUP_FOR_PET_URL, SUPPORT_EMAIL } from "@/lib/pet-order-constants"
+
+export const metadata: Metadata = {
+  title: "Setup - Satoshi Pet",
+  description: "Plug it in, put it on your Wi-Fi, then connect it in the Ganamos app. A few minutes, start to finish.",
+  alternates: { canonical: "https://satoshipet.com/setup" },
+}
+
+/**
+ * The setup guide (satoshipet.com/setup). Same three steps as the Connect Pet
+ * sheet in the Ganamos app (components/connect-pet-sheet.tsx), in the
+ * landing page's look.
+ */
+const steps = [
+  {
+    icon: <Plug className="h-5 w-5 text-white/40" aria-hidden="true" />,
+    title: "Plug it in",
+    body: <>Wait for its &ldquo;Wi&#8209;Fi setup&rdquo; screen. It asks you to join SatoshiPet&#8209;Setup.</>,
+  },
+  {
+    icon: <Wifi className="h-5 w-5 text-white/40" aria-hidden="true" />,
+    title: "Join “SatoshiPet‑Setup” and pick your home Wi‑Fi",
+    body: (
+      <>
+        On your phone, in Settings &rsaquo; Wi&#8209;Fi. A page pops up: choose your home network and enter its
+        password. Pets need 2.4&nbsp;GHz Wi&#8209;Fi.
+      </>
+    ),
+  },
+  {
+    icon: <Link2 className="h-5 w-5 text-white/40" aria-hidden="true" />,
+    title: "Open Ganamos › Connect Pet",
+    body: (
+      <>
+        It finds your pet on your Wi&#8209;Fi and asks for the code on its screen. No account yet?{" "}
+        <a href={GANAMOS_SIGNUP_FOR_PET_URL} className="text-[#F7931A] hover:underline">
+          Make one free
+        </a>
+        ; you&apos;ll come straight back.
+      </>
+    ),
+  },
+]
+
+const troubleshooting = [
+  {
+    q: "The screen says “Couldn’t connect”",
+    a: "Rejoin SatoshiPet-Setup and try again. Check the password, and that your network is 2.4 GHz.",
+  },
+  {
+    q: "No page popped up after joining",
+    a: "Open your browser and go to 192.168.4.1.",
+  },
+  {
+    q: "It shows a code but the app can’t find it",
+    a: "Your phone may be on mobile data. Join your home Wi-Fi, or enter the code anyway.",
+  },
+  {
+    q: "Moving it to a new network",
+    a: "Hold its button to open Wi-Fi setup again.",
+  },
+]
 
 export default function SetupPage() {
+  // satoshipet.com serves the landing page at "/"; elsewhere it lives at /satoshi-pet
+  const host = headers().get("host") ?? ""
+  const homeHref = /(^|\.)(satoshipet\.com|satoshi\.pet)(:\d+)?$/.test(host) ? "/" : "/satoshi-pet"
+
   return (
-    <div className="min-h-screen bg-white">
-      {/* Header */}
-      <header className="sticky top-0 z-50 bg-white border-b">
-        <div className="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <a 
-              href="/satoshi-pet"
-              className="flex items-center text-gray-600 hover:text-gray-900"
-            >
-              <ArrowLeft className="h-5 w-5 mr-1" />
-              <span className="hidden sm:inline">Back</span>
+    <div className="relative isolate min-h-screen text-white">
+      {/* Starfield behind the whole page, as on the landing page */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-20 bg-[#05060b] bg-cover bg-center"
+        style={{ backgroundImage: "url(/satoshi-pet/space.jpg)" }}
+      />
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 bg-[#05060b]/55" />
+
+      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#05060b]/85 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
+          <a href={homeHref} className="flex shrink-0 items-center gap-2">
+            <img
+              src="/satoshi-pet-favicon.svg"
+              alt=""
+              width={32}
+              height={32}
+              className="h-8 w-8 drop-shadow-[0_0_10px_rgba(139,92,246,0.55)]"
+            />
+            <span className="text-lg font-bold tracking-tight">Satoshi Pet</span>
+          </a>
+          <Button
+            asChild
+            size="sm"
+            variant="outline"
+            className="gap-1.5 border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white"
+          >
+            <a href={GANAMOS_CONNECT_PET_URL}>
+              <Cat className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+              Connect Pet
             </a>
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 bg-gradient-to-br from-purple-400 to-blue-500 rounded-full flex items-center justify-center">
-                <Cat size={18} color="white" strokeWidth={2} />
-              </div>
-              <span className="font-bold text-lg">Setup Guide</span>
-            </div>
-          </div>
-          <Button asChild variant="outline" size="sm">
-            <a href="https://ganamos.earth/connect-pet">Connect Pet</a>
           </Button>
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 py-12">
-        {/* Header */}
-        <div className="text-center mb-12">
-          <div className="w-20 h-20 bg-gradient-to-br from-purple-400 to-blue-500 rounded-full flex items-center justify-center mx-auto mb-6">
-            <Cat size={40} color="white" strokeWidth={1.5} />
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-bold mb-4">Satoshi Pet Setup Guide</h1>
-          <p className="text-lg text-gray-600 max-w-xl mx-auto">
-            Get your Satoshi Pet connected and ready to react to your Bitcoin activity in just a few minutes.
+      <main className="mx-auto max-w-3xl px-4 py-14 sm:py-20">
+        <div className="mb-10 text-center">
+          <h1 className="mb-3 text-3xl font-bold tracking-tight sm:text-4xl">Set up your Satoshi Pet</h1>
+          <p className="text-white/60">Three steps, a few minutes. Have your Wi&#8209;Fi password handy.</p>
+        </div>
+
+        <ol className="relative space-y-8 before:absolute before:bottom-3 before:left-6 before:top-3 before:w-px before:bg-gradient-to-b before:from-[#F7931A]/60 before:to-white/10">
+          {steps.map((s, i) => (
+            <li key={s.title} className="relative flex gap-6">
+              <div className="relative z-10 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-[#0b0c12] text-lg font-bold text-[#F7931A] shadow-[0_0_20px_rgba(247,147,26,0.25)] ring-1 ring-[#F7931A]/50">
+                {i + 1}
+              </div>
+              <div className="min-w-0 pt-1.5">
+                <h2 className="mb-2 flex items-center gap-2 text-xl font-semibold">
+                  {s.icon}
+                  {s.title}
+                </h2>
+                <p className="text-white/60">{s.body}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <div className="mt-12 text-center">
+          <Button
+            asChild
+            size="lg"
+            className="h-14 bg-[#F7931A] px-8 font-semibold text-[#1d1100] hover:bg-[#ffa94d]"
+          >
+            <a href={GANAMOS_CONNECT_PET_URL}>
+              Connect your pet
+              <ArrowRight className="ml-2 h-5 w-5" aria-hidden="true" />
+            </a>
+          </Button>
+          <p className="mt-4 text-sm text-white/60">
+            New to Ganamos?{" "}
+            <a href={GANAMOS_SIGNUP_FOR_PET_URL} className="font-medium text-[#F7931A] hover:underline">
+              Make a free account
+            </a>
           </p>
         </div>
 
-        {/* Prerequisites */}
-        <Card className="mb-8 border-amber-200 bg-amber-50">
-          <CardContent className="p-6">
-            <h2 className="font-bold text-amber-900 mb-3 flex items-center gap-2">
-              <Package className="h-5 w-5" />
-              Before You Start
-            </h2>
-            <ul className="space-y-2 text-amber-800">
-              <li className="flex items-start gap-2">
-                <Check className="h-4 w-4 mt-1 flex-shrink-0" />
-                <span>Unbox your Satoshi Pet device and USB-C charging cable</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="h-4 w-4 mt-1 flex-shrink-0" />
-                <span>Have your home WiFi network name and password ready</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="h-4 w-4 mt-1 flex-shrink-0" />
-                <span>Make sure your phone/laptop can connect to WiFi</span>
-              </li>
-            </ul>
-          </CardContent>
-        </Card>
-
-        {/* Setup Steps */}
-        <div className="space-y-8">
-          {/* Step 1 */}
-          <Card className="overflow-hidden">
-            <CardContent className="p-0">
-              <div className="bg-green-600 text-white px-6 py-4 flex items-center gap-4">
-                <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center font-bold text-lg">
-                  1
-                </div>
-                <div>
-                  <h3 className="font-bold text-lg">Create Your Account</h3>
-                  <p className="text-green-100 text-sm">Set up your Ganamos wallet</p>
-                </div>
+        <section aria-labelledby="trouble" className="mt-16 rounded-2xl border border-white/10 bg-white/[0.03] p-6 sm:p-8">
+          <h2 id="trouble" className="mb-5 text-xl font-semibold">If it gets stuck</h2>
+          <dl className="space-y-4 text-sm">
+            {troubleshooting.map((t) => (
+              <div key={t.q}>
+                <dt className="font-medium text-white">{t.q}</dt>
+                <dd className="text-white/60">{t.a}</dd>
               </div>
-              <div className="p-6">
-                <div className="flex items-start gap-4 mb-4">
-                  <div className="w-12 h-12 bg-green-100 rounded-xl flex items-center justify-center flex-shrink-0">
-                    <Smartphone className="h-6 w-6 text-green-600" />
-                  </div>
-                  <div>
-                    <p className="text-gray-700 mb-4">
-                      Go to <a href="https://ganamos.earth" className="text-blue-600 hover:underline font-medium" target="_blank" rel="noopener noreferrer">ganamos.earth</a> and 
-                      sign up for a free account. This is where you'll manage your Bitcoin balance and interact with your pet.
-                    </p>
-                    
-                    <div className="bg-gray-50 rounded-lg p-4 mb-4">
-                      <p className="font-medium mb-2">During signup:</p>
-                      <ul className="space-y-2 text-sm text-gray-600">
-                        <li className="flex items-center gap-2">
-                          <Check className="h-4 w-4 text-green-500" />
-                          Create a new pet (give it a name!)
-                        </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="h-4 w-4 text-green-500" />
-                          Pick a pet type (cat, dog, rabbit, etc.)
-                        </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="h-4 w-4 text-green-500" />
-                          You'll pair your physical device in Step 3
-                        </li>
-                      </ul>
-                    </div>
-
-                    <Button asChild className="bg-green-600 hover:bg-green-700">
-                      <a href="https://ganamos.earth/auth/register" target="_blank" rel="noopener noreferrer">
-                        Create Account
-                        <ExternalLink className="ml-2 h-4 w-4" aria-hidden="true" />
-                      </a>
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Step 2 */}
-          <Card className="overflow-hidden">
-            <CardContent className="p-0">
-              <div className="bg-blue-600 text-white px-6 py-4 flex items-center gap-4">
-                <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center font-bold text-lg">
-                  2
-                </div>
-                <div>
-                  <h3 className="font-bold text-lg">Connect Pet to WiFi</h3>
-                  <p className="text-blue-100 text-sm">Configure your device's network</p>
-                </div>
-              </div>
-              <div className="p-6">
-                <div className="flex items-start gap-4">
-                  <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center flex-shrink-0">
-                    <Wifi className="h-6 w-6 text-blue-600" />
-                  </div>
-                  <div>
-                    <p className="text-gray-700 mb-4">
-                      Power on your Satoshi Pet device. On first boot (or after a reset), it will create its own WiFi network that you'll connect to for setup.
-                    </p>
-
-                    <div className="space-y-4">
-                      <div className="bg-gray-50 rounded-lg p-4">
-                        <p className="font-medium mb-2 flex items-center gap-2">
-                          <span className="w-6 h-6 bg-blue-600 text-white rounded-full flex items-center justify-center text-sm">a</span>
-                          Find the "SatoshiPet-Setup" network
-                        </p>
-                        <p className="text-sm text-gray-600 ml-8">
-                          Open WiFi settings on your phone or laptop. Look for a network called <code className="bg-gray-200 px-1.5 py-0.5 rounded text-blue-600">SatoshiPet-Setup</code> and connect to it.
-                        </p>
-                      </div>
-
-                      <div className="bg-gray-50 rounded-lg p-4">
-                        <p className="font-medium mb-2 flex items-center gap-2">
-                          <span className="w-6 h-6 bg-blue-600 text-white rounded-full flex items-center justify-center text-sm">b</span>
-                          Enter your WiFi credentials
-                        </p>
-                        <p className="text-sm text-gray-600 ml-8">
-                          A captive portal will automatically open (like when connecting to hotel WiFi). Enter your home WiFi network name and password.
-                        </p>
-                      </div>
-
-                      <div className="bg-gray-50 rounded-lg p-4">
-                        <p className="font-medium mb-2 flex items-center gap-2">
-                          <span className="w-6 h-6 bg-blue-600 text-white rounded-full flex items-center justify-center text-sm">c</span>
-                          Wait for restart
-                        </p>
-                        <p className="text-sm text-gray-600 ml-8">
-                          Your Satoshi Pet will restart and connect to your home WiFi. The screen will show a pairing code when it's ready.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 p-4 bg-amber-50 rounded-lg border border-amber-200">
-                      <p className="text-sm text-amber-800">
-                        <strong>Tip:</strong> If the captive portal doesn't open automatically, try opening your browser and going to <code className="bg-amber-100 px-1 rounded">192.168.4.1</code>
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Step 3 */}
-          <Card className="overflow-hidden">
-            <CardContent className="p-0">
-              <div className="bg-purple-600 text-white px-6 py-4 flex items-center gap-4">
-                <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center font-bold text-lg">
-                  3
-                </div>
-                <div>
-                  <h3 className="font-bold text-lg">Pair Your Pet</h3>
-                  <p className="text-purple-100 text-sm">Link the device to your account</p>
-                </div>
-              </div>
-              <div className="p-6">
-                <div className="flex items-start gap-4">
-                  <div className="w-12 h-12 bg-purple-100 rounded-xl flex items-center justify-center flex-shrink-0">
-                    <Link2 className="h-6 w-6 text-purple-600" />
-                  </div>
-                  <div>
-                    <p className="text-gray-700 mb-4">
-                      Your device will display a 6-character pairing code on its screen once it's connected to WiFi. Use this code to link your physical device to your Ganamos account.
-                    </p>
-
-                    <div className="bg-gray-50 rounded-lg p-4 mb-4">
-                      <p className="font-medium mb-2">To complete pairing:</p>
-                      <ul className="space-y-2 text-sm text-gray-600">
-                        <li className="flex items-center gap-2">
-                          <Check className="h-4 w-4 text-green-500" />
-                          Note the 6-character code shown on your device screen
-                        </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="h-4 w-4 text-green-500" />
-                          Go to <a href="https://ganamos.earth/connect-pet" className="text-blue-600 hover:underline">ganamos.earth/connect-pet</a>
-                        </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="h-4 w-4 text-green-500" />
-                          Enter the pairing code when prompted
-                        </li>
-                      </ul>
-                    </div>
-
-                    {/* Success State */}
-                    <div className="bg-green-50 rounded-lg p-4 border border-green-200">
-                      <div className="flex items-center gap-3">
-                        <CheckCircle2 className="h-6 w-6 text-green-600" />
-                        <div>
-                          <p className="font-medium text-green-900">That's it! 🎉</p>
-                          <p className="text-sm text-green-700">
-                            Your Satoshi Pet is now connected. It will react when you earn or spend sats!
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <Button asChild className="mt-4 bg-purple-600 hover:bg-purple-700">
-                      <a href="https://ganamos.earth/connect-pet">
-                        Go to Connect Pet
-                        <ExternalLink className="ml-2 h-4 w-4" aria-hidden="true" />
-                      </a>
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Troubleshooting */}
-        <Card className="mt-8">
-          <CardContent className="p-6">
-            <h2 className="font-bold text-lg mb-4">Troubleshooting</h2>
-            <div className="space-y-4 text-sm">
-              <div>
-                <p className="font-medium text-gray-900">Device won't turn on?</p>
-                <p className="text-gray-600">Make sure it's charged. Connect via USB-C and wait a few minutes before trying again.</p>
-              </div>
-              <div>
-                <p className="font-medium text-gray-900">Can't find "SatoshiPet-Setup" network?</p>
-                <p className="text-gray-600">Hold the reset button for 10 seconds to factory reset the device. It will restart in setup mode.</p>
-              </div>
-              <div>
-                <p className="font-medium text-gray-900">Pairing code not showing?</p>
-                <p className="text-gray-600">Make sure the device is connected to WiFi and has internet access. Try restarting the device.</p>
-              </div>
-              <div>
-                <p className="font-medium text-gray-900">Still having issues?</p>
-                <p className="text-gray-600">Contact us at <a href="mailto:support@ganamos.earth" className="text-blue-600 hover:underline">support@ganamos.earth</a></p>
-              </div>
+            ))}
+            <div>
+              <dt className="font-medium text-white">Still stuck?</dt>
+              <dd className="text-white/60">
+                Email{" "}
+                <a href={`mailto:${SUPPORT_EMAIL}`} className="text-[#F7931A] hover:underline">
+                  {SUPPORT_EMAIL}
+                </a>
+              </dd>
             </div>
-          </CardContent>
-        </Card>
-
-        {/* CTA */}
-        <div className="mt-12 text-center">
-          <p className="text-gray-600 mb-4">Don't have a Satoshi Pet yet?</p>
-          <Button asChild size="lg" className="h-14 px-8 bg-green-600 hover:bg-green-700">
-            <a href="/satoshi-pet">Order Your Satoshi Pet</a>
-          </Button>
-        </div>
+          </dl>
+        </section>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t mt-16 py-8">
-        <div className="max-w-4xl mx-auto px-4 text-center text-sm text-gray-500">
-          <p>© {new Date().getFullYear()} Satoshi Pet. A product by <a href="https://ganamos.earth" className="text-gray-700 hover:underline">Ganamos</a></p>
+      <footer className="border-t border-white/10 py-10 text-white/55">
+        <div className="mx-auto max-w-6xl px-4 text-center text-sm">
+          <p>
+            © {new Date().getFullYear()} Satoshi Pet. A product by{" "}
+            <a href="https://ganamos.earth" className="text-white hover:underline">
+              Ganamos
+            </a>
+          </p>
         </div>
       </footer>
     </div>
   )
 }
-

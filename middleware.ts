@@ -113,9 +113,9 @@ export async function middleware(req: NextRequest) {
     if (path === "/leaderboard") {
       return NextResponse.rewrite(new URL("/satoshi-pet/leaderboard", req.url))
     }
-    // If at /setup, redirect to main page with #setup hash to scroll to section
+    // The setup guide (linked from order emails and the order page)
     if (path === "/setup") {
-      return NextResponse.redirect(new URL("/#setup", req.url))
+      return NextResponse.rewrite(new URL("/satoshi-pet/setup", req.url))
     }
     // If at /order/*, rewrite to /satoshi-pet/order/* (keep the query: it carries the ?t= access token)
     if (path.startsWith("/order/")) {

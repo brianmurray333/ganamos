@@ -13,7 +13,7 @@ import {
   type FullOrderView,
   type PublicOrderView,
 } from "@/app/actions/pet-order-actions"
-import { preorderShipEstimateText, SUPPORT_EMAIL } from "@/lib/pet-order-constants"
+import { GANAMOS_SIGNUP_FOR_PET_URL, preorderShipEstimateText, SUPPORT_EMAIL } from "@/lib/pet-order-constants"
 
 const POLL_INTERVAL_MS = 4000
 
@@ -243,9 +243,9 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
               <h2 className="font-bold text-lg mb-4">What's Next?</h2>
               <ol className="space-y-4">
                 {[
-                  ["Create your Ganamos account", "Sign up at ganamos.earth to manage your Bitcoin and connect with your pet."],
+                  ["Create your Ganamos account", "Sign up free at ganamos.earth. Your pet shows the sats in that wallet."],
                   ["We'll ship your Satoshi Pet", "You'll receive a shipping confirmation with tracking info."],
-                  ["Connect & enjoy!", "Follow our setup guide to pair your device and start earning."],
+                  ["Connect & enjoy!", "Plug it in, put it on your Wi‑Fi, then open Connect Pet in Ganamos."],
                 ].map(([title, text], i) => (
                   <li key={title} className="flex gap-4">
                     <span className="w-8 h-8 bg-gray-700 rounded-full flex items-center justify-center flex-shrink-0 font-bold text-sm text-green-300" aria-hidden="true">
@@ -265,7 +265,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
         <div className="flex flex-col sm:flex-row gap-4">
           {isPaid && (
             <Button asChild size="lg" className="sm:flex-1 h-14 bg-green-600 hover:bg-green-700 text-white">
-              <a href="https://ganamos.earth/auth/register">
+              <a href={GANAMOS_SIGNUP_FOR_PET_URL}>
                 Create Account
                 <ArrowRight className="ml-2 h-5 w-5" aria-hidden="true" />
               </a>
