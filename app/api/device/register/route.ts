@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
 import { cookies } from "next/headers"
+import { isActiveChildOf } from "@/lib/connected-account-access"
 
 export async function POST(request: NextRequest) {
   try {
@@ -42,22 +43,8 @@ export async function POST(request: NextRequest) {
     // Determine which account this device should belong to
     let deviceOwnerId: string = user.id
     if (targetUserId && targetUserId !== user.id) {
-      const { data: connection, error: connectionError } = await supabase
-        .from('connected_accounts')
-        .select('primary_user_id')
-        .eq('primary_user_id', user.id)
-        .eq('connected_user_id', targetUserId)
-        .single()
-
-      if (connectionError && connectionError.code !== 'PGRST116') {
-        console.error("[Device Register] Error verifying connected account:", connectionError)
-        return NextResponse.json(
-          { success: false, error: "Database error" },
-          { status: 500 }
-        )
-      }
-
-      if (!connection) {
+      // Must be an active (not deleted/suspended) connected child
+      if (!(await isActiveChildOf(supabase, user.id, targetUserId))) {
         return NextResponse.json(
           {
             success: false,

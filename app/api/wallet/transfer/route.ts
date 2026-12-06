@@ -7,6 +7,7 @@ import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter"
 import { sendRateLimitAlert } from "@/lib/security-alerts"
 import { alertLargeTransfer } from "@/lib/sms-alerts"
 import { authenticatedRequestClient } from "@/lib/request-auth"
+import { getChildLinkState } from "@/lib/connected-account-access"
 
 export async function POST(request: Request) {
   try {
@@ -84,16 +85,16 @@ export async function POST(request: Request) {
     const authenticatedUserId = user.id
     let senderId = fromUserId || authenticatedUserId
 
-    // If transferring from a different account, verify it's a connected account
+    // If transferring from a different account, verify it's a connected child.
+    // A soft-deleted child keeps its balance (soft-delete only marks the
+    // profile deleted), so the parent may still move that remainder to their
+    // OWN account; nothing else (checked once the recipient is known below).
+    let senderIsInactiveChild = false
     if (senderId !== authenticatedUserId) {
-      const { data: connectedAccount } = await supabase
-        .from('connected_accounts')
-        .select('id')
-        .eq('primary_user_id', authenticatedUserId)
-        .eq('connected_user_id', senderId)
-        .maybeSingle()
+      const link = await getChildLinkState(supabase, authenticatedUserId, senderId)
+      senderIsInactiveChild = link === "inactive"
 
-      if (!connectedAccount) {
+      if (link === "not_linked") {
         console.error('SECURITY ALERT: User attempted to transfer from another account', {
           authenticatedUserId,
           attemptedFromId: senderId,
@@ -127,6 +128,19 @@ export async function POST(request: Request) {
     // Prevent self-transfer
     if (receiver.id === senderId) {
       return NextResponse.json({ success: false, error: "Cannot transfer to yourself" }, { status: 400 })
+    }
+
+    // A deleted child's leftover balance may only go back to the parent
+    if (senderIsInactiveChild && receiver.id !== authenticatedUserId) {
+      console.error('SECURITY ALERT: Transfer from an inactive connected account to someone other than the parent', {
+        authenticatedUserId,
+        attemptedFromId: senderId,
+        receiverId: receiver.id,
+      })
+      return NextResponse.json({
+        success: false,
+        error: "This account was deleted. Its remaining balance can only be moved to your own account.",
+      }, { status: 403 })
     }
 
     // Get sender profile

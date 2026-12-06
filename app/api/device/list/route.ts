@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
+import { isActiveChildOf } from "@/lib/connected-account-access"
 
 // Force dynamic rendering
 export const dynamic = 'force-dynamic'
@@ -31,15 +32,9 @@ export async function GET(request: Request) {
 
     // Verify the user has permission to view this account's devices
     // Allow if it's their own account OR if they're the primary user of a connected account
+    // Must be an active (not deleted/suspended) connected child
     if (activeUserId !== user.id) {
-      const { data: connection } = await supabase
-        .from('connected_accounts')
-        .select('primary_user_id')
-        .eq('connected_user_id', activeUserId)
-        .eq('primary_user_id', user.id)
-        .single()
-
-      if (!connection) {
+      if (!(await isActiveChildOf(supabase, user.id, activeUserId))) {
         return NextResponse.json(
           {
             success: false,

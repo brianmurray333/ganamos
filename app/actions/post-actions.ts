@@ -8,6 +8,7 @@ import { sendFixSubmittedForReviewEmail, sendIssueFixedEmail, sendRewardEarnedEm
 import { alertLargePostBounty } from "@/lib/sms-alerts"
 import { checkPostRewardCap, checkLivePostsCap, checkBalanceCap } from "@/lib/safety-caps"
 import { authorizePostReview, isSelfDealingReview, logParentReview } from "@/lib/post-review-auth"
+import { isActiveChildOf } from "@/lib/connected-account-access"
 import { AUTO_APPROVE_CONFIDENCE, createAdminClient, notifyRewardOnHold, generateClaimToken, isPostFundingInvoiceMemo, isPostRewardFunded, payAnonymousRewardViaLightning, payFixReward, resolvePayoutInvoice, verifyClaimToken, verifyFixForPost } from "@/lib/payouts"
 
 async function getCookieStore() {
@@ -1256,20 +1257,16 @@ export async function submitLoggedInFixForReviewAction(params: {
 
     // SECURITY: Verify the userId parameter matches authenticated session OR is a connected account
     const isOwnAccount = session.user.id === userId
-    const isConnectedAccount = await supabase
-      .from('connected_accounts')
-      .select('id')
-      .eq('primary_user_id', session.user.id)
-      .eq('connected_user_id', userId)
-      .maybeSingle()
+    // Must be an active (not deleted/suspended) connected child
+    const isConnectedAccount = !isOwnAccount && (await isActiveChildOf(supabase, session.user.id, userId))
     
-    if (!isOwnAccount && !isConnectedAccount.data) {
+    if (!isOwnAccount && !isConnectedAccount) {
       console.error('SECURITY ALERT: User attempted to submit fix as another user', {
         authenticatedUserId: session.user.id,
         requestedUserId: userId,
         postId,
         isOwnAccount,
-        hasConnectedAccountRecord: !!isConnectedAccount.data
+        hasConnectedAccountRecord: !!isConnectedAccount
       })
       return { success: false, error: 'Unauthorized: Cannot submit fix as another user' }
     }
@@ -1686,20 +1683,16 @@ export async function createPostWithRewardAction(params: {
 
     // SECURITY: Verify the userId parameter matches authenticated session OR is a connected account
     const isOwnAccount = session.user.id === userId
-    const isConnectedAccount = await supabase
-      .from('connected_accounts')
-      .select('id')
-      .eq('primary_user_id', session.user.id)
-      .eq('connected_user_id', userId)
-      .maybeSingle()
+    // Must be an active (not deleted/suspended) connected child
+    const isConnectedAccount = !isOwnAccount && (await isActiveChildOf(supabase, session.user.id, userId))
     
-    if (!isOwnAccount && !isConnectedAccount.data) {
+    if (!isOwnAccount && !isConnectedAccount) {
       console.error('SECURITY ALERT: User attempted to deduct balance from another account', {
         authenticatedUserId: session.user.id,
         requestedUserId: userId,
         postId,
         isOwnAccount,
-        hasConnectedAccountRecord: !!isConnectedAccount.data
+        hasConnectedAccountRecord: !!isConnectedAccount
       })
       return { success: false, error: 'Unauthorized: Cannot modify another user\'s balance' }
     }
@@ -2055,12 +2048,7 @@ export async function createFixRewardAction(params: {
     } else {
       // Fixer auto-approval: fixer must be crediting themselves or a connected account
       const isOwnAccount = user.id === userId
-      const { data: connected } = await admin
-        .from('connected_accounts')
-        .select('id')
-        .eq('primary_user_id', user.id)
-        .eq('connected_user_id', userId)
-        .maybeSingle()
+      const connected = !isOwnAccount && (await isActiveChildOf(admin, user.id, userId))
       if (!isOwnAccount && !connected) {
         console.error('SECURITY ALERT: Unauthorized reward transfer attempt', { authenticatedUserId: user.id, requestedUserId: userId, postId })
         return { success: false, error: "Unauthorized: Cannot modify another user's balance" }
@@ -2425,14 +2413,10 @@ export async function deletePostAction(
 
     // SECURITY: Verify effectiveUserId is session user OR a connected account
     const isOwnAccount = session.user.id === effectiveUserId
-    const isConnectedAccount = await supabase
-      .from('connected_accounts')
-      .select('id')
-      .eq('primary_user_id', session.user.id)
-      .eq('connected_user_id', effectiveUserId)
-      .maybeSingle()
+    // Must be an active (not deleted/suspended) connected child
+    const isConnectedAccount = !isOwnAccount && (await isActiveChildOf(supabase, session.user.id, effectiveUserId))
 
-    if (!isOwnAccount && !isConnectedAccount.data) {
+    if (!isOwnAccount && !isConnectedAccount) {
       console.error('SECURITY ALERT: Unauthorized delete post attempt', {
         authenticatedUserId: session.user.id,
         requestedUserId: effectiveUserId,
@@ -2584,14 +2568,10 @@ export async function updatePostExpirationAction(
 
     // SECURITY: Verify effectiveUserId is session user OR a connected account
     const isOwnAccount = session.user.id === effectiveUserId
-    const isConnectedAccount = await supabase
-      .from('connected_accounts')
-      .select('id')
-      .eq('primary_user_id', session.user.id)
-      .eq('connected_user_id', effectiveUserId)
-      .maybeSingle()
+    // Must be an active (not deleted/suspended) connected child
+    const isConnectedAccount = !isOwnAccount && (await isActiveChildOf(supabase, session.user.id, effectiveUserId))
 
-    if (!isOwnAccount && !isConnectedAccount.data) {
+    if (!isOwnAccount && !isConnectedAccount) {
       console.error('SECURITY ALERT: Unauthorized update post expiration attempt', {
         authenticatedUserId: session.user.id,
         requestedUserId: effectiveUserId,
