@@ -23,6 +23,7 @@ interface GroqCompletionOptions {
   max_completion_tokens?: number;
   top_p?: number;
   stream?: boolean;
+  reasoning_format?: 'hidden' | 'raw' | 'parsed';
 }
 
 interface GroqCompletionResponse {
