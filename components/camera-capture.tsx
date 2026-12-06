@@ -516,7 +516,7 @@ export function CameraCapture({
             size="icon"
             onClick={() => window.history.back()}
             className="absolute left-4 h-14 w-14 [&_svg]:size-7 rounded-full bg-black/40 backdrop-blur-sm border-0 hover:bg-black/50 text-white/90"
-            style={{ top: `calc(env(safe-area-inset-top, 0px) + 16px)` }}
+            style={{ top: `calc(var(--app-top-inset, env(safe-area-inset-top, 0px)) + 16px)` }}
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -540,7 +540,7 @@ export function CameraCapture({
               size="icon"
               onClick={switchCamera}
               className="absolute right-4 h-14 w-14 [&_svg]:size-7 rounded-full bg-black/40 backdrop-blur-sm border-0 hover:bg-black/50 text-white/90"
-              style={{ top: `calc(env(safe-area-inset-top, 0px) + 16px)` }}
+              style={{ top: `calc(var(--app-top-inset, env(safe-area-inset-top, 0px)) + 16px)` }}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"

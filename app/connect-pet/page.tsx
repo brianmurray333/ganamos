@@ -148,7 +148,7 @@ export default function ConnectPetPage() {
         variant="ghost" 
         size="icon" 
         onClick={handleBack}
-        className="fixed top-4 left-4 z-50 bg-background/80 backdrop-blur-sm border shadow-sm"
+        className="fixed top-[calc(1rem+var(--viewing-as-h))] left-4 z-50 bg-background/80 backdrop-blur-sm border shadow-sm"
       >
         <ArrowLeft className="h-5 w-5" />
       </Button>

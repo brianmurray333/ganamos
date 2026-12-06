@@ -2229,7 +2229,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         {post && (
           <>
             {/* Desktop: Side-by-side layout | Mobile: Single column */}
-            <div className="min-h-[100dvh] lg:min-h-0 lg:flex lg:h-[calc(100vh-64px)] lg:overflow-hidden bg-background animate-in fade-in duration-300">
+            <div className="min-h-[100dvh] lg:min-h-0 lg:flex lg:h-[calc(100vh-64px-var(--viewing-as-h))] lg:overflow-hidden bg-background animate-in fade-in duration-300">
               {/* Left Panel - Post Details (scrollable) */}
               {/* A column as tall as the screen, so the treasure pile sits at its bottom */}
               <div className="flex min-h-[100dvh] w-full flex-col lg:min-h-0 lg:w-[380px] xl:w-[420px] lg:flex-shrink-0 lg:overflow-y-auto lg:border-r lg:border-gray-200 lg:dark:border-gray-800">

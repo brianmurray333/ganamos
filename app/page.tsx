@@ -643,13 +643,13 @@ export default function DashboardPage() {
       {/* Desktop: Side-by-side layout */}
       <div 
         data-testid="dashboard-loaded"
-        className="lg:flex lg:h-[calc(100vh-64px)] lg:overflow-hidden bg-background"
+        className="lg:flex lg:h-[calc(100vh-64px-var(--viewing-as-h))] lg:overflow-hidden bg-background"
       >
         {/* Left Panel - Feed (scrollable) - Thinner */}
         <div className="w-full lg:w-[380px] xl:w-[420px] lg:flex-shrink-0 lg:overflow-y-auto lg:border-r lg:border-gray-200 lg:dark:border-gray-800">
           
           {/* Mobile Header - Floating sats balance pill OR sign-up CTA for anonymous */}
-          <div className="lg:hidden sticky top-0 z-10 bg-gradient-to-b from-background via-background to-transparent pb-2 w-full flex justify-center will-change-transform" style={{ contain: 'layout style paint', transform: 'translate3d(0,0,0)' }}>
+          <div className="lg:hidden sticky top-[var(--viewing-as-h)] z-10 bg-gradient-to-b from-background via-background to-transparent pb-2 w-full flex justify-center will-change-transform" style={{ contain: 'layout style paint', transform: 'translate3d(0,0,0)' }}>
             <div className="w-full max-w-md pt-3 px-4 relative min-h-[56px]">
               {headerState === "pending" ? (
                 // Auth / profile still resolving - placeholder pill, same footprint as the balance pill

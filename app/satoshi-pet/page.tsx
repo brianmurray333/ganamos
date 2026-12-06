@@ -316,7 +316,7 @@ export default function SatoshiPetPage() {
 
       {/* Header: clear over the hero, solid once scrolled */}
       <header
-        className={`fixed top-0 left-0 right-0 z-50 transition-colors duration-300 ${
+        className={`fixed top-[var(--viewing-as-h)] left-0 right-0 z-50 transition-colors duration-300 ${
           headerSolid || step !== 'landing'
             ? 'bg-[#05060b]/85 backdrop-blur-md border-b border-white/10'
             : 'bg-transparent border-b border-transparent'
