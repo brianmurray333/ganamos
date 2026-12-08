@@ -207,16 +207,18 @@ describe("Bitcoin Price Mock Integration", () => {
       const basePrice = 50000
       mockBitcoinPriceStore.setBasePrice(basePrice)
 
-      const prices: number[] = []
+      const prices: number[] = [basePrice]
       for (let i = 0; i < 10; i++) {
         prices.push(mockBitcoinPriceStore.getPrice().Price)
       }
 
-      // All prices should be within reasonable variation of base
-      prices.forEach(price => {
-        const variation = Math.abs(price - basePrice) / basePrice
-        expect(variation).toBeLessThan(0.1) // Less than 10% variation
-      })
+      // The mock is a random walk: each price moves at most 2% from the one
+      // before. (Over 10 steps the total drift can reach ~22%, so comparing
+      // every price to the base with a fixed bound failed now and then.)
+      for (let i = 1; i < prices.length; i++) {
+        const step = Math.abs(prices[i] - prices[i - 1]) / prices[i - 1]
+        expect(step).toBeLessThanOrEqual(0.02 + 1e-6) // prices are rounded to cents
+      }
     })
 
     it("maintains price consistency within test", () => {
