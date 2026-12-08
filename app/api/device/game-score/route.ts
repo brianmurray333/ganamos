@@ -220,7 +220,8 @@ export async function POST(request: NextRequest) {
 
     const previousBest =
       previousRows && previousRows.length > 0 ? previousRows[0].score : null
-    const isPersonalBest = previousBest === null || score > previousBest
+    // A score of 0 is never a best or a high score, even on an empty board
+    const isPersonalBest = score > 0 && (previousBest === null || score > previousBest)
 
     const { data: insertedRows, error: insertError } = await supabase
       .from("flappy_bird_game")
@@ -254,6 +255,7 @@ export async function POST(request: NextRequest) {
 
     // Check if current score made it into top 5
     const isNewHighScore =
+      score > 0 &&
       insertedEntryId != null &&
       leaderboardPayload.leaderboard.some(
         (entry) => entry.entryId === insertedEntryId,
