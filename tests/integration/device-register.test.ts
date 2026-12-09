@@ -158,7 +158,7 @@ describe('POST /api/device/register', () => {
   })
 
   describe('Valid Pet Types', () => {
-    const validPetTypes = ['cat', 'dog', 'rabbit', 'squirrel', 'turtle', 'owl']
+    const validPetTypes = ['cat', 'dog', 'rabbit', 'squirrel', 'turtle', 'owl', 'panda', 'fox', 'bear']
 
     it.each(validPetTypes)('should accept %s as valid pet type', async (petType) => {
       const { id: userId } = await seedUser()

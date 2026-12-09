@@ -8,8 +8,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ArrowLeft, Wifi, Bluetooth, Zap, Heart, Cat, Dog, Rabbit, Squirrel, Turtle, Package } from "lucide-react"
-import { OwlIcon } from "@/components/icons/owl-icon"
+import { ArrowLeft, Wifi, Bluetooth, Zap, Heart, Cat, Package } from "lucide-react"
+import { PetIcon } from "@/components/icons/pet-icon"
+import { PET_TYPES, type PetType } from "@/lib/pet-types"
 import Image from "next/image"
 import { toast } from "@/components/ui/toast"
 import { ConnectPetSheet, PAIRING_CODE_LENGTH } from "@/components/connect-pet-sheet"
@@ -52,7 +53,7 @@ export default function ConnectPetPage() {
   const { profile, activeUserId, user, isConnectedAccount, accountResolved, sessionLoaded } = useAuth()
   const [isConnecting, setIsConnecting] = useState(false)
   const [deviceCode, setDeviceCode] = useState("")
-  const [selectedPet, setSelectedPet] = useState<'cat' | 'dog' | 'rabbit' | 'squirrel' | 'turtle' | 'owl'>('cat')
+  const [selectedPet, setSelectedPet] = useState<PetType>('cat')
   const [petName, setPetName] = useState("")
   const [step, setStep] = useState<'get-started' | 'choose-pet' | 'name-pet' | 'connect-device'>('get-started')
   // Pairing happens in a sheet that first gets the pet online, then takes its code
@@ -143,17 +144,9 @@ export default function ConnectPetPage() {
     }
   }
 
-  const getPetIcon = (petType: string, size: number = 80, color: string = "white") => {
-    const iconProps = { size, color, strokeWidth: 1.5 }
-    switch (petType) {
-      case 'dog': return <Dog {...iconProps} />
-      case 'rabbit': return <Rabbit {...iconProps} />
-      case 'squirrel': return <Squirrel {...iconProps} />
-      case 'turtle': return <Turtle {...iconProps} />
-      case 'owl': return <OwlIcon size={size} color={color} />
-      default: return <Cat {...iconProps} />
-    }
-  }
+  const getPetIcon = (petType: string, size: number = 80, color: string = "white") => (
+    <PetIcon type={petType} size={size} color={color} strokeWidth={1.5} />
+  )
 
   const getCurrentBalance = () => {
     return profile?.balance || 0
@@ -385,7 +378,7 @@ export default function ConnectPetPage() {
 
               {/* Pet Selection */}
               <div className="grid grid-cols-3 gap-3">
-                {(['cat', 'dog', 'rabbit', 'squirrel', 'turtle', 'owl'] as const).map((pet) => (
+                {PET_TYPES.map((pet) => (
                   <button
                     key={pet}
                     onClick={() => setSelectedPet(pet)}
