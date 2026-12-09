@@ -7,35 +7,27 @@
  */
 
 import { useEffect, useState } from "react"
-import { Cat, Dog, Rabbit, Squirrel, Turtle, Trash2, Check } from "lucide-react"
+import { Trash2, Check } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { OwlIcon } from "@/components/icons/owl-icon"
+import { PetIcon as AnyPetIcon } from "@/components/icons/pet-icon"
+import { PET_TYPES, isPetType, petLastConnectedLabel, type PetType } from "@/lib/pet-types"
 import { toast } from "@/components/ui/toast"
 import { BottomSheet, BottomSheetContent, BottomSheetDescription, BottomSheetTitle } from "@/components/ui/bottom-sheet"
 
-const PET_TYPES = ["cat", "dog", "rabbit", "squirrel", "turtle", "owl"] as const
-type PetType = (typeof PET_TYPES)[number]
 
 export type PetDevice = {
   id: string
   pet_name?: string | null
   pet_type?: string | null
   pairing_code?: string | null
+  last_seen_at?: string | null
 }
 
 function PetIcon({ type, size, color = "white" }: { type: string; size: number; color?: string }) {
-  const props = { size, color, strokeWidth: 1.5 }
-  switch (type) {
-    case "dog": return <Dog {...props} />
-    case "rabbit": return <Rabbit {...props} />
-    case "squirrel": return <Squirrel {...props} />
-    case "turtle": return <Turtle {...props} />
-    case "owl": return <OwlIcon size={size} color={color} />
-    default: return <Cat {...props} />
-  }
+  return <AnyPetIcon type={type} size={size} color={color} strokeWidth={1.5} />
 }
 
 export function PetSettingsSheet({
@@ -62,7 +54,7 @@ export function PetSettingsSheet({
   useEffect(() => {
     if (open && device) {
       setPetName(device.pet_name || "")
-      setPetType((PET_TYPES as readonly string[]).includes(device.pet_type || "") ? (device.pet_type as PetType) : "cat")
+      setPetType(isPetType(device.pet_type) ? device.pet_type : "cat")
     }
   }, [open, device])
 
@@ -122,6 +114,7 @@ export function PetSettingsSheet({
   }
 
   const busy = isSaving || isUnpairing
+  const lastConnected = device ? petLastConnectedLabel(device.last_seen_at) : null
 
   return (
     <>
@@ -153,6 +146,7 @@ export function PetSettingsSheet({
                   {device.pairing_code && !device.pairing_code.startsWith("USED-") && (
                     <p className="text-phi-sm text-muted-foreground">Pairing code {device.pairing_code}</p>
                   )}
+                  {lastConnected && <p className="text-phi-sm text-muted-foreground">{lastConnected}</p>}
                 </div>
               </div>
 

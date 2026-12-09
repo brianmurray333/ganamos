@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { isPetType } from "@/lib/pet-types"
 import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
 import { isActiveChildOf } from "@/lib/connected-account-access"
@@ -40,8 +41,7 @@ export async function POST(request: Request) {
     }
 
     // Validate pet type
-    const validPetTypes = ['cat', 'dog', 'rabbit', 'squirrel', 'turtle', 'owl']
-    if (!validPetTypes.includes(petType)) {
+    if (!isPetType(petType)) {
       return NextResponse.json(
         {
           success: false,

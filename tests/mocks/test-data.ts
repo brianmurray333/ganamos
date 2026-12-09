@@ -6,7 +6,7 @@
 /**
  * Valid pet types as per database constraints
  */
-export const VALID_PET_TYPES = ['cat', 'dog', 'rabbit', 'squirrel', 'turtle', 'owl'] as const
+export const VALID_PET_TYPES = ['cat', 'dog', 'rabbit', 'squirrel', 'turtle', 'owl', 'panda', 'fox', 'bear'] as const
 export type PetType = (typeof VALID_PET_TYPES)[number]
 
 /**

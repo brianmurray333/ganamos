@@ -39,17 +39,13 @@ import {
   Camera, 
   ChevronRight, 
   Cat, 
-  Dog, 
-  Rabbit, 
-  Squirrel, 
-  Turtle,
   X,
   Shield,
   LogOut,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { OwlIcon } from "@/components/icons/owl-icon";
+import { PetIcon } from "@/components/icons/pet-icon";
 import { LoadingSpinner } from "@/components/loading-spinner";
 import { Skeleton } from "@/components/ui/skeleton";
 import QRCode from "@/components/qr-code";
@@ -204,17 +200,7 @@ export default function ProfilePage() {
   };
 
   // Helper function to get pet icon
-  const getPetIcon = (petType: string, size: number = 24) => {
-    const iconProps = { size, className: "text-white" }
-    switch (petType) {
-      case 'dog': return <Dog {...iconProps} />
-      case 'rabbit': return <Rabbit {...iconProps} />
-      case 'squirrel': return <Squirrel {...iconProps} />
-      case 'turtle': return <Turtle {...iconProps} />
-      case 'owl': return <OwlIcon size={size} color="white" />
-      default: return <Cat {...iconProps} />
-    }
-  };
+  const getPetIcon = (petType: string, size: number = 24) => <PetIcon type={petType} size={size} color="white" />;
 
   // Helper function to format balance with k notation
   const formatBalanceWithK = (balance: number) => {

@@ -8,7 +8,7 @@ export interface MockDevice {
   user_id: string
   pairing_code: string
   pet_name: string
-  pet_type: 'cat' | 'dog' | 'rabbit' | 'squirrel' | 'turtle' | 'owl'
+  pet_type: 'cat' | 'dog' | 'rabbit' | 'squirrel' | 'turtle' | 'owl' | 'panda' | 'fox' | 'bear'
   status: 'paired' | 'disconnected' | 'offline'
   last_seen_at: string
   created_at: string
@@ -85,7 +85,7 @@ export function createMockDevice(overrides: Partial<MockDevice> = {}): MockDevic
 /**
  * Valid pet types as defined in database schema
  */
-export const validPetTypes = ['cat', 'dog', 'rabbit', 'squirrel', 'turtle', 'owl'] as const
+export const validPetTypes = ['cat', 'dog', 'rabbit', 'squirrel', 'turtle', 'owl', 'panda', 'fox', 'bear'] as const
 
 /**
  * Invalid pet type for validation testing
