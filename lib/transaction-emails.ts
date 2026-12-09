@@ -230,7 +230,10 @@ export async function sendIssueFixedEmail(params: {
     preheader: `${fixerName} fixed "${issueTitle}" and earned ${formattedReward}.`,
     greeting: escapeHtml(firstName),
     paragraphs: [
-      `Great news! ${isPostOwnerAssigning ? `You marked your issue as fixed and assigned ${safeFixerName} as the fixer.` : `${safeFixerName} submitted a fix for your issue.`}`,
+      // A confirmation of your own action isn't news, so no "Great news!" there
+      isPostOwnerAssigning
+        ? `You marked your issue as fixed and assigned ${safeFixerName} as the fixer.`
+        : `Great news! ${safeFixerName} submitted a fix for your issue.`,
       `<strong>"${escapeHtml(issueTitle)}"</strong>`,
     ],
     details: [
