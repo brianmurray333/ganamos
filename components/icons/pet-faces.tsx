@@ -1,5 +1,5 @@
 /**
- * Panda, fox and bear in the same line style as the Lucide cat and dog the
+ * Owl, panda, fox and bear in the same line style as the Lucide cat and dog the
  * app already uses: a 24 x 24 face, round caps and joins, drawn in the
  * current colour, so they switch with the theme like the other pet icons.
  */
@@ -61,6 +61,19 @@ export function BearIcon({ size = 24, color = "currentColor", strokeWidth = 2, c
       <path d="M15.5 12.5v.5" />
       <path d="M15 16.75c0 1.45-1.34 2.6-3 2.6s-3-1.15-3-2.6 1.34-2.6 3-2.6 3 1.15 3 2.6Z" />
       <path d="M11.25 15.75h1.5L12 16.5z" />
+    </svg>
+  )
+}
+
+export function OwlIcon({ size = 24, color = "currentColor", strokeWidth = 2, className }: PetFaceProps) {
+  return (
+    <svg {...svgProps(size, color, strokeWidth, className)}>
+      <path d="M3.8 4 7.8 7.3Q12 6 16.2 7.3L20.2 4c.6 2.9.8 5.5.8 8.5 0 5-4 8.5-9 8.5s-9-3.5-9-8.5c0-3 .2-5.6.8-8.5Z" />
+      <path d="M11.5 12.3a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+      <path d="M18.5 12.3a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+      <path d="M8.5 12.3h.01" />
+      <path d="M15.5 12.3h.01" />
+      <path d="M11 16l1 1.6 1-1.6" />
     </svg>
   )
 }
