@@ -405,7 +405,8 @@ export function ActivityFeed({ userId, filter }: { userId: string | null; filter
       if (!userId) return
       const request = ++requestRef.current
       const offset = pageNum * ACTIVITIES_PER_PAGE
-      const totalNeeded = offset + ACTIVITIES_PER_PAGE
+      // One row past the page, so a single-source filter can tell there's more
+      const totalNeeded = offset + ACTIVITIES_PER_PAGE + 1
       const wantTransactions = filter === "all" || filter === "sats"
       const wantActivities = filter !== "sats"
 
