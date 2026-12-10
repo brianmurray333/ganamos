@@ -1,6 +1,5 @@
 import { Cat, Dog, Rabbit, Squirrel, Turtle } from "lucide-react"
-import { OwlIcon } from "@/components/icons/owl-icon"
-import { BearIcon, FoxIcon, PandaIcon } from "@/components/icons/pet-faces"
+import { BearIcon, FoxIcon, OwlIcon, PandaIcon } from "@/components/icons/pet-faces"
 
 /** One icon for every pet type; unknown types fall back to the cat. */
 export function PetIcon({
@@ -22,7 +21,7 @@ export function PetIcon({
     case "rabbit": return <Rabbit {...props} />
     case "squirrel": return <Squirrel {...props} />
     case "turtle": return <Turtle {...props} />
-    case "owl": return <OwlIcon size={size} color={color} className={className} />
+    case "owl": return <OwlIcon {...props} />
     case "panda": return <PandaIcon {...props} />
     case "fox": return <FoxIcon {...props} />
     case "bear": return <BearIcon {...props} />
