@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +12,6 @@ import type { Group } from "@/lib/types";
 
 interface GroupsListProps {
   userId: string;
-  prefetchedGroups?: Group[] | null;
   onGroupsFetched?: (groups: Group[]) => void;
 }
 
@@ -122,60 +121,37 @@ export async function fetchUserGroups(
   }
 }
 
-export function GroupsList({ userId, prefetchedGroups, onGroupsFetched }: GroupsListProps) {
-  const [groups, setGroups] = useState<Group[]>(prefetchedGroups || []);
-  const [loading, setLoading] = useState(!prefetchedGroups);
+export function GroupsList({ userId, onGroupsFetched }: GroupsListProps) {
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [loading, setLoading] = useState(true);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const router = useRouter();
   const supabase = createBrowserSupabaseClient();
-  // NotificationsProvider removed - pending requests feature disabled
-  const pendingGroupIds: string[] = [];
-  
-  // Add ref to prevent concurrent fetches
-  const fetchingRef = useRef(false);
-  
-  // Memoize pendingGroupIds to prevent unnecessary re-fetches
-  const stablePendingGroupIds = useMemo(() => pendingGroupIds, [JSON.stringify(pendingGroupIds)]);
-
-  // Update groups if prefetched data changes
-  useEffect(() => {
-    if (prefetchedGroups) {
-      setGroups(prefetchedGroups);
-      setLoading(false);
-    }
-  }, [prefetchedGroups]);
+  // Each load gets a number; a response for an older load (the account or
+  // the list was reloaded meanwhile) is dropped instead of replacing the
+  // newer one. The old version skipped any load that started while another
+  // was running and cached the first answer, so a list could stay short.
+  const requestRef = useRef(0);
 
   useEffect(() => {
-    // Skip fetching if we already have prefetched data (including empty arrays)
-    // null means "not yet fetched", [] means "fetched but no groups"
-    if (prefetchedGroups !== null) {
-      return;
-    }
-    
-    if (fetchingRef.current) return;
-    
-    fetchingRef.current = true;
-    
-    async function loadGroups() {
-      setLoading(true);
-      try {
-        const groupsWithCounts = await fetchUserGroups(supabase, userId, stablePendingGroupIds);
-        setGroups(groupsWithCounts);
-        onGroupsFetched?.(groupsWithCounts);
-      } catch (error) {
-        toast.error("Error", {
-          description: "Failed to load groups. Please try again.",
-        });
-      } finally {
-        setLoading(false);
-        fetchingRef.current = false;
-      }
-    }
-
-    if (userId) {
-      loadGroups();
-    }
-  }, [userId, supabase, stablePendingGroupIds, prefetchedGroups, onGroupsFetched]);
+    if (!userId) return;
+    const request = ++requestRef.current;
+    setLoading(true);
+    fetchUserGroups(supabase, userId, [])
+      .then((result) => {
+        if (request !== requestRef.current) return;
+        setGroups(result);
+        onGroupsFetched?.(result);
+      })
+      .catch(() => {
+        if (request !== requestRef.current) return;
+        toast.error("Error", { description: "Failed to load groups. Please try again." });
+      })
+      .finally(() => {
+        if (request === requestRef.current) setLoading(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   const handleGroupClick = (groupId: string) => {
     router.push(`/groups/${groupId}`);

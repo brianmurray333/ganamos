@@ -697,8 +697,9 @@ export default function GroupPage({ params }: { params: { id: string } }) {
     <div className="container px-4 mx-auto max-w-md min-h-screen flex flex-col">
       {/* Sticky Header */}
       <div className="sticky top-0 z-10 bg-background pt-6 pb-4">
-        <div className="flex items-center mb-4">
-          <Button variant="ghost" size="icon" onClick={() => router.back()} className="mr-2">
+        {/* Back | title centred on the page | actions (equal side columns keep it centred) */}
+        <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_5.5rem] items-center mb-4">
+          <Button variant="ghost" size="icon" onClick={() => router.back()} className="-ml-2">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               width="24"
@@ -714,10 +715,10 @@ export default function GroupPage({ params }: { params: { id: string } }) {
             </svg>
             <span className="sr-only">Back</span>
           </Button>
-          <div className="flex-1">
-            <h1 className="text-2xl font-bold truncate">{group.name}</h1>
+          <div className="min-w-0 text-center">
+            <h1 className="text-xl font-bold truncate">{group.name}</h1>
             {userRole === "admin" && group.group_code && (
-              <div className="flex items-center gap-2 mt-1">
+              <div className="flex items-center justify-center gap-2 mt-1">
                 <span className="text-sm text-muted-foreground">Code:</span>
                 <button
                   onClick={copyGroupCode}
@@ -729,7 +730,7 @@ export default function GroupPage({ params }: { params: { id: string } }) {
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-end gap-2">
             {userRole === "admin" && (
               <>
                 <Button variant="outline" size="icon" onClick={() => setShowInviteDialog(true)}>
