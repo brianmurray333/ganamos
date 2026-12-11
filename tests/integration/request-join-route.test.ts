@@ -104,7 +104,7 @@ describe('POST /api/groups/request-join', () => {
     expect((await memberRow(otherFamily.familyId, kid.id))!.status).toBe('pending')
 
     expect((await post(requestJoin, { groupId: familyId, userId: stranger.id })).status).toBe(403)
-    expect(await memberRow(familyId, stranger.id)).toBeNull()
+    expect(await queryDB('SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, stranger.id])).toHaveLength(0)
   })
 
   it('a kid cannot ask on behalf of their parent', async () => {
