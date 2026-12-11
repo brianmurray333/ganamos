@@ -414,16 +414,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         
         // Only active children can be switched to: soft-deleted (or
-        // suspended) ones keep their connected_accounts row. Then sort by the
-        // original connection order.
+        // suspended) ones keep their connected_accounts row. Then the
+        // parents (other adults) first, then the kids, each A to Z. Kid
+        // accounts are the ones made in the app, with an @ganamos.app email.
+        const isKid = (p: Profile) => !!p.email?.toLowerCase().endsWith("@ganamos.app")
         const accounts = (profiles || [])
           .filter(profile => profile !== null && isActiveProfileStatus(statusOf(profile)))
-          .sort((a, b) => {
-            // Maintain the order from connections array
-            const aIndex = userIds.indexOf(a.id)
-            const bIndex = userIds.indexOf(b.id)
-            return aIndex - bIndex
-          })
+          .sort(
+            (a, b) =>
+              Number(isKid(a)) - Number(isKid(b)) ||
+              (a.name || a.username || "").localeCompare(b.name || b.username || "", undefined, { sensitivity: "base" }),
+          )
         
         console.log('Final extracted profiles:', accounts)
         setConnectedAccounts(accounts)
