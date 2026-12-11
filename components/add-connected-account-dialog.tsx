@@ -45,6 +45,9 @@ export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded, 
   const [selectedAvatar, setSelectedAvatar] = useState("")
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [avatarTab, setAvatarTab] = useState("gallery")
+  // Bumped whenever the child form is reset, so an upload still running from a
+  // closed form doesn't land in the next one
+  const uploadSessionRef = useRef(0)
   const { user } = useAuth()
   const supabase = createBrowserSupabaseClient()
   const [loadedImages, setLoadedImages] = useState<Record<string, boolean>>({})
@@ -360,6 +363,8 @@ export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded, 
       // Reset form and close dialog
       setChildUsername("")
       setSelectedAvatar("")
+      setAvatarTab("gallery")
+      uploadSessionRef.current++
       setShowChildAccountForm(false)
       onOpenChange(false)
       onAccountAdded()
@@ -389,6 +394,7 @@ export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded, 
     }
     // Stored like profile photos (avatar-selector), so it shows everywhere,
     // not just in this browser tab
+    const session = uploadSessionRef.current
     setUploadingAvatar(true)
     try {
       const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg"
@@ -400,14 +406,15 @@ export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded, 
       const {
         data: { publicUrl },
       } = supabase.storage.from("profile-avatars").getPublicUrl(filePath)
-      setSelectedAvatar(publicUrl)
+      if (session === uploadSessionRef.current) setSelectedAvatar(publicUrl)
     } catch (error) {
+      if (session !== uploadSessionRef.current) return
       console.error("Error uploading avatar:", error)
       toast.error("Error", {
         description: "Failed to upload avatar",
       })
     } finally {
-      setUploadingAvatar(false)
+      if (session === uploadSessionRef.current) setUploadingAvatar(false)
     }
   }
 
@@ -424,6 +431,8 @@ export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded, 
     setChildUsername("")
     setSelectedAvatar("")
     setAvatarTab("gallery")
+    uploadSessionRef.current++
+    setUploadingAvatar(false)
     onOpenChange(false)
   }
 
