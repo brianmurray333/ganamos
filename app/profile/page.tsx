@@ -7,6 +7,7 @@ import { ActivitySheet } from "@/components/profile-sheets/activity-sheet"
 import { GroupsSheet } from "@/components/profile-sheets/groups-sheet"
 import { FindGroupSheet } from "@/components/profile-sheets/find-group-sheet"
 import { FamilySheet } from "@/components/profile-sheets/family-sheet"
+import { GroupSheet } from "@/components/profile-sheets/group-sheet"
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -64,7 +65,7 @@ function getProfileCacheUserId(): string | null {
   return localStorage.getItem("ganamos_active_user_id") || localStorage.getItem(MAIN_USER_CACHE_KEY)
 }
 
-const PROFILE_SHEETS = ["family", "settings", "groups", "activity", "find-group"] as const;
+const PROFILE_SHEETS = ["family", "settings", "groups", "activity", "find-group", "group"] as const;
 type ProfileSheet = (typeof PROFILE_SHEETS)[number];
 
 const PROFILE_CARD_CLASS =
@@ -188,6 +189,10 @@ export default function ProfilePage() {
   // Account settings, Groups, Activity and Find a group are sheets over the
   // profile; ?sheet=<name> (their old page links redirect here) opens one
   const [profileSheet, setProfileSheet] = useState<ProfileSheet | null>(null);
+  // The add-account dialog opened from Family > Kids > Add goes straight to a child account
+  const [addKidMode, setAddKidMode] = useState(false);
+  // The group open in the group sheet (?group=<id> deep links open it too)
+  const [openGroup, setOpenGroup] = useState<{ id: string; name?: string } | null>(null);
   // Create group opened from the Groups sheet goes back there if cancelled
   const createFromGroupsRef = useRef(false);
   useEffect(() => {
@@ -198,7 +203,12 @@ export default function ProfilePage() {
     } else if (sheet && (PROFILE_SHEETS as readonly string[]).includes(sheet)) {
       setProfileSheet(sheet as ProfileSheet);
     }
-    if (params.has("pet") || params.has("sheet")) {
+    const groupParam = params.get("group");
+    if (groupParam && /^[0-9a-f-]{36}$/i.test(groupParam)) {
+      setOpenGroup({ id: groupParam });
+      setProfileSheet("group");
+    }
+    if (params.has("pet") || params.has("sheet") || params.has("group")) {
       window.history.replaceState(null, "", window.location.pathname);
     }
     // The desktop menu opens it in place when the profile is already showing
@@ -826,7 +836,7 @@ export default function ProfilePage() {
           )}
           <ProfileMenuRow onClick={() => setProfileSheet("groups")} icon={Users} label="Groups" />
           <ProfileMenuRow onClick={() => setProfileSheet("activity")} icon={Activity} label="Activity" />
-          <ProfileMenuRow onClick={() => setProfileSheet("settings")} icon={Settings} label="Account settings" />
+          <ProfileMenuRow onClick={() => setProfileSheet("settings")} icon={Settings} label="Account" />
           {/* Admin (only for admin user), always last */}
           {user?.email === process.env.NEXT_PUBLIC_ADMIN_EMAIL && (
             <ProfileMenuRow href="/admin" icon={Shield} label="Admin" />
@@ -842,6 +852,10 @@ export default function ProfilePage() {
       <FamilySheet
         open={profileSheet === "family"}
         onOpenChange={(o) => setProfileSheet(o ? "family" : null)}
+        onAddKid={() => {
+          setAddKidMode(true);
+          setShowAddAccountDialog(true);
+        }}
       />
       <AccountSettingsSheet
         open={profileSheet === "settings"}
@@ -862,6 +876,18 @@ export default function ProfilePage() {
           setShowCreateGroupDialog(true);
         }}
         onFind={() => setProfileSheet("find-group")}
+        onSelect={(g) => {
+          setOpenGroup({ id: g.id, name: g.name });
+          setProfileSheet("group");
+        }}
+      />
+      <GroupSheet
+        open={profileSheet === "group"}
+        onOpenChange={(o) => setProfileSheet(o ? "group" : null)}
+        groupId={openGroup?.id ?? null}
+        initialName={openGroup?.name}
+        onBack={() => setProfileSheet("groups")}
+        onFamily={() => setProfileSheet("family")}
       />
       <FindGroupSheet
         open={profileSheet === "find-group"}
@@ -894,8 +920,16 @@ export default function ProfilePage() {
       />
         
       <AddConnectedAccountDialog
+        startWithChildForm={addKidMode}
         open={showAddAccountDialog}
-        onOpenChange={setShowAddAccountDialog}
+        onOpenChange={(o) => {
+          setShowAddAccountDialog(o);
+          if (!o && addKidMode) {
+            // Back to the Family sheet, where the new kid now shows
+            setAddKidMode(false);
+            setProfileSheet("family");
+          }
+        }}
         onAccountAdded={(addedProfile) => {
           fetchConnectedAccounts();
           if (addedProfile) {

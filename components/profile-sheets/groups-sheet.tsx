@@ -2,13 +2,15 @@
 
 import { Plus, Search } from "lucide-react"
 import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
+import { Button } from "@/components/ui/button"
 import { GroupsList } from "@/components/groups-list"
-import { SheetCornerButton, SheetHeader } from "./sheet-header"
+import type { Group } from "@/lib/types"
+import { SheetHeader } from "./sheet-header"
 
 /**
- * The user's groups as a bottom sheet on the profile. "+" (beside the X)
- * creates a group; "Find a group" opens the code search. Both are sheets the
- * profile owns, so this one closes while they're up and back returns here.
+ * The user's groups as a bottom sheet on the profile: find one by code, the
+ * list (tap a group to open its sheet) and "Create group" docked at the
+ * bottom, always in reach as the list grows.
  */
 export function GroupsSheet({
   open,
@@ -16,12 +18,14 @@ export function GroupsSheet({
   userId,
   onCreate,
   onFind,
+  onSelect,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   userId: string | null
   onCreate: () => void
   onFind: () => void
+  onSelect: (group: Group) => void
 }) {
   return (
     <BottomSheet open={open} onOpenChange={onOpenChange}>
@@ -30,19 +34,23 @@ export function GroupsSheet({
         className="h-[calc(var(--sheet-vh,100dvh)*0.88)]"
         header={<SheetHeader title="Groups" />}
       >
-        <SheetCornerButton side="right" label="Create group" onClick={onCreate}>
-          <Plus className="h-6 w-6" />
-        </SheetCornerButton>
         <div className="flex min-h-0 flex-1 flex-col gap-phi-3 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
           <button
             type="button"
             onClick={onFind}
-            className="flex h-12 w-full items-center gap-3 rounded-full border px-4 text-left text-muted-foreground transition-colors hover:border-muted-foreground/40"
+            className="flex h-12 w-full shrink-0 items-center gap-3 rounded-full border px-4 text-left text-muted-foreground transition-colors hover:border-muted-foreground/40"
           >
             <Search className="h-5 w-5" />
             <span>Find a group by code</span>
           </button>
-          {open && userId && <GroupsList userId={userId} />}
+          {open && userId && <GroupsList userId={userId} onSelect={onSelect} />}
+        </div>
+        {/* Docked: always in reach, whatever the list's length */}
+        <div className="shrink-0 border-t bg-background px-5 pb-phi-2 pt-phi-3">
+          <Button size="xl" className="w-full" onClick={onCreate}>
+            <Plus className="mr-2 h-5 w-5" />
+            Create group
+          </Button>
         </div>
       </BottomSheetContent>
     </BottomSheet>

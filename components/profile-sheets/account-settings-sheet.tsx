@@ -89,7 +89,7 @@ export function AccountSettingsSheet({ open, onOpenChange }: { open: boolean; on
           e.preventDefault()
           ;(e.currentTarget as HTMLElement | null)?.focus()
         }}
-        header={<SheetHeader title="Account settings" />}
+        header={<SheetHeader title="Account" />}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-phi-5 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
           <section className="space-y-phi-4">

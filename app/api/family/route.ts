@@ -54,98 +54,123 @@ export async function GET() {
     return NextResponse.json({ success: false, error: "Family not found" }, { status: 404 })
   }
 
-  const [{ data: memberRows }, { data: kidLinks }] = await Promise.all([
-    admin
-      .from("group_members")
-      .select("user_id, role, status, profiles:user_id(id, name, username, avatar_url, balance)")
-      .eq("group_id", familyId)
-      .in("status", ["approved", "pending"]),
-    admin.from("group_members").select("user_id").eq("group_id", familyId).eq("status", "approved"),
-  ])
-  // Kids: child accounts of the family's members (the creator's and a
-  // co-parent's), as connected_accounts records them
-  const parentIds = (kidLinks || []).map((m: any) => m.user_id as string)
-  const { data: childLinks } = parentIds.length
-    ? await admin.from("connected_accounts").select("connected_user_id").in("primary_user_id", parentIds)
-    : { data: [] as any[] }
+  const { data: memberRows } = await admin
+    .from("group_members")
+    .select("id, user_id, role, status, profiles:user_id(id, name, username, avatar_url, balance)")
+    .eq("group_id", familyId)
+    .in("status", ["approved", "pending"])
 
-  const kidIds = new Set((childLinks || []).map((k: any) => k.connected_user_id))
+  // Parents are the family's admins; everyone else approved is a kid.
+  // (A parent who joins with the family link is approved as an admin.)
   const approved = (memberRows || []).filter((m: any) => m.status === "approved" && m.profiles)
-  const kids = approved.filter((m: any) => kidIds.has(m.user_id)).map((m: any) => m.user_id as string)
+  const parentIds = approved.filter((m: any) => m.role === "admin").map((m: any) => m.user_id as string)
+  const kidIds = approved.filter((m: any) => m.role !== "admin").map((m: any) => m.user_id as string)
+  const allIds = [...parentIds, ...kidIds]
 
-  // Each kid's finished jobs: count and sats earned
-  const { data: fixedPosts } = kids.length
-    ? await admin
-        .from("posts")
-        .select("id, title, reward, fixed_at, fixed_by")
-        .in("fixed_by", kids)
-        .eq("fixed", true)
-        .is("deleted_at", null)
-        .order("fixed_at", { ascending: false })
-    : { data: [] as any[] }
+  const [{ data: fixedPosts }, { data: postedPosts }, { data: activityRows }] = await Promise.all([
+    // Kids: jobs done and sats earned
+    kidIds.length
+      ? admin
+          .from("posts")
+          .select("id, title, reward, fixed_at, fixed_by")
+          .in("fixed_by", kidIds)
+          .eq("fixed", true)
+          .is("deleted_at", null)
+          .order("fixed_at", { ascending: false })
+      : Promise.resolve({ data: [] as any[] }),
+    // Parents: jobs posted and sats paid out
+    parentIds.length
+      ? admin.from("posts").select("user_id, reward, fixed").in("user_id", parentIds).is("deleted_at", null)
+      : Promise.resolve({ data: [] as any[] }),
+    // The family's recent activity: posts, fix submissions and fixes
+    allIds.length
+      ? admin
+          .from("activities")
+          .select("id, user_id, type, related_id, timestamp, metadata")
+          .in("user_id", allIds)
+          .in("type", ["post", "post_created", "fix_submitted", "fix", "post_fixed"])
+          .order("timestamp", { ascending: false })
+          .limit(30)
+      : Promise.resolve({ data: [] as any[] }),
+  ])
 
-  const stats = new Map<string, { jobs: number; earned: number }>()
-  for (const id of kids) stats.set(id, { jobs: 0, earned: 0 })
+  const kidStats = new Map<string, { jobs: number; sats: number }>(kidIds.map((id) => [id, { jobs: 0, sats: 0 }]))
   for (const p of fixedPosts || []) {
-    const s = stats.get(p.fixed_by)
+    const s = kidStats.get(p.fixed_by)
     if (s) {
       s.jobs += 1
-      s.earned += p.reward || 0
+      s.sats += p.reward || 0
+    }
+  }
+  const parentStats = new Map<string, { jobs: number; sats: number }>(parentIds.map((id) => [id, { jobs: 0, sats: 0 }]))
+  for (const p of postedPosts || []) {
+    const s = parentStats.get(p.user_id)
+    if (s) {
+      s.jobs += 1
+      if (p.fixed) s.sats += p.reward || 0
     }
   }
 
   const members = approved
     .map((m: any) => {
-      const isKid = kidIds.has(m.user_id)
+      const isParent = m.role === "admin"
+      const st = isParent ? parentStats.get(m.user_id) : kidStats.get(m.user_id)
       return {
         id: m.user_id,
         name: m.profiles.name,
         username: m.profiles.username,
         avatarUrl: m.profiles.avatar_url,
-        role: isKid ? "kid" : m.role === "admin" ? "parent" : "member",
+        role: isParent ? "parent" : "kid",
         isYou: m.user_id === user.id,
+        isCreator: m.user_id === family.created_by,
         // Kids' balances only: the other adults' stay private
-        balance: isKid ? m.profiles.balance ?? 0 : null,
-        jobsCompleted: isKid ? stats.get(m.user_id)?.jobs ?? 0 : null,
-        satsEarned: isKid ? stats.get(m.user_id)?.earned ?? 0 : null,
+        balance: isParent ? null : m.profiles.balance ?? 0,
+        // Parents: jobs posted and sats paid; kids: jobs done and sats earned
+        jobs: st?.jobs ?? 0,
+        sats: st?.sats ?? 0,
       }
     })
-    .sort((a, b) => (a.role === b.role ? (a.name || "").localeCompare(b.name || "") : a.role === "parent" ? -1 : b.role === "parent" ? 1 : a.role === "kid" ? -1 : 1))
+    .sort((a: any, b: any) => (b.isYou ? 1 : 0) - (a.isYou ? 1 : 0) || (a.name || "").localeCompare(b.name || ""))
 
-  const nameOf = new Map(members.map((m) => [m.id, m.name]))
+  const nameOf = new Map(members.map((m: any) => [m.id, m.name]))
 
-  const { data: posts } = await admin
-    .from("posts")
-    .select("id, title, reward, fixed, fixed_by, under_review, created_at")
-    .eq("group_id", familyId)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(20)
+  const activityVerb: Record<string, string> = {
+    post: "posted",
+    post_created: "posted",
+    fix_submitted: "sent a fix for",
+    fix: "finished",
+    post_fixed: "finished",
+  }
 
   return NextResponse.json({
     success: true,
     family: {
       id: family.id,
-      name: family.name,
       isAdmin,
-      // The invite link lets someone ask to join; only admins can share it
+      // The family link lets someone ask to join; only parents can share it
       inviteCode: isAdmin ? family.invite_code : null,
-      pendingCount: (memberRows || []).filter((m: any) => m.status === "pending").length,
       members,
-      posts: (posts || []).map((p: any) => ({
-        id: p.id,
-        title: p.title,
-        reward: p.reward,
-        status: p.fixed ? "fixed" : p.under_review ? "review" : "open",
-        fixedBy: p.fixed_by ? nameOf.get(p.fixed_by) ?? null : null,
-        createdAt: p.created_at,
-      })),
+      // Parents waiting to join, for a parent to approve or decline
+      pending: isAdmin
+        ? (memberRows || [])
+            .filter((m: any) => m.status === "pending" && m.profiles)
+            .map((m: any) => ({ requestId: m.id, name: m.profiles.name, avatarUrl: m.profiles.avatar_url }))
+        : [],
       rewards: (fixedPosts || []).slice(0, 20).map((p: any) => ({
         id: p.id,
         title: p.title,
         reward: p.reward,
         kid: nameOf.get(p.fixed_by) ?? null,
         fixedAt: p.fixed_at,
+      })),
+      activity: (activityRows || []).map((a: any) => ({
+        id: a.id,
+        who: nameOf.get(a.user_id) ?? null,
+        verb: activityVerb[a.type] ?? "did",
+        title: a.metadata?.title ?? null,
+        reward: a.type === "fix" || a.type === "post_fixed" ? a.metadata?.reward ?? null : null,
+        postId: a.related_id ?? null,
+        at: a.timestamp,
       })),
     },
   })
