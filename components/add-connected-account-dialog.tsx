@@ -11,7 +11,7 @@ import { useAuth } from "@/components/auth-provider"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { toast } from "@/components/ui/toast"
 import Image from "next/image"
-import { QrCode, User } from "lucide-react"
+import { Check, QrCode, User } from "lucide-react"
 import { QRScanner } from "@/components/qr-scanner"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 
@@ -42,11 +42,19 @@ export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded, 
   const [usernameSearchError, setUsernameSearchError] = useState<string | null>(null)
   const [childUsername, setChildUsername] = useState("")
   const [selectedAvatar, setSelectedAvatar] = useState("")
+  const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const { user } = useAuth()
   const supabase = createBrowserSupabaseClient()
   const [loadedImages, setLoadedImages] = useState<Record<string, boolean>>({})
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const [isSearching, setIsSearching] = useState(false)
+
+  // The child form starts with an avatar picked, so a name is all it needs
+  useEffect(() => {
+    if (showChildAccountForm && !selectedAvatar && ghibliAvatars.length) {
+      setSelectedAvatar(ghibliAvatars[Math.floor(Math.random() * ghibliAvatars.length)])
+    }
+  }, [showChildAccountForm, selectedAvatar])
 
   // Preload avatar images when dialog opens
   useEffect(() => {
@@ -367,16 +375,33 @@ export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded, 
     const file = event.target.files?.[0]
     if (!file) return
 
+    event.target.value = ""  // picking the same photo again still fires
+    if (!user) return
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please choose a photo")
+      return
+    }
+    // Stored like profile photos (avatar-selector), so it shows everywhere,
+    // not just in this browser tab
+    setUploadingAvatar(true)
     try {
-      // In a real app, you would upload the file to storage
-      // For now, we'll use a URL.createObjectURL as a placeholder
-      const avatarUrl = URL.createObjectURL(file)
-      setSelectedAvatar(avatarUrl)
+      const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg"
+      const filePath = `${user.id}-child-${Date.now()}.${ext}`
+      const { error: uploadError } = await supabase.storage
+        .from("profile-avatars")
+        .upload(filePath, file, { cacheControl: "3600", upsert: false })
+      if (uploadError) throw uploadError
+      const {
+        data: { publicUrl },
+      } = supabase.storage.from("profile-avatars").getPublicUrl(filePath)
+      setSelectedAvatar(publicUrl)
     } catch (error) {
       console.error("Error uploading avatar:", error)
       toast.error("Error", {
         description: "Failed to upload avatar",
       })
+    } finally {
+      setUploadingAvatar(false)
     }
   }
 
@@ -446,15 +471,19 @@ export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded, 
                 <Label>Choose Avatar</Label>
                 <div className="grid grid-cols-4 gap-2">
                   {ghibliAvatars.map((avatar, index) => (
-                    <div
+                    <button
+                      type="button"
                       key={index}
-                      className={`relative w-16 h-16 overflow-hidden rounded-full cursor-pointer border-2 transition-all ${
+                      aria-label={`Avatar ${index + 1}`}
+                      aria-pressed={selectedAvatar === avatar}
+                      className={`relative w-16 h-16 rounded-full cursor-pointer transition-all ${
                         selectedAvatar === avatar
-                          ? "border-primary ring-2 ring-primary/20"
-                          : "border-gray-200 hover:border-gray-300"
+                          ? "ring-[3px] ring-green-500 ring-offset-2 ring-offset-background"
+                          : "opacity-70 hover:opacity-100"
                       }`}
                       onClick={() => setSelectedAvatar(avatar)}
                     >
+                      <span className="absolute inset-0 overflow-hidden rounded-full">
                       {!loadedImages[avatar] && (
                         <div className="absolute inset-0 bg-gray-200 animate-pulse rounded-full" />
                       )}
@@ -468,18 +497,33 @@ export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded, 
                         loading={index < 4 ? "eager" : "lazy"}
                         onLoad={() => setLoadedImages((prev) => ({ ...prev, [avatar]: true }))}
                       />
-                    </div>
+                      </span>
+                      {selectedAvatar === avatar && (
+                        <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-green-500 text-white ring-2 ring-background">
+                          <Check className="h-3 w-3" strokeWidth={3} />
+                        </span>
+                      )}
+                    </button>
                   ))}
 
                   {/* Camera option as 8th slot */}
                   <label
                     htmlFor="child-avatar-upload"
-                    className={`relative w-16 h-16 overflow-hidden rounded-full cursor-pointer border-2 transition-all flex items-center justify-center bg-gray-100 hover:bg-gray-200 ${
+                    className={`relative w-16 h-16 rounded-full cursor-pointer transition-all flex items-center justify-center bg-gray-100 hover:bg-gray-200 ${
                       selectedAvatar && !ghibliAvatars.includes(selectedAvatar)
-                        ? "border-primary ring-2 ring-primary/20"
-                        : "border-gray-200 hover:border-gray-300"
+                        ? "ring-[3px] ring-green-500 ring-offset-2 ring-offset-background"
+                        : ""
                     }`}
                   >
+                    {selectedAvatar && !ghibliAvatars.includes(selectedAvatar) && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={selectedAvatar} alt="Your photo" className="absolute inset-0 h-full w-full rounded-full object-cover" />
+                    )}
+                    {uploadingAvatar && (
+                      <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40">
+                        <span className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                      </span>
+                    )}
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
                       width="20"
@@ -501,19 +545,17 @@ export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded, 
                       accept="image/*"
                       className="hidden"
                       onChange={handleFileUpload}
+                      disabled={uploadingAvatar || isLoading}
                     />
                   </label>
                 </div>
-                {selectedAvatar && !ghibliAvatars.includes(selectedAvatar) && (
-                  <p className="text-sm text-green-600">Custom photo selected</p>
-                )}
               </div>
 
               <div className="flex flex-col gap-3">
                 <Button
                   size="xl"
                   type="submit"
-                  disabled={isLoading || !selectedAvatar || !childUsername.trim()}
+                  disabled={isLoading || uploadingAvatar || !selectedAvatar || !childUsername.trim()}
                   className="w-full"
                 >
                   {isLoading ? "Creating..." : "Create Account"}
