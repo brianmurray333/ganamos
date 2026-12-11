@@ -19,11 +19,11 @@ const steps = [
   {
     icon: <Plug className="h-5 w-5 text-white/40" aria-hidden="true" />,
     title: "Plug it in",
-    body: <>Wait for its &ldquo;Wi&#8209;Fi setup&rdquo; screen. It asks you to join SatoshiPet&#8209;Setup.</>,
+    body: <>Wait for its &ldquo;Wi&#8209;Fi setup&rdquo; screen. It names its own network to join, like SatoshiPet&#8209;Setup&#8209;7F3A.</>,
   },
   {
     icon: <Wifi className="h-5 w-5 text-white/40" aria-hidden="true" />,
-    title: "Join “SatoshiPet‑Setup” and pick your home Wi‑Fi",
+    title: "Join its “SatoshiPet‑Setup” network and pick your home Wi‑Fi",
     body: (
       <>
         On your phone, in Settings &rsaquo; Wi&#8209;Fi. A page pops up: choose your home network and enter its
@@ -48,8 +48,8 @@ const steps = [
 
 const troubleshooting = [
   {
-    q: "The screen says “Couldn’t connect”",
-    a: "Rejoin SatoshiPet-Setup and try again. Check the password, and that your network is 2.4 GHz.",
+    q: "The screen says “Not connected. Rejoin…”",
+    a: "Rejoin the SatoshiPet-Setup network it names and try again. Check the password, and that your network is 2.4 GHz.",
   },
   {
     q: "No page popped up after joining",
