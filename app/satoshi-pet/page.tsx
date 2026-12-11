@@ -254,7 +254,7 @@ export default function SatoshiPetPage() {
     {
       icon: <Wifi className="h-5 w-5 text-white/40" aria-hidden="true" />,
       title: "Connect to WiFi",
-      body: <>Plug it in, join the &quot;SatoshiPet-Setup&quot; network on your phone and pick your home WiFi (2.4 GHz).</>,
+      body: <>Plug it in, join its &quot;SatoshiPet-Setup&quot; network (named on its screen) on your phone and pick your home WiFi (2.4 GHz).</>,
     },
     {
       icon: <Link2 className="h-5 w-5 text-white/40" aria-hidden="true" />,

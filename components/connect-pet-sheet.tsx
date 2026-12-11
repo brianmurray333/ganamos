@@ -2,7 +2,7 @@
 
 /**
  * Connect Pet as a bottom sheet, in three states:
- *  - online: "Get <pet> online" (plug in, join SatoshiPet-Setup, pick home
+ *  - online: "Get <pet> online" (plug in, join its SatoshiPet-Setup-XXXX, pick home
  *    Wi-Fi) while it watches for the pet,
  *  - code: the pet is online (or the person says it shows a code): enter it,
  *  - help: still nothing after a while: what each pet screen means.
@@ -164,7 +164,7 @@ export function ConnectPetSheet({
               <ol className="space-y-phi-2">
                 {[
                   ["Plug it in", "Wait for its “Wi‑Fi setup” screen."],
-                  ["Join “SatoshiPet‑Setup”", "In Settings › Wi‑Fi. A page pops up."],
+                  ["Join its “SatoshiPet‑Setup” network", "The one named on its screen, in Settings › Wi‑Fi. A page pops up."],
                   ["Pick your home Wi‑Fi", "Enter its password, then come back here."],
                 ].map(([title, body], i) => (
                   <li key={title} className="flex items-start gap-3 rounded-[13px] border p-3">
@@ -190,16 +190,16 @@ export function ConnectPetSheet({
             <>
               <div className="space-y-phi-2">
                 <div className="flex items-center gap-3 rounded-[13px] border p-3">
-                  <PetScreen lines={["On your phone, join", "SatoshiPet-Setup"]} />
+                  <PetScreen lines={["On your phone, join", "SatoshiPet-Setup-7F3A"]} />
                   <div className="min-w-0">
                     <p className="text-sm font-semibold">“On your phone, join…”</p>
-                    <p className="text-phi-sm text-muted-foreground">Not on Wi‑Fi yet. Join SatoshiPet‑Setup in Settings › Wi‑Fi.</p>
+                    <p className="text-phi-sm text-muted-foreground">Not on Wi‑Fi yet. Join the network it names in Settings › Wi‑Fi.</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-3 rounded-[13px] border p-3">
-                  <PetScreen lines={["Couldn't connect.", "Rejoin SatoshiPet-Setup"]} />
+                  <PetScreen lines={["Not connected. Rejoin", "SatoshiPet-Setup-7F3A"]} />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold">“Couldn't connect”</p>
+                    <p className="text-sm font-semibold">“Not connected. Rejoin…”</p>
                     <p className="text-phi-sm text-muted-foreground">Rejoin and try again. Check the password; pets need 2.4 GHz Wi‑Fi.</p>
                   </div>
                 </div>
