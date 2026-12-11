@@ -94,8 +94,18 @@ export default function GroupPage({ params }: { params: { id: string } }) {
             .single()
         ])
 
-        const { data: groupData, error: groupError } = groupResult
+        let { data: groupData, error: groupError } = groupResult
         const { data: memberData, error: memberError } = memberResult
+
+        // Only members can read a group; before you're approved, its name and
+        // description come from the preview lookup (never its codes)
+        if (groupError?.code === "PGRST116") {
+          const { data: preview } = await supabase.rpc("ganamos_group_preview", { p_group_id: groupId })
+          if (preview && preview.length > 0) {
+            groupData = preview[0] as any
+            groupError = null
+          }
+        }
 
         if (groupError) {
           console.error("Error fetching group:", groupError)

@@ -37,7 +37,8 @@ export async function fetchUserGroups(
           created_by,
           created_at,
           updated_at,
-          invite_code
+          invite_code,
+          kind
         )
       `
       )
@@ -51,7 +52,8 @@ export async function fetchUserGroups(
 
     // Transform the data to match the Group interface
     const transformedGroups = memberGroups
-      .filter((item) => item.groups) // Filter out any null groups
+      // Skip missing groups, and the family: it has its own row on the profile
+      .filter((item) => item.groups && (item.groups as any).kind !== "family")
       .map((item) => {
         const group = item.groups as any;
         return {

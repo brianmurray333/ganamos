@@ -6,6 +6,7 @@ import { AccountSettingsSheet } from "@/components/profile-sheets/account-settin
 import { ActivitySheet } from "@/components/profile-sheets/activity-sheet"
 import { GroupsSheet } from "@/components/profile-sheets/groups-sheet"
 import { FindGroupSheet } from "@/components/profile-sheets/find-group-sheet"
+import { FamilySheet } from "@/components/profile-sheets/family-sheet"
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -43,6 +44,7 @@ import {
   Camera, 
   ChevronRight, 
   Cat, 
+  Home,
   X,
   Shield,
   LogOut,
@@ -62,7 +64,7 @@ function getProfileCacheUserId(): string | null {
   return localStorage.getItem("ganamos_active_user_id") || localStorage.getItem(MAIN_USER_CACHE_KEY)
 }
 
-const PROFILE_SHEETS = ["settings", "groups", "activity", "find-group"] as const;
+const PROFILE_SHEETS = ["family", "settings", "groups", "activity", "find-group"] as const;
 type ProfileSheet = (typeof PROFILE_SHEETS)[number];
 
 const PROFILE_CARD_CLASS =
@@ -818,6 +820,10 @@ export default function ProfilePage() {
 
         {/* Menu - iOS-style grouped list, same width and surface as the cards above */}
         <nav aria-label="Account" className={cn(PROFILE_CARD_CLASS, "overflow-hidden")}>
+          {/* The family is the signed-in parent's own, so not while viewing as a kid */}
+          {(!activeUserId || activeUserId === user?.id) && (
+            <ProfileMenuRow onClick={() => setProfileSheet("family")} icon={Home} label="Family" />
+          )}
           <ProfileMenuRow onClick={() => setProfileSheet("groups")} icon={Users} label="Groups" />
           <ProfileMenuRow onClick={() => setProfileSheet("activity")} icon={Activity} label="Activity" />
           <ProfileMenuRow onClick={() => setProfileSheet("settings")} icon={Settings} label="Account settings" />
@@ -833,6 +839,10 @@ export default function ProfilePage() {
         </div>
 
         {/* Dialogs */}
+      <FamilySheet
+        open={profileSheet === "family"}
+        onOpenChange={(o) => setProfileSheet(o ? "family" : null)}
+      />
       <AccountSettingsSheet
         open={profileSheet === "settings"}
         onOpenChange={(o) => setProfileSheet(o ? "settings" : null)}

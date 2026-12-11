@@ -30,11 +30,13 @@ export default function JoinGroupPage({ params }: { params: { code: string } }) 
       setIsLoading(true)
       try {
         // Fetch group by invite code
-        const { data: groupData, error: groupError } = await supabase
-          .from("groups")
-          .select("*")
-          .eq("invite_code", code)
-          .single()
+        // Groups are readable only by members; an invite link looks its group
+        // up by code instead (name and description, never the codes)
+        const { data: previewRows, error: previewError } = await supabase.rpc("ganamos_group_preview", {
+          p_invite_code: code,
+        })
+        const groupData = (previewRows?.[0] ?? null) as Group | null
+        const groupError = previewError ?? (groupData ? null : { code: "PGRST116", message: "not found" })
 
         if (groupError) {
           console.error("Error fetching group:", groupError)
@@ -48,6 +50,7 @@ export default function JoinGroupPage({ params }: { params: { code: string } }) 
           }
           throw groupError
         }
+        if (!groupData) return
 
         setGroup(groupData)
 

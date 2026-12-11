@@ -120,6 +120,8 @@ export interface Group {
   updated_at: string
   invite_code: string
   group_code: string
+  /** 'family' for a household (one per parent account), else an ordinary group */
+  kind?: "group" | "family"
   memberCount?: number
   pendingCount?: number
   hasPendingRequests?: boolean
