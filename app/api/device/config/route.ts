@@ -359,8 +359,10 @@ export async function GET(request: NextRequest) {
       }
       
       if (newestJob) {
-        // Check if this job is newer than what device has seen
-        const lastJobsSeen = device.last_jobs_seen_at
+        // Check if this job is newer than what device has seen. A pet that
+        // has never seen any counts from when it was paired, so a newly paired
+        // pet isn't told about a job posted weeks ago as if it were new.
+        const lastJobsSeen = device.last_jobs_seen_at ?? device.created_at
         const jobCreatedAt = new Date(newestJob.created_at)
         
         if (!lastJobsSeen || jobCreatedAt > new Date(lastJobsSeen)) {
