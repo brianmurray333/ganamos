@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Card, CardContent } from "@/components/ui/card"
 import { toast } from "@/components/ui/toast"
 import { ArrowLeft, X, QrCode, Delete, User, Wallet, ChevronDown, CheckCircle2 } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
@@ -159,8 +160,16 @@ function WithdrawPageContent() {
     return usdValue.toFixed(2)
   }
 
-  // Pre-populate recipient from URL params
+  // Pre-populate recipient from URL params: ?to=<username> (anyone, e.g.
+  // someone in your family) or ?recipient=<id> (your connected accounts)
   useEffect(() => {
+    const toUsername = searchParams.get('to')
+    if (toUsername && /^[a-z0-9_-]+$/i.test(toUsername)) {
+      setRecipient(toUsername)
+      setRecipientType("username")
+      fetchRecipientProfile(toUsername)
+      return
+    }
     const recipientId = searchParams.get('recipient')
     if (recipientId) {
       // Check in connected accounts first

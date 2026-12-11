@@ -80,6 +80,32 @@ describe('ganamos_ensure_family', () => {
     expect(rows).toHaveLength(0)
   })
 
+  it('a co-parent who already had their own family lands in the one they joined, with their kids', async () => {
+    const parentA = await seedUser({ name: 'Ana Rivera' })
+    const parentB = await seedUser({ name: 'Ben Rivera' })
+    const kidOfB = await seedUser()
+    await seedConnectedAccount(parentB.id, kidOfB.id)
+
+    // Both open Family before joining each other
+    const { data: familyA } = await getAuthenticatedClient(parentA.id).rpc('ganamos_ensure_family')
+    const { data: ownB } = await getAuthenticatedClient(parentB.id).rpc('ganamos_ensure_family')
+    expect(ownB).not.toBe(familyA)
+
+    // B is approved into A's family (as an admin of it would approve a join request)
+    await queryDB(
+      `INSERT INTO group_members (group_id, user_id, role, status) VALUES ($1, $2, 'member', 'approved')`,
+      [familyA, parentB.id]
+    )
+
+    const { data: nowB } = await getAuthenticatedClient(parentB.id).rpc('ganamos_ensure_family')
+    expect(nowB).toBe(familyA)
+    const kidRow = await queryDB('SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2', [familyA, kidOfB.id])
+    expect(kidRow).toHaveLength(1)
+    // B keeps the role they were approved with
+    const bRow = await queryOne<{ role: string }>('SELECT role FROM group_members WHERE group_id = $1 AND user_id = $2', [familyA, parentB.id])
+    expect(bRow!.role).toBe('member')
+  })
+
   it('a browser cannot create a family or turn a group into one', async () => {
     const user = await seedUser()
     const client = getAuthenticatedClient(user.id)

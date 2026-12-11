@@ -66,26 +66,32 @@ BEGIN
     RAISE EXCEPTION 'not signed in';
   END IF;
 
-  SELECT id INTO v_family FROM groups WHERE created_by = v_uid AND kind = 'family';
-
-  IF v_family IS NULL THEN
-    -- A child account belongs to its parent's family; it never makes one
-    IF EXISTS (SELECT 1 FROM connected_accounts WHERE connected_user_id = v_uid) THEN
-      SELECT g.id INTO v_family
-      FROM group_members gm JOIN groups g ON g.id = gm.group_id
-      WHERE gm.user_id = v_uid AND gm.status = 'approved' AND g.kind = 'family'
-      LIMIT 1;
-      RETURN v_family;
-    END IF;
-
-    -- Someone approved into another family (a co-parent) uses that one
+  -- A child account belongs to its parent's family; it never makes one
+  IF EXISTS (SELECT 1 FROM connected_accounts WHERE connected_user_id = v_uid) THEN
     SELECT g.id INTO v_family
     FROM group_members gm JOIN groups g ON g.id = gm.group_id
     WHERE gm.user_id = v_uid AND gm.status = 'approved' AND g.kind = 'family'
+    ORDER BY gm.created_at
     LIMIT 1;
-    IF v_family IS NOT NULL THEN
-      RETURN v_family;
-    END IF;
+    RETURN v_family;
+  END IF;
+
+  -- A family someone else made and approved the caller into (a co-parent)
+  -- wins over the caller's own: both parents may have opened Family before
+  -- one joined the other, and the joined household is the real one. The
+  -- caller's own kids join it too (an admin of it approved the caller).
+  SELECT g.id INTO v_family
+  FROM group_members gm JOIN groups g ON g.id = gm.group_id
+  WHERE gm.user_id = v_uid AND gm.status = 'approved' AND g.kind = 'family'
+    AND g.created_by <> v_uid
+  ORDER BY gm.created_at
+  LIMIT 1;
+
+  IF v_family IS NULL THEN
+    SELECT id INTO v_family FROM groups WHERE created_by = v_uid AND kind = 'family';
+  END IF;
+
+  IF v_family IS NULL THEN
 
     SELECT name INTO v_display FROM profiles WHERE id = v_uid;
     v_display := NULLIF(TRIM(v_display), '');
@@ -110,9 +116,11 @@ BEGIN
     RETURNING id INTO v_family;
   END IF;
 
-  -- The creator is an admin; their active kids are members
+  -- The creator is the family's admin (a co-parent keeps the role they were
+  -- approved with); the caller's active kids are members
   INSERT INTO group_members (group_id, user_id, role, status, created_at, updated_at)
-  VALUES (v_family, v_uid, 'admin', 'approved', v_now, v_now)
+  SELECT v_family, v_uid, 'admin', 'approved', v_now, v_now
+  WHERE EXISTS (SELECT 1 FROM groups WHERE id = v_family AND created_by = v_uid)
   ON CONFLICT (group_id, user_id) DO NOTHING;
 
   INSERT INTO group_members (group_id, user_id, role, status, created_at, updated_at)

@@ -106,7 +106,8 @@ export function FamilySheet({ open, onOpenChange }: { open: boolean; onOpenChang
   const sendTo = (m: Member) => {
     if (m.isYou) return
     onOpenChange(false)
-    router.push(`/wallet/withdraw?recipient=${m.id}`)
+    // By username: a co-parent or their kids aren't the caller's connected accounts
+    router.push(m.username ? `/wallet/withdraw?to=${encodeURIComponent(m.username)}` : `/wallet/withdraw?recipient=${m.id}`)
   }
 
   const kids = family?.members.filter((m) => m.role === "kid") ?? []

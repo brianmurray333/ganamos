@@ -60,10 +60,16 @@ export async function GET() {
       .select("user_id, role, status, profiles:user_id(id, name, username, avatar_url, balance)")
       .eq("group_id", familyId)
       .in("status", ["approved", "pending"]),
-    admin.from("connected_accounts").select("connected_user_id").eq("primary_user_id", family.created_by),
+    admin.from("group_members").select("user_id").eq("group_id", familyId).eq("status", "approved"),
   ])
+  // Kids: child accounts of the family's members (the creator's and a
+  // co-parent's), as connected_accounts records them
+  const parentIds = (kidLinks || []).map((m: any) => m.user_id as string)
+  const { data: childLinks } = parentIds.length
+    ? await admin.from("connected_accounts").select("connected_user_id").in("primary_user_id", parentIds)
+    : { data: [] as any[] }
 
-  const kidIds = new Set((kidLinks || []).map((k: any) => k.connected_user_id))
+  const kidIds = new Set((childLinks || []).map((k: any) => k.connected_user_id))
   const approved = (memberRows || []).filter((m: any) => m.status === "approved" && m.profiles)
   const kids = approved.filter((m: any) => kidIds.has(m.user_id)).map((m: any) => m.user_id as string)
 
@@ -74,6 +80,7 @@ export async function GET() {
         .select("id, title, reward, fixed_at, fixed_by")
         .in("fixed_by", kids)
         .eq("fixed", true)
+        .is("deleted_at", null)
         .order("fixed_at", { ascending: false })
     : { data: [] as any[] }
 
@@ -111,6 +118,7 @@ export async function GET() {
     .from("posts")
     .select("id, title, reward, fixed, fixed_by, under_review, created_at")
     .eq("group_id", familyId)
+    .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .limit(20)
 
