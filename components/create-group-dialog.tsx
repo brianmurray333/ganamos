@@ -46,23 +46,28 @@ export function CreateGroupDialog({ open, onOpenChange, userId, onSuccess }: Cre
       const inviteCode = generateInviteCode()
       const now = new Date().toISOString()
 
-      // Generate a unique 4-character group code
-      const groupCode = generateGroupCode()
-
-      // Create the group
-      const { data: groupData, error: groupError } = await supabase
-        .from("groups")
-        .insert({
-          name,
-          description: description || null,
-          created_by: userId,
-          created_at: now,
-          updated_at: now,
-          invite_code: inviteCode,
-          group_code: groupCode,
-        })
-        .select()
-        .single()
+      // Create the group with a random 4-character code; other groups' codes
+      // aren't readable, so a clash shows up as a unique violation: try again
+      let groupData: any = null
+      let groupError: any = null
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const result = await supabase
+          .from("groups")
+          .insert({
+            name,
+            description: description || null,
+            created_by: userId,
+            created_at: now,
+            updated_at: now,
+            invite_code: attempt === 0 ? inviteCode : generateInviteCode(),
+            group_code: generateGroupCode(),
+          })
+          .select()
+          .single()
+        groupData = result.data
+        groupError = result.error
+        if (!groupError || groupError.code !== "23505") break
+      }
 
       if (groupError) {
         throw groupError

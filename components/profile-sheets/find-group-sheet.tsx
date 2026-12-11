@@ -60,21 +60,20 @@ export function FindGroupSheet({
     setError("")
     setResult(null)
     try {
-      const { data: group, error: groupError } = await supabase
-        .from("groups")
-        .select("id, name, description, group_code")
-        .eq("group_code", code)
-        .single()
-      if (groupError || !group) {
+      // Groups are readable only by members; look this one up by its code
+      const { data: rows, error: lookupError } = await supabase.rpc("ganamos_group_preview", { p_group_code: code })
+      const group = rows?.[0]
+      if (lookupError || !group) {
         setError("Group not found. Please check the code and try again.")
         return
       }
-      const { count } = await supabase
-        .from("group_members")
-        .select("*", { count: "exact", head: true })
-        .eq("group_id", group.id)
-        .eq("status", "approved")
-      setResult({ ...group, memberCount: count || 0 })
+      setResult({
+        id: group.id,
+        name: group.name,
+        description: group.description,
+        group_code: code,
+        memberCount: Number(group.member_count) || 0,
+      })
     } catch (e) {
       console.error("Error searching for group:", e)
       setError("An error occurred while searching. Please try again.")

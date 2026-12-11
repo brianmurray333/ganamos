@@ -92,11 +92,13 @@ function AlexaGroupSelectContent() {
     setSearchResult(null)
 
     try {
-      const { data: groupData, error: groupError } = await supabase
-        .from("groups")
-        .select("id, name, description, group_code")
-        .eq("group_code", searchCode.toUpperCase())
-        .single()
+      // Groups are readable only by members; look this one up by its code
+      const { data: rows, error: groupError } = await supabase.rpc("ganamos_group_preview", {
+        p_group_code: searchCode.toUpperCase(),
+      })
+      const groupData = rows?.[0]
+        ? { id: rows[0].id, name: rows[0].name, description: rows[0].description, group_code: searchCode.toUpperCase() }
+        : null
 
       if (groupError || !groupData) {
         setSearchError("Group not found. Please check the code and try again.")

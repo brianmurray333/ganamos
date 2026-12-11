@@ -198,6 +198,7 @@ export interface Database {
           updated_at: string
           invite_code: string
           group_code: string
+          kind: "group" | "family"
         }
         Insert: {
           id?: string
@@ -589,6 +590,14 @@ export interface Database {
       }
     }
     Functions: {
+      ganamos_group_preview: {
+        Args: { p_group_id?: string; p_group_code?: string; p_invite_code?: string }
+        Returns: { id: string; name: string; description: string | null; kind: string; member_count: number }[]
+      }
+      ganamos_ensure_family: {
+        Args: Record<string, never>
+        Returns: string | null
+      }
       create_post_atomic: {
         Args: {
           p_post_id: string
