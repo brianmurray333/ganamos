@@ -612,10 +612,11 @@ export function ReviewsSheet({
 
 /** Round counter button for the home header; renders nothing when empty. */
 export function PendingReviewsButton({ className = "" }: { className?: string }) {
-  const { count, waiting, hasAny, openList } = usePendingReviews()
+  const { count, waiting, openList } = usePendingReviews()
   const waitingCount = waiting.length
-  // Stays reachable for older items too; only recent ones get a badge
-  if (!count && !waitingCount && !hasAny) return null
+  // Only when there's something recent to look at (with its badge); items
+  // older than 30 days alone don't bring the button back
+  if (!count && !waitingCount) return null
   // Red: fixes waiting on me (action needed). Amber: my fixes waiting on others.
   const badge = count || waitingCount
   const label = [
