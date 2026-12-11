@@ -79,6 +79,15 @@ describe('game time', () => {
     expect(body.gameBonusMin).toBe(15)
   })
 
+  it("a parent's own pet is never limited", async () => {
+    const { parent, familyId } = await familyWithPet()
+    authState.userId = parent.id
+    await setTime({ familyId, action: 'limit', minutes: 15 })
+    const parentPet = await seedDevice(parent.id)
+    const res = await report(parentPet.id, { day: today, seconds: 60 })
+    expect((await res.json()).gameLimitMin).toBe(0)
+  })
+
   it('a kid cannot change game time', async () => {
     const { kid, familyId } = await familyWithPet()
     authState.userId = kid.id

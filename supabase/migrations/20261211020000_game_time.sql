@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS game_time_daily (
 );
 
 ALTER TABLE game_time_daily ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON game_time_daily FROM PUBLIC, anon, authenticated;
 
 -- Record a pet's total for a day, keeping the highest seen (a retry or a
 -- reset pet never lowers it). Called by the server for the device's owner.
