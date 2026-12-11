@@ -356,7 +356,10 @@ export function FamilySection({
             className={`relative flex flex-col items-center space-y-2 p-2 rounded-lg transition-colors focus:outline-none animate-in fade-in duration-500 touch-manipulation select-none ${
               editMode 
                 ? 'cursor-default' 
-                : 'hover:bg-gray-50 dark:hover:bg-gray-800'
+                // Hover only where there is a real pointer: on a phone, a tap or a scroll
+                // that starts on a tile left iOS's sticky hover lit until the next tap.
+                // A touch gets a quick press flash that fades out instead.
+                : 'active:bg-gray-100 dark:active:bg-gray-800 active:duration-0 [@media(hover:hover)]:hover:bg-gray-50 dark:[@media(hover:hover)]:hover:bg-gray-800'
             }`}
           >
             {/* Remove button - only in edit mode */}
@@ -408,7 +411,7 @@ export function FamilySection({
         {showAddButton && (
           <button
             onClick={onAddAccount}
-            className="flex flex-col items-center space-y-2 p-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors focus:outline-none"
+            className="flex flex-col items-center space-y-2 p-2 rounded-lg transition-colors active:bg-gray-100 dark:active:bg-gray-800 active:duration-0 duration-300 [@media(hover:hover)]:hover:bg-gray-50 dark:[@media(hover:hover)]:hover:bg-gray-800 focus:outline-none"
           >
             {/* Dotted Circle with Plus */}
             <div className="relative w-12 h-12 rounded-full border-2 border-dashed border-gray-300 dark:border-gray-700 flex items-center justify-center">
