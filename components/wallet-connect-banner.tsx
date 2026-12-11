@@ -61,9 +61,6 @@ export function WalletConnectBanner({ onConnect, onDismiss }: WalletConnectBanne
               Connect Wallet
               <ChevronRight className="h-3.5 w-3.5 ml-1" />
             </Button>
-            <span className="text-xs text-gray-500 dark:text-gray-500">
-              Works with Alby, Zeus, Mutiny & more
-            </span>
           </div>
         </div>
       </div>
