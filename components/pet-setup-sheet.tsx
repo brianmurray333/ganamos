@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import { ChevronLeft, Heart, Package, Wifi, Zap } from "lucide-react"
+import { Bitcoin, ChevronLeft, Gamepad2, HandCoins, Package, Wifi } from "lucide-react"
 import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -164,13 +164,15 @@ export function PetSetupSheet({
                 </div>
                 <div className="space-y-phi-3">
                   {[
-                    { icon: <Heart className="h-6 w-6 text-green-600" />, bg: "bg-green-100", text: "Your pet reacts when you earn or spend sats" },
-                    { icon: <Zap className="h-6 w-6 text-blue-600" />, bg: "bg-blue-100", text: "Kids learn Bitcoin concepts through play" },
-                    { icon: <Wifi className="h-6 w-6 text-purple-600" />, bg: "bg-purple-100", text: "Carry Bitcoin everywhere as a physical reminder" },
+                    // The app's three colours: green for earning, bitcoin orange for the
+                    // bitcoin itself, purple for the pet and play
+                    { icon: <HandCoins className="h-6 w-6 text-green-600 dark:text-green-500" />, bg: "bg-green-500/15", text: "Earn sats by doing jobs" },
+                    { icon: <Bitcoin className="h-6 w-6 text-[#F7931A]" />, bg: "bg-[#F7931A]/15", text: "Bitcoin you can hold" },
+                    { icon: <Gamepad2 className="h-6 w-6 text-purple-600 dark:text-purple-400" />, bg: "bg-purple-500/15", text: "Feed your pet, play games" },
                   ].map((f) => (
                     <div key={f.text} className="flex items-center gap-4">
                       <span className={cn("flex h-12 w-12 shrink-0 items-center justify-center rounded-full", f.bg)}>{f.icon}</span>
-                      <p className="text-lg leading-snug">{f.text}</p>
+                      <p className="text-lg">{f.text}</p>
                     </div>
                   ))}
                 </div>
