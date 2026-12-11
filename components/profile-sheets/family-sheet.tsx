@@ -44,6 +44,15 @@ type Family = {
   pending: { requestId: string; name: string | null; avatarUrl: string | null }[]
   rewards: { id: string; title: string; reward: number; kid: string | null; fixedAt: string }[]
   activity: { id: string; who: string | null; verb: string; title: string | null; reward: number | null; postId: string | null; at: string }[]
+  gameTime: { limitMinutes: number | null; day: string | null; kids: Record<string, { seconds: number; bonusMinutes: number }> }
+}
+
+const GAME_CHOICES: (number | null)[] = [null, 15, 30, 45, 60, 90]
+
+/** Today in the phone's time zone, as the pet names its day */
+function localDay() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
 
 const firstName = (name: string | null) => (name || "").split(" ")[0] || "Someone"
@@ -105,7 +114,7 @@ export function FamilySheet({
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    fetch("/api/family")
+    fetch(`/api/family?day=${localDay()}`)
       .then((r) => r.json())
       .then((data) => {
         if (cancelled) return
@@ -164,6 +173,55 @@ export function FamilySheet({
       setReloadKey((k) => k + 1)
     } catch (e: any) {
       toast.error("Couldn't update the family", { description: e?.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const setGameLimit = async (minutes: number | null) => {
+    if (!family) return
+    setBusy(true)
+    try {
+      const res = await fetch("/api/family/game-time", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ familyId: family.id, action: "limit", minutes }),
+      })
+      const data = await res.json()
+      if (!data.success) throw new Error(data.error)
+      setFamily((f) => (f ? { ...f, gameTime: { ...f.gameTime, limitMinutes: minutes } } : f))
+    } catch (e: any) {
+      toast.error("Couldn't save game time", { description: e?.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const addGameBonus = async (kid: Member) => {
+    if (!family) return
+    setBusy(true)
+    try {
+      const res = await fetch("/api/family/game-time", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ familyId: family.id, action: "bonus", kidId: kid.id, day: localDay() }),
+      })
+      const data = await res.json()
+      if (!data.success) throw new Error(data.error)
+      setFamily((f) =>
+        f
+          ? {
+              ...f,
+              gameTime: {
+                ...f.gameTime,
+                kids: { ...f.gameTime.kids, [kid.id]: { seconds: f.gameTime.kids[kid.id]?.seconds ?? 0, bonusMinutes: data.bonusMinutes } },
+              },
+            }
+          : f,
+      )
+      toast.success(`+15 min for ${firstName(kid.name)} today`)
+    } catch (e: any) {
+      toast.error("Couldn't add time", { description: e?.message })
     } finally {
       setBusy(false)
     }
@@ -294,6 +352,76 @@ export function FamilySheet({
                     kids.map(row)
                   )}
                 </section>
+
+                {kids.length > 0 && (
+                  <section className="space-y-phi-2">
+                    <h3 className="text-lg font-semibold">Game time</h3>
+                    <p className="text-phi-sm text-muted-foreground">
+                      A daily limit on games for every kid&apos;s pet. Feeding and jobs are never limited, and a game in progress is never cut off.
+                    </p>
+                    {family.isAdmin ? (
+                      <div role="radiogroup" aria-label="Daily game time" className="grid grid-cols-6 gap-1.5">
+                        {GAME_CHOICES.map((m) => {
+                          const on = family.gameTime.limitMinutes === m
+                          return (
+                            <button
+                              key={m ?? "off"}
+                              type="button"
+                              role="radio"
+                              aria-checked={on}
+                              disabled={busy}
+                              onClick={() => setGameLimit(m)}
+                              className={cn(
+                                "h-11 rounded-[13px] border-2 text-sm font-semibold transition-colors",
+                                on ? "border-primary bg-primary/10 text-primary" : "border-border hover:border-muted-foreground/40",
+                              )}
+                            >
+                              {m === null ? "Off" : m}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    ) : (
+                      <p className="font-medium">{family.gameTime.limitMinutes ? `${family.gameTime.limitMinutes} min a day` : "No limit"}</p>
+                    )}
+                    {family.gameTime.limitMinutes !== null &&
+                      kids.map((k) => {
+                        const t = family.gameTime.kids[k.id] ?? { seconds: 0, bonusMinutes: 0 }
+                        const allowed = (family.gameTime.limitMinutes ?? 0) + t.bonusMinutes
+                        const used = Math.min(Math.round(t.seconds / 60), allowed)
+                        const pct = allowed > 0 ? Math.min(100, (t.seconds / 60 / allowed) * 100) : 0
+                        return (
+                          <div key={k.id} className="flex items-center gap-3 rounded-[13px] border p-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-baseline justify-between gap-2">
+                                <p className="truncate font-medium">{firstName(k.name)}</p>
+                                <p className="whitespace-nowrap text-phi-sm text-muted-foreground">
+                                  {used} of {allowed} min today
+                                </p>
+                              </div>
+                              <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+                                <div
+                                  className={cn("h-full rounded-full", pct >= 85 ? "bg-amber-500" : "bg-primary")}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                            {family.isAdmin && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => addGameBonus(k)}
+                                aria-label={`Give ${firstName(k.name)} 15 more minutes today`}
+                                className="h-9 whitespace-nowrap rounded-full bg-muted px-3 text-sm font-medium transition-colors hover:bg-muted/70"
+                              >
+                                +15 min
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
+                  </section>
+                )}
 
                 <section className="space-y-phi-2">
                   <div role="tablist" aria-label="Family history" className="grid grid-cols-2 rounded-full bg-muted p-1">

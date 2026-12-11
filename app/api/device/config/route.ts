@@ -1,4 +1,5 @@
 import { claimGameSecret, consumedPairingCode } from "@/lib/game-rooms"
+import { familyGameLimitFor, gameDayFor, isUsableGameDay } from "@/lib/game-time"
 import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter"
@@ -460,6 +461,24 @@ export async function GET(request: NextRequest) {
     }
 
     if (gameSecretAccepted !== undefined) config.gameSecretAccepted = gameSecretAccepted
+
+    // Game time: the family's daily limit and this kid's total for the pet's
+    // local day (X-Game-Day). Sent only when the family has a limit, so a pet
+    // without one (or older firmware) behaves as before.
+    try {
+      const limit = await familyGameLimitFor(supabase, device.user_id)
+      if (limit?.minutes) {
+        const gameDay = request.headers.get("x-game-day")
+        const today = isUsableGameDay(gameDay) ? await gameDayFor(supabase, device.user_id, gameDay) : null
+        config.gameLimitMin = limit.minutes
+        config.gameBonusMin = today?.bonusMinutes ?? 0
+        config.gameSecondsToday = today?.seconds ?? 0
+      } else {
+        config.gameLimitMin = 0
+      }
+    } catch (e) {
+      console.error("[Device Config] game time lookup failed:", e)
+    }
 
     // Return device configuration and user data with explicit no-cache headers
     const response = NextResponse.json({

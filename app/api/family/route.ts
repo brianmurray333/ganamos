@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { isUsableGameDay } from "@/lib/game-time"
 import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
 import { createServerSupabaseClient } from "@/lib/supabase"
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic"
  *
  * Balances are returned for the kids only, never for the other adults.
  */
-export async function GET() {
+export async function GET(request: Request) {
   const supabase = createRouteHandlerClient({ cookies })
   const {
     data: { user },
@@ -47,7 +48,7 @@ export async function GET() {
 
   const { data: family } = await admin
     .from("groups")
-    .select("id, name, created_by, invite_code")
+    .select("id, name, created_by, invite_code, game_minutes_per_day")
     .eq("id", familyId)
     .single()
   if (!family) {
@@ -142,6 +143,20 @@ export async function GET() {
 
   const nameOf = new Map(members.map((m: any) => [m.id, m.name]))
 
+  // Game time for the phone's local day (?day=YYYY-MM-DD): each kid's minutes
+  // played and any "+15 min today"
+  const day = new URL(request.url).searchParams.get("day")
+  const { data: gameRows } =
+    kidIds.length && isUsableGameDay(day)
+      ? await admin.from("game_time_daily").select("user_id, seconds, bonus_minutes").in("user_id", kidIds).eq("day", day)
+      : { data: [] as any[] }
+  const gameToday = Object.fromEntries(
+    kidIds.map((id) => {
+      const r = (gameRows || []).find((g: any) => g.user_id === id)
+      return [id, { seconds: r?.seconds ?? 0, bonusMinutes: r?.bonus_minutes ?? 0 }]
+    }),
+  )
+
   const activityVerb: Record<string, string> = {
     post: "posted",
     post_created: "posted",
@@ -158,6 +173,7 @@ export async function GET() {
       // The family link lets someone ask to join; only parents can share it
       inviteCode: isAdmin ? family.invite_code : null,
       members,
+      gameTime: { limitMinutes: (family as any).game_minutes_per_day ?? null, day: isUsableGameDay(day) ? day : null, kids: gameToday },
       // Parents waiting to join, for a parent to approve or decline
       pending: isAdmin
         ? (memberRows || [])
