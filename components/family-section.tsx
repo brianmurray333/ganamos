@@ -1,10 +1,11 @@
 "use client"
 
 import { openSendSats } from "@/components/send-sats-sheet"
-import { useState, useEffect, useRef, useCallback } from "react"
+import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
-import { Plus, User, X } from "lucide-react"
+import { Plus, User } from "lucide-react"
+import { FavoritePersonSheet, type FavoritePerson } from "@/components/favorite-person-sheet"
 import { useAuth } from "@/components/auth-provider"
 import { formatSatsValue } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -14,8 +15,6 @@ import type { Profile } from "@/lib/database.types"
 
 type AddedMember = { id: string; username: string; name: string; avatar_url: string | null }
 
-// Long-press duration in milliseconds
-const LONG_PRESS_DURATION = 500
 
 interface FamilySectionProps {
   onAddAccount: () => void
@@ -38,11 +37,9 @@ export function FamilySection({
   const router = useRouter()
   const [hasLoadedAccounts, setHasLoadedAccounts] = useState(false)
   const [familyMembers, setFamilyMembers] = useState<Profile[]>([])
-  const [editMode, setEditMode] = useState(false)
+  // The tile tapped: its mini profile sheet is open
+  const [selected, setSelected] = useState<FavoritePerson | null>(null)
   const supabase = createBrowserSupabaseClient()
-  const containerRef = useRef<HTMLDivElement>(null)
-  const longPressTimerRef = useRef<NodeJS.Timeout | null>(null)
-  const isLongPressRef = useRef(false)
   
   // Load cached family count directly from localStorage
   const [cachedFamilyCount, setCachedFamilyCount] = useState(() => {
@@ -59,73 +56,6 @@ export function FamilySection({
     return 0;
   });
 
-  // Long-press handlers for entering edit mode
-  const handlePointerDown = useCallback((e: React.PointerEvent) => {
-    // Only trigger on primary button (left click / touch)
-    if (e.button !== 0) return;
-    
-    isLongPressRef.current = false;
-    
-    longPressTimerRef.current = setTimeout(() => {
-      isLongPressRef.current = true;
-      setEditMode(true);
-      // Haptic feedback on mobile if available
-      if (navigator.vibrate) {
-        navigator.vibrate(50);
-      }
-    }, LONG_PRESS_DURATION);
-  }, []);
-
-  const handlePointerUp = useCallback(() => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  }, []);
-
-  const handlePointerLeave = useCallback(() => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  }, []);
-
-  const handlePointerCancel = useCallback(() => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  }, []);
-
-  // Cleanup timer on unmount
-  useEffect(() => {
-    return () => {
-      if (longPressTimerRef.current) {
-        clearTimeout(longPressTimerRef.current);
-      }
-    };
-  }, []);
-
-  // Handle click outside to exit edit mode
-  useEffect(() => {
-    if (!editMode) return;
-
-    const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setEditMode(false);
-      }
-    };
-
-    // Add listener with a small delay to avoid immediate trigger
-    const timer = setTimeout(() => {
-      document.addEventListener('mousedown', handleClickOutside);
-    }, 100);
-
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [editMode]);
 
   // Fetch family_members (quick contacts added via Find by Username or QR scan)
   useEffect(() => {
@@ -230,64 +160,35 @@ export function FamilySection({
     }
   }, [connectedAccounts, familyMembers, cachedFamilyCount])
 
-  // Handle child account tap - navigate to send sats page (unless in edit mode or long-press)
-  const handleChildAccountTap = (childAccount: Profile) => {
-    if (viewingAsKid) {
-      // Not all of the family are the signed-in parent's connected accounts,
-      // so pick the recipient by username where there is one
-      openSendSats(childAccount.username ? { to: childAccount.username } : { recipientId: childAccount.id })
-      return
-    }
-    // Don't navigate if in edit mode
-    if (editMode) return;
-    // Don't navigate if this was a long-press (which just entered edit mode)
-    if (isLongPressRef.current) {
-      isLongPressRef.current = false;
-      return;
-    }
-    openSendSats({ recipientId: childAccount.id })
+  // Tap: the person's mini profile (send sats, switch to a child's account,
+  // remove from favorites). No long-press: a scroll that started on a tile
+  // used to slip into an edit mode.
+  const handleTileTap = (account: Profile) => {
+    setSelected({
+      id: account.id,
+      name: account.name,
+      username: account.username,
+      avatar_url: account.avatar_url,
+      balance: typeof account.balance === "number" ? account.balance : -1,
+    })
   }
+  const connectedIds = new Set((connectedAccounts || []).filter(Boolean).map((a) => a.id))
+  const favoriteIds = new Set(familyMembers.map((m) => m.id))
 
-  // Handle remove family member
-  const handleRemoveMember = async (member: Profile, e: React.MouseEvent) => {
-    e.stopPropagation(); // Prevent triggering the parent button click
-    
-    const memberName = member.name?.split(' ')[0] || 'this member';
-    
-    // Show confirmation toast
-    toast(`Remove ${memberName} from family?`, {
-      action: {
-        label: 'Remove',
-        onClick: async () => {
-          try {
-            // Delete from family_members table
-            const { error } = await supabase
-              .from('family_members')
-              .delete()
-              .eq('user_id', user?.id)
-              .eq('member_id', member.id);
-            
-            if (error) {
-              console.error('Error removing family member:', error);
-              toast.error('Failed to remove family member');
-              return;
-            }
-            
-            // Remove from local state
-            setFamilyMembers(prev => prev.filter(m => m.id !== member.id));
-            toast.success(`${memberName} removed from family`);
-          } catch (err) {
-            console.error('Error removing family member:', err);
-            toast.error('Failed to remove family member');
-          }
-        },
-      },
-      cancel: {
-        label: 'Cancel',
-        onClick: () => {},
-      },
-    });
-  };
+  // Take someone you added off your favorites (family_members). Your own kids
+  // aren't removed here: they're on the card because they're your kids.
+  const removeFavorite = async (person: FavoritePerson): Promise<boolean> => {
+    if (!user) return false
+    const { error } = await supabase.from('family_members').delete().eq('user_id', user.id).eq('member_id', person.id)
+    if (error) {
+      console.error('Error removing favorite:', error)
+      toast.error('Failed to remove from favorites')
+      return false
+    }
+    setFamilyMembers((prev) => prev.filter((m) => m.id !== person.id))
+    toast.success(`${person.name?.split(' ')[0] || 'They'} removed from favorites`)
+    return true
+  }
 
   // Format balance with k for thousands
   const formatBalance = (balance: number): string => {
@@ -321,59 +222,31 @@ export function FamilySection({
     .sort((a, b) => (b.balance || 0) - (a.balance || 0))
 
   // Only show Add button after accounts have loaded (and not in edit mode)
-  const showAddButton = hasLoadedAccounts && !editMode && !viewingAsKid;
+  const showAddButton = hasLoadedAccounts && !viewingAsKid;
 
   // Empty state: show centered "Add family members" tile
   const isEmpty = sortedAccounts.length === 0;
 
   return (    
-    <div 
-      ref={containerRef}
-      className={`transition-colors ${
-        embedded 
+    <div
+      className={
+        embedded
           ? 'mt-4' // Minimal styling when embedded in profile card
-          : 'mt-4 mb-4 p-4 border rounded-lg' // Full standalone styling
-      } ${
-        editMode 
-          ? 'border-red-500/50 dark:border-red-500/50 bg-red-500/5' 
-          : embedded ? '' : 'dark:border-gray-800'
-      }`}
+          : 'mt-4 mb-4 p-4 border rounded-lg dark:border-gray-800' // Full standalone styling
+      }
     >
-      {editMode && (
-        <div className="text-xs text-red-500 mb-3 text-center">
-          Tap the X to remove • Tap outside to exit
-        </div>
-      )}
       <div className="grid grid-cols-4 gap-y-4">
         {sortedAccounts.map((account) => (
           <button
             key={account.id}
-            onClick={() => handleChildAccountTap(account)}
-            onPointerDown={viewingAsKid ? undefined : handlePointerDown}
-            onPointerUp={handlePointerUp}
-            onPointerLeave={handlePointerLeave}
-            onPointerCancel={handlePointerCancel}
-            className={`relative flex flex-col items-center space-y-2 p-2 rounded-lg transition-colors focus:outline-none animate-in fade-in duration-500 touch-manipulation select-none ${
-              editMode 
-                ? 'cursor-default' 
-                // Hover only where there is a real pointer: on a phone, a tap or a scroll
-                // that starts on a tile left iOS's sticky hover lit until the next tap.
-                // A touch gets a quick press flash that fades out instead.
-                : 'active:bg-gray-100 dark:active:bg-gray-800 active:duration-0 [@media(hover:hover)]:hover:bg-gray-50 dark:[@media(hover:hover)]:hover:bg-gray-800'
-            }`}
+            onClick={() => handleTileTap(account)}
+            // Hover only where there is a real pointer: on a phone, a tap or a scroll
+            // that starts on a tile left iOS's sticky hover lit until the next tap.
+            // A touch gets a quick press flash that fades out instead.
+            className="relative flex flex-col items-center space-y-2 p-2 rounded-lg transition-colors focus:outline-none animate-in fade-in duration-500 touch-manipulation select-none active:bg-gray-100 dark:active:bg-gray-800 active:duration-0 [@media(hover:hover)]:hover:bg-gray-50 dark:[@media(hover:hover)]:hover:bg-gray-800"
           >
-            {/* Remove button - only in edit mode */}
-            {editMode && (
-              <div
-                onClick={(e) => handleRemoveMember(account, e)}
-                className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center cursor-pointer hover:bg-red-600 transition-colors animate-in zoom-in duration-200 z-10"
-              >
-                <X className="h-3 w-3 text-white" />
-              </div>
-            )}
-            
             {/* Avatar */}
-            <Avatar className={`w-12 h-12 ${editMode ? 'animate-pulse' : ''}`}>
+            <Avatar className="w-12 h-12">
               <AvatarImage 
                 src={account.avatar_url ?? undefined} 
                 alt={account.name || "Family member"}
@@ -428,13 +301,14 @@ export function FamilySection({
           </button>
         )}
 
-        {/* Show message if in edit mode with no members */}
-        {editMode && sortedAccounts.length === 0 && (
-          <div className="text-sm text-muted-foreground text-center py-4 w-full">
-            No family members to edit
-          </div>
-        )}
       </div>
+      <FavoritePersonSheet
+        person={selected}
+        onOpenChange={(o) => !o && setSelected(null)}
+        canSwitch={!!selected && connectedIds.has(selected.id)}
+        canRemove={!viewingAsKid && !!selected && favoriteIds.has(selected.id) && !connectedIds.has(selected.id)}
+        onRemove={removeFavorite}
+      />
     </div>
   )
 }
