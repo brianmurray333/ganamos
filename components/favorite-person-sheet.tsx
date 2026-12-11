@@ -69,7 +69,7 @@ export function FavoritePersonSheet({
         onDismiss={() => !switching && onOpenChange(false)}
         aria-describedby={undefined}
         header={
-          <div className="flex flex-col items-center gap-2 px-5 pb-4 pt-2 text-center">
+          <div className="flex flex-col items-center gap-2 px-5 pb-4 pt-6 text-center">
             <Avatar className="h-20 w-20">
               <AvatarImage src={p?.avatar_url ?? undefined} alt={p?.name || "Favorite"} className="object-cover" />
               <AvatarFallback>{(p?.name || "?").charAt(0)}</AvatarFallback>
