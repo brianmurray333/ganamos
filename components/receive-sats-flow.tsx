@@ -50,6 +50,9 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
   // Auto-generate invoice on page load
   const initialInvoiceGenerated = useRef(false)
   const checkIntervalRef = useRef<NodeJS.Timeout | null>(null)
+  // "Payment received", then done a few seconds later; cancelled if the flow
+  // closes first, so it can't close a Receive opened again in the meantime
+  const doneTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
   // Check if user is authenticated
   useEffect(() => {
@@ -89,12 +92,16 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [depositTarget])
 
-  // Cleanup interval on unmount
+  // Cleanup interval (and the pending "done") on unmount
   useEffect(() => {
     return () => {
       if (checkIntervalRef.current) {
         clearInterval(checkIntervalRef.current)
         checkIntervalRef.current = null
+      }
+      if (doneTimeoutRef.current) {
+        clearTimeout(doneTimeoutRef.current)
+        doneTimeoutRef.current = null
       }
     }
   }, [])
@@ -240,7 +247,7 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
           // Refresh profile to get updated balance from server
           await refreshProfile()
 
-          setTimeout(() => onReceived(), 3000)
+          doneTimeoutRef.current = setTimeout(() => onReceived(), 3000)
         } catch (error) {
           console.error("Error refreshing profile:", error)
         }
