@@ -1,6 +1,6 @@
 "use client"
 
-import { Plus, Search } from "lucide-react"
+import { Search } from "lucide-react"
 import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
 import { Button } from "@/components/ui/button"
 import { GroupsList } from "@/components/groups-list"
@@ -49,9 +49,8 @@ export function GroupsSheet({
           {open && userId && <GroupsList key={refreshKey} userId={userId} onSelect={onSelect} />}
         </div>
         {/* Docked: always in reach, whatever the list's length */}
-        <div className="shrink-0 border-t bg-background px-5 pb-phi-2 pt-phi-3">
-          <Button size="xl" className="w-full" onClick={onCreate}>
-            <Plus className="mr-2 h-5 w-5" />
+        <div className="shrink-0 bg-background px-5 pb-phi-2 pt-phi-3">
+          <Button size="xl" variant="outline" className="w-full" onClick={onCreate}>
             Create group
           </Button>
         </div>
