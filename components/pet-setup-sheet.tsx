@@ -1,0 +1,299 @@
+"use client"
+
+/**
+ * Setting up a Satoshi Pet, as one sheet over the profile that steps forward:
+ * intro, choose the pet, name it, then pair it. Pairing (get the pet online,
+ * enter its code) opens ConnectPetSheet on top. The back arrow steps back;
+ * the X closes the whole thing.
+ *
+ * Opened with fromPet (the pet's own Wi-Fi page sent the phone here), the
+ * pet is already online: it skips the intro and opens pairing as soon as the
+ * pet has a name.
+ */
+
+import { useEffect, useRef, useState } from "react"
+import { ChevronLeft, Heart, Package, Wifi, Zap } from "lucide-react"
+import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { toast } from "@/components/ui/toast"
+import { PetIcon } from "@/components/icons/pet-icon"
+import { useAuth } from "@/components/auth-provider"
+import { ConnectPetSheet, PAIRING_CODE_LENGTH } from "@/components/connect-pet-sheet"
+import { PET_TYPES, type PetType } from "@/lib/pet-types"
+import { SATOSHI_PET_STORE_URL } from "@/lib/pet-order-constants"
+import { cn } from "@/lib/utils"
+import { SheetCornerButton, SheetHeader } from "./profile-sheets/sheet-header"
+
+type Step = "intro" | "choose" | "name" | "pair"
+
+const TITLES: Record<Step, string> = {
+  intro: "Satoshi Pet",
+  choose: "Choose your pet",
+  name: "Name your pet",
+  pair: "Connect your pet",
+}
+
+const BACK: Partial<Record<Step, Step>> = { choose: "intro", name: "choose", pair: "name" }
+
+function PetCircle({ type, children }: { type: string; children?: React.ReactNode }) {
+  return (
+    <div className="relative mx-auto h-32 w-32">
+      {children}
+      <div className="relative z-10 flex h-32 w-32 items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-blue-500">
+        <PetIcon type={type} size={80} color="white" strokeWidth={1.5} />
+      </div>
+    </div>
+  )
+}
+
+export function PetSetupSheet({
+  open,
+  onOpenChange,
+  fromPet = false,
+  onPaired,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Sent here from the pet's Wi-Fi page: it's online already */
+  fromPet?: boolean
+  /** A pet was paired: reload it on the profile */
+  onPaired: () => void
+}) {
+  const { activeUserId, user, accountResolved } = useAuth()
+  const [step, setStep] = useState<Step>("intro")
+  const [petType, setPetType] = useState<PetType>("cat")
+  const [petName, setPetName] = useState("")
+  const [code, setCode] = useState("")
+  const [showPair, setShowPair] = useState(false)
+  const [isConnecting, setIsConnecting] = useState(false)
+  const [codeError, setCodeError] = useState<string | null>(null)
+  const [replacePetName, setReplacePetName] = useState<string | null>(null)
+  const autoOpenedPair = useRef(false)
+
+  // Start over each time it opens
+  useEffect(() => {
+    if (!open) return
+    setStep(fromPet ? "choose" : "intro")
+    setPetType("cat")
+    setPetName("")
+    setCode("")
+    setCodeError(null)
+    setReplacePetName(null)
+    autoOpenedPair.current = false
+  }, [open, fromPet])
+
+  // From the pet: it's online, so go straight to the code once it has a name
+  useEffect(() => {
+    if (open && fromPet && step === "pair" && !autoOpenedPair.current) {
+      autoOpenedPair.current = true
+      setShowPair(true)
+    }
+  }, [open, fromPet, step])
+
+  const connect = async (replace = false) => {
+    if (code.length !== PAIRING_CODE_LENGTH || !petName.trim()) return
+    // Whose pet this becomes isn't known until a restored "viewing as"
+    // account is verified
+    if (user && !accountResolved) {
+      toast.error("One moment", { description: "Still loading your account. Please try again." })
+      return
+    }
+    setIsConnecting(true)
+    setCodeError(null)
+    try {
+      const response = await fetch("/api/device/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deviceCode: code.toUpperCase(),
+          petName: petName.trim(),
+          petType,
+          targetUserId: activeUserId || user?.id || null,
+          replace,
+        }),
+      })
+      const result = await response.json()
+      if (result.success) {
+        setReplacePetName(null)
+        toast.success("Pet connected!", { description: result.message })
+        setShowPair(false)
+        onOpenChange(false)
+        onPaired()
+      } else if (response.status === 409 && result.code === "HAS_PET") {
+        // Each account has one pet: confirm before replacing it
+        setReplacePetName(result.existingPetName || "your current pet")
+      } else if (response.status === 400 || response.status === 409) {
+        // Wrong code, or a pet that's someone else's: say so under the field
+        setReplacePetName(null)
+        setCodeError(result.error || "That code didn't work. Check the pet's screen and try again.")
+      } else {
+        setReplacePetName(null)
+        toast.error("Couldn't connect", { description: result.error })
+      }
+    } catch {
+      toast.error("Couldn't connect", { description: "Please try again." })
+    } finally {
+      setIsConnecting(false)
+    }
+  }
+
+  const back = BACK[step]
+  const next = () => setStep(step === "intro" ? "choose" : step === "choose" ? "name" : "pair")
+
+  return (
+    <>
+      <BottomSheet open={open} onOpenChange={onOpenChange}>
+        <BottomSheetContent
+          onDismiss={() => onOpenChange(false)}
+          className="h-[calc(var(--sheet-vh,100dvh)*0.92)]"
+          header={<SheetHeader title={TITLES[step]} />}
+        >
+          {back && (
+            <SheetCornerButton side="left" label="Back" onClick={() => setStep(back)}>
+              <ChevronLeft className="h-6 w-6" />
+            </SheetCornerButton>
+          )}
+
+          <div className="flex min-h-0 flex-1 flex-col gap-phi-5 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-3">
+            {step === "intro" && (
+              <>
+                <div className="space-y-phi-3 text-center">
+                  <PetCircle type="cat" />
+                  <p className="text-muted-foreground">Make Bitcoin physical and fun</p>
+                </div>
+                <div className="space-y-phi-3">
+                  {[
+                    { icon: <Heart className="h-5 w-5 text-green-600" />, bg: "bg-green-100", text: "Your pet reacts when you earn or spend sats" },
+                    { icon: <Zap className="h-5 w-5 text-blue-600" />, bg: "bg-blue-100", text: "Kids learn Bitcoin concepts through play" },
+                    { icon: <Wifi className="h-5 w-5 text-purple-600" />, bg: "bg-purple-100", text: "Carry Bitcoin everywhere as a physical reminder" },
+                  ].map((f) => (
+                    <div key={f.text} className="flex items-center gap-3">
+                      <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-full", f.bg)}>{f.icon}</span>
+                      <p className="text-phi-sm text-muted-foreground">{f.text}</p>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {step === "choose" && (
+              <>
+                <PetCircle type={petType} />
+                <div role="radiogroup" aria-label="Pet" className="grid grid-cols-3 gap-3">
+                  {PET_TYPES.map((pet) => (
+                    <button
+                      key={pet}
+                      type="button"
+                      role="radio"
+                      aria-checked={petType === pet}
+                      aria-label={pet}
+                      onClick={() => setPetType(pet)}
+                      className={cn(
+                        "flex items-center justify-center rounded-[13px] border-2 p-4 transition-colors",
+                        petType === pet
+                          ? "border-purple-500 bg-purple-50 text-purple-600 dark:bg-purple-950 dark:text-purple-300"
+                          : "border-border text-gray-600 hover:border-muted-foreground/40 dark:text-gray-300",
+                      )}
+                    >
+                      <PetIcon type={pet} size={36} color="currentColor" strokeWidth={1.5} />
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {step === "name" && (
+              <>
+                <PetCircle type={petType} />
+                <form
+                  className="space-y-phi-3"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (petName.trim()) next()
+                  }}
+                >
+                  <Input
+                    value={petName}
+                    onChange={(e) => setPetName(e.target.value)}
+                    placeholder="Your pet's name"
+                    aria-label="Pet name"
+                    className="h-12 text-lg"
+                    maxLength={30}
+                    autoFocus
+                    autoComplete="off"
+                    autoCorrect="off"
+                    enterKeyHint="next"
+                  />
+                  {/* Right under the field, so the keyboard never covers it */}
+                  <Button type="submit" size="xl" className="w-full text-white" disabled={!petName.trim()}>
+                    Continue
+                  </Button>
+                </form>
+              </>
+            )}
+
+            {step === "pair" && (
+              <div className="space-y-phi-3 text-center">
+                <PetCircle type={petType}>
+                  <span className="absolute inset-0 animate-ping rounded-full border-2 border-purple-400/30" style={{ animationDuration: "2s" }} />
+                  <span className="absolute inset-0 animate-ping rounded-full border-2 border-blue-400/20" style={{ animationDuration: "3s", animationDelay: "1s" }} />
+                </PetCircle>
+                <div>
+                  <p className="text-lg font-medium">{petName}</p>
+                  <p className="text-phi-sm text-muted-foreground">Ready to connect</p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Docked: the step's main action, always in reach */}
+          {step !== "name" && (
+            <div className="shrink-0 space-y-phi-2 bg-background px-5 pb-phi-2 pt-phi-3">
+              {step === "pair" ? (
+                <>
+                  <Button size="xl" className="w-full text-white" onClick={() => setShowPair(true)}>
+                    <Wifi className="mr-2 h-5 w-5" />
+                    Pair my pet
+                  </Button>
+                  <Button size="xl" variant="outline" className="w-full" onClick={() => window.open(SATOSHI_PET_STORE_URL, "_blank", "noopener,noreferrer")}>
+                    <Package className="mr-2 h-5 w-5" />
+                    Order a pet
+                  </Button>
+                </>
+              ) : (
+                <Button size="xl" className="w-full text-white" onClick={next}>
+                  {step === "intro" ? "Get started" : "Continue"}
+                </Button>
+              )}
+            </div>
+          )}
+        </BottomSheetContent>
+      </BottomSheet>
+
+      <ConnectPetSheet
+        open={showPair}
+        onOpenChange={(o) => {
+          setShowPair(o)
+          if (!o) {
+            setReplacePetName(null)
+            setCodeError(null)
+          }
+        }}
+        petName={petName}
+        petIcon={<PetIcon type={petType} size={55} color="white" strokeWidth={1.5} />}
+        code={code}
+        onCodeChange={(c) => {
+          setCode(c)
+          setCodeError(null)
+        }}
+        onConnect={() => connect()}
+        isConnecting={isConnecting}
+        codeError={codeError}
+        replacePetName={replacePetName}
+        onConfirmReplace={() => connect(true)}
+        onCancelReplace={() => setReplacePetName(null)}
+      />
+    </>
+  )
+}
