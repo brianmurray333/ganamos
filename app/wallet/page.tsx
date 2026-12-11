@@ -1,6 +1,7 @@
 "use client"
 
 import { openSendSats } from "@/components/send-sats-sheet"
+import { openReceiveSats } from "@/components/receive-sats-sheet"
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
@@ -480,12 +481,16 @@ export default function WalletPage() {
       </Card>
 
       <div className="grid grid-cols-2 gap-4 mb-6">
-        <Link href="/wallet/deposit" className="w-full" data-testid="deposit-button">
-          <Button variant="outline" className="w-full h-24 flex flex-col items-center justify-center gap-2">
-            <ArrowDownIcon className="h-6 w-6 text-green-500" />
-            <span>Receive</span>
-          </Button>
-        </Link>
+        {/* Receive opens as a sheet over the wallet */}
+        <Button
+          variant="outline"
+          className="w-full h-24 flex flex-col items-center justify-center gap-2"
+          data-testid="deposit-button"
+          onClick={() => openReceiveSats()}
+        >
+          <ArrowDownIcon className="h-6 w-6 text-green-500" />
+          <span>Receive</span>
+        </Button>
 
         {/* Send opens as a sheet over the wallet */}
         <Button

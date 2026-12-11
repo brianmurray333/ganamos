@@ -70,7 +70,8 @@ export const selectors = {
   // Deposit Page
   deposit: {
     // Header
-    title: 'h1:has-text("Receive Bitcoin")',
+    // h1 on the /wallet/deposit page, the sheet's title in the Receive sheet
+    title: 'h1:has-text("Receive Bitcoin"), [role="dialog"] h2:has-text("Receive Bitcoin")',
     backButton: 'button:first-of-type', // First button in header (back arrow)
     closeButton: 'button:last-of-type', // Last button in header (X button)
     

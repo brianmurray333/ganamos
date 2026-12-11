@@ -66,9 +66,8 @@ export class DepositPage {
    * The deposit page auto-generates an invoice on load
    */
   async waitForLoad() {
-    await this.page.waitForURL(/\/wallet\/deposit/)
-    // Wait for title to be visible
-    await waitForElement(this.title)
+    // The page (/wallet/deposit) or the Receive sheet: wait for its title
+    await waitForElement(this.title.first())
   }
 
   /**
@@ -176,8 +175,8 @@ export class DepositPage {
    * Verify the deposit page is displayed
    */
   async verifyPage() {
-    await this.page.waitForURL(/\/wallet\/deposit/)
-    await assertVisible(this.title, 'Deposit title should be visible')
+    // The page (/wallet/deposit) or the Receive sheet over the wallet
+    await assertVisible(this.title.first(), 'Deposit title should be visible')
   }
 
   /**

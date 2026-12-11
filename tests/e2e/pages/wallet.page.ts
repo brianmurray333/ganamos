@@ -62,7 +62,8 @@ export class WalletPage {
    */
   async goToDeposit() {
     await safeClick(this.depositButton.first())
-    await this.page.waitForURL(/\/wallet\/deposit/, { waitUntil: 'domcontentloaded' })
+    // Receive opens as a sheet over the wallet
+    await this.page.getByRole('dialog').getByText('Receive Bitcoin').first().waitFor()
   }
 
   /**
