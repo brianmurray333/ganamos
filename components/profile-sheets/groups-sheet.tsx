@@ -19,6 +19,7 @@ export function GroupsSheet({
   onCreate,
   onFind,
   onSelect,
+  refreshKey,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -26,6 +27,8 @@ export function GroupsSheet({
   onCreate: () => void
   onFind: () => void
   onSelect: (group: Group) => void
+  /** Changes when a group was created, renamed, left or deleted */
+  refreshKey?: number
 }) {
   return (
     <BottomSheet open={open} onOpenChange={onOpenChange}>
@@ -43,7 +46,7 @@ export function GroupsSheet({
             <Search className="h-5 w-5" />
             <span>Find a group by code</span>
           </button>
-          {open && userId && <GroupsList userId={userId} onSelect={onSelect} />}
+          {open && userId && <GroupsList key={refreshKey} userId={userId} onSelect={onSelect} />}
         </div>
         {/* Docked: always in reach, whatever the list's length */}
         <div className="shrink-0 border-t bg-background px-5 pb-phi-2 pt-phi-3">
