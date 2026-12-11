@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useState } from "react"
-import { ChevronLeft, Search, Users } from "lucide-react"
+import { Search, Users } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -14,8 +14,8 @@ import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
 import { useAuth } from "@/components/auth-provider"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { toast } from "@/components/ui/toast"
-import { v4 as uuidv4 } from "@/lib/uuid"
-import { SheetCornerButton, SheetHeader } from "./sheet-header"
+import { SheetHeader } from "./sheet-header"
+import { requestToJoinGroup } from "@/lib/request-join"
 
 type GroupSearchResult = {
   id: string
@@ -28,12 +28,12 @@ type GroupSearchResult = {
 export function FindGroupSheet({
   open,
   onOpenChange,
-  onBack,
+  onRequested,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Shown as a back button when opened from the Groups sheet */
-  onBack?: () => void
+  /** A request to join went in (the groups list may want to reload) */
+  onRequested?: () => void
 }) {
   const { user, activeUserId } = useAuth()
   const supabase = createBrowserSupabaseClient()
@@ -101,24 +101,9 @@ export function FindGroupSheet({
         toast.error("Request pending", { description: "You already have a pending request to join this group." })
         return
       }
-      const now = new Date().toISOString()
-      const { error: insertError } = await supabase.from("group_members").insert({
-        id: uuidv4(),
-        group_id: result.id,
-        user_id: effectiveUserId,
-        role: "member",
-        status: "pending",
-        created_at: now,
-        updated_at: now,
-      })
-      if (insertError) throw insertError
+      await requestToJoinGroup(result.id, effectiveUserId)
+      onRequested?.()
       toast.success("Request sent", { description: "Your request to join the group has been sent to the admin." })
-      // Email the group's admins (fire and forget)
-      fetch("/api/email/group-join-request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ groupId: result.id, requesterId: effectiveUserId }),
-      }).catch((err) => console.error("Failed to send join request email:", err))
       onOpenChange(false)
     } catch (e) {
       console.error("Error requesting to join group:", e)
@@ -135,11 +120,6 @@ export function FindGroupSheet({
         dismissible={!isJoining}
         header={<SheetHeader title="Find a group" />}
       >
-        {onBack && (
-          <SheetCornerButton side="left" label="Back to groups" onClick={onBack}>
-            <ChevronLeft className="h-6 w-6" />
-          </SheetCornerButton>
-        )}
         <div className="flex min-h-0 flex-1 flex-col gap-phi-4 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
           <form
             className="space-y-phi-2"

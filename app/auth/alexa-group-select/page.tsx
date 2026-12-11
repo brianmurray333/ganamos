@@ -11,6 +11,7 @@ import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { toast } from "@/components/ui/toast"
 import { Mic, Users, Search, Check, Loader2 } from "lucide-react"
 import Image from "next/image"
+import { requestToJoinGroup } from "@/lib/request-join"
 
 interface Group {
   id: string
@@ -136,7 +137,7 @@ function AlexaGroupSelectContent() {
         .eq("user_id", user.id)
         .single()
 
-      if (existingRequest) {
+      if (existingRequest && existingRequest.status !== "rejected") {
         if (existingRequest.status === "pending") {
           toast.info("Request Pending", {
             description: "Your request to join this group is already pending approval."
@@ -151,17 +152,8 @@ function AlexaGroupSelectContent() {
         return
       }
 
-      // Create join request
-      const { error: insertError } = await supabase.from("group_members").insert({
-        group_id: searchResult.id,
-        user_id: user.id,
-        role: "member",
-        status: "pending",
-      })
-
-      if (insertError) {
-        throw insertError
-      }
+      // Create join request (or ask again after being declined)
+      await requestToJoinGroup(searchResult.id, user.id)
 
       toast.success("Request Sent", {
         description: `Your request to join "${searchResult.name}" has been sent. You'll be able to select it here once approved.`

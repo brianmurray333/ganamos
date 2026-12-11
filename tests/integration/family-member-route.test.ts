@@ -1,6 +1,5 @@
 /**
- * Integration: POST /api/family/member (remove someone, or move a kid to
- * the parents) against the real database, with auth mocked to a seeded user.
+ * Integration: POST /api/family/member (remove someone from a family) against the real database, with auth mocked to a seeded user.
  */
 import { describe, it, expect, vi } from 'vitest'
 import { seedUser, seedConnectedAccount, queryDB, queryOne } from './helpers/test-isolation'
@@ -53,25 +52,24 @@ describe('POST /api/family/member', () => {
     expect(row!.status).toBe('rejected')
   })
 
-  it('a parent moves a kid to the parents', async () => {
+  it('removing a kid who joined as a parent also sticks', async () => {
     const { parent, kid, familyId } = await familyWithKid()
+    await queryDB(`UPDATE group_members SET role = 'admin' WHERE group_id = $1 AND user_id = $2`, [familyId, kid.id])
     authState.userId = parent.id
 
-    const res = await call({ familyId, userId: kid.id, action: 'make_parent' })
-    expect(res.status).toBe(200)
-    const row = await queryOne<{ role: string }>('SELECT role FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, kid.id])
-    expect(row!.role).toBe('admin')
-  })
-
-  it('removing a kid who was moved to the parents also sticks', async () => {
-    const { parent, kid, familyId } = await familyWithKid()
-    authState.userId = parent.id
-
-    expect((await call({ familyId, userId: kid.id, action: 'make_parent' })).status).toBe(200)
     expect((await call({ familyId, userId: kid.id, action: 'remove' })).status).toBe(200)
     await getAuthenticatedClient(parent.id).rpc('ganamos_ensure_family')
     const row = await queryOne<{ status: string }>('SELECT status FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, kid.id])
     expect(row!.status).toBe('rejected')
+  })
+
+  it('there is no action to make a kid a parent', async () => {
+    const { parent, kid, familyId } = await familyWithKid()
+    authState.userId = parent.id
+
+    expect((await call({ familyId, userId: kid.id, action: 'make_parent' })).status).toBe(400)
+    const row = await queryOne<{ role: string }>('SELECT role FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, kid.id])
+    expect(row!.role).toBe('member')
   })
 
   it('a kid cannot remove anyone', async () => {

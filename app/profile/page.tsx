@@ -65,7 +65,7 @@ function getProfileCacheUserId(): string | null {
   return localStorage.getItem("ganamos_active_user_id") || localStorage.getItem(MAIN_USER_CACHE_KEY)
 }
 
-const PROFILE_SHEETS = ["family", "settings", "groups", "activity", "find-group", "group"] as const;
+const PROFILE_SHEETS = ["family", "settings", "groups", "activity"] as const;
 type ProfileSheet = (typeof PROFILE_SHEETS)[number];
 
 const PROFILE_CARD_CLASS =
@@ -193,6 +193,11 @@ export default function ProfilePage() {
   const [addKidMode, setAddKidMode] = useState(false);
   // The group open in the group sheet (?group=<id> deep links open it too)
   const [openGroup, setOpenGroup] = useState<{ id: string; name?: string } | null>(null);
+  // A group and Find a group open over the Groups sheet; closing them goes back to it
+  const [groupSheetOpen, setGroupSheetOpen] = useState(false);
+  const [findGroupOpen, setFindGroupOpen] = useState(false);
+  // Bumped when a group changes, so the list under the group sheet reloads
+  const [groupsKey, setGroupsKey] = useState(0);
   // Create group opened from the Groups sheet goes back there if cancelled
   const createFromGroupsRef = useRef(false);
   useEffect(() => {
@@ -200,13 +205,17 @@ export default function ProfilePage() {
     const sheet = params.get("sheet");
     if (params.get("pet") === "settings") {
       setShowPetSettings(true);
+    } else if (sheet === "find-group") {
+      setProfileSheet("groups");
+      setFindGroupOpen(true);
     } else if (sheet && (PROFILE_SHEETS as readonly string[]).includes(sheet)) {
       setProfileSheet(sheet as ProfileSheet);
     }
     const groupParam = params.get("group");
     if (groupParam && /^[0-9a-f-]{36}$/i.test(groupParam)) {
       setOpenGroup({ id: groupParam });
-      setProfileSheet("group");
+      setProfileSheet("groups");
+      setGroupSheetOpen(true);
     }
     if (params.has("pet") || params.has("sheet") || params.has("group")) {
       window.history.replaceState(null, "", window.location.pathname);
@@ -875,24 +884,28 @@ export default function ProfilePage() {
           setProfileSheet(null);
           setShowCreateGroupDialog(true);
         }}
-        onFind={() => setProfileSheet("find-group")}
+        onFind={() => setFindGroupOpen(true)}
         onSelect={(g) => {
           setOpenGroup({ id: g.id, name: g.name });
-          setProfileSheet("group");
+          setGroupSheetOpen(true);
         }}
+        refreshKey={groupsKey}
       />
       <GroupSheet
-        open={profileSheet === "group"}
-        onOpenChange={(o) => setProfileSheet(o ? "group" : null)}
+        open={groupSheetOpen}
+        onOpenChange={setGroupSheetOpen}
         groupId={openGroup?.id ?? null}
         initialName={openGroup?.name}
-        onBack={() => setProfileSheet("groups")}
-        onFamily={() => setProfileSheet("family")}
+        onChanged={() => setGroupsKey((k) => k + 1)}
+        onFamily={() => {
+          setGroupSheetOpen(false);
+          setProfileSheet("family");
+        }}
       />
       <FindGroupSheet
-        open={profileSheet === "find-group"}
-        onOpenChange={(o) => setProfileSheet(o ? "find-group" : null)}
-        onBack={() => setProfileSheet("groups")}
+        open={findGroupOpen}
+        onOpenChange={setFindGroupOpen}
+        onRequested={() => setGroupsKey((k) => k + 1)}
       />
       <PetSettingsSheet
         open={showPetSettings}
@@ -953,7 +966,11 @@ export default function ProfilePage() {
           toast.success("Group Created", {
             description: "Your new group has been created successfully.",
           });
-          router.push(`/groups/${newGroup.id}`);
+          // Open it over the Groups sheet, which now lists it
+          setGroupsKey((k) => k + 1);
+          setProfileSheet("groups");
+          setOpenGroup({ id: newGroup.id, name: newGroup.name });
+          setGroupSheetOpen(true);
         }}
       />
 

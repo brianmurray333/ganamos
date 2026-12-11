@@ -1,27 +1,27 @@
 "use client"
 
 /**
- * The family as a bottom sheet on the profile.
- *
- * Parents (jobs posted, sats paid) and Kids (jobs done, sats earned, balance),
- * each with + Add: a parent is added with the family link (they ask to join
- * and a parent approves them here), a kid as a new child account. Tap anyone
- * for their card: send sats, and for a parent acting on someone else, move a
- * kid to the parents or remove them. Below, the family's rewards and activity.
+ * The family as a bottom sheet on the profile, in three tabs:
+ * - Members: Parents (jobs posted, sats paid) and Kids (jobs done, sats
+ *   earned), each with + Add: a parent is added with the family link (they
+ *   ask to join and a parent approves them here), a kid as a new child
+ *   account. Tap anyone for their card: send sats, or remove them.
+ * - Controls: the daily game time for the kids' pets.
+ * - Activity: the family's recent jobs and fixes.
  */
 
 import { useEffect, useState } from "react"
-import Image from "next/image"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Check, ChevronRight, Plus, X } from "lucide-react"
+import { Check, X } from "lucide-react"
 import { BottomSheet, BottomSheetContent, BottomSheetTitle } from "@/components/ui/bottom-sheet"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
+import { ActivityIcon } from "@/components/activity-feed"
 import { cn, formatSatsValue, formatTimeAgo } from "@/lib/utils"
 import { SheetHeader } from "./sheet-header"
+import { BalanceSats, ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
 
 type Member = {
   id: string
@@ -42,12 +42,25 @@ type Family = {
   inviteCode: string | null
   members: Member[]
   pending: { requestId: string; name: string | null; avatarUrl: string | null }[]
-  rewards: { id: string; title: string; reward: number; kid: string | null; fixedAt: string }[]
-  activity: { id: string; who: string | null; verb: string; title: string | null; reward: number | null; postId: string | null; at: string }[]
+  activity: { id: string; type: string; who: string | null; verb: string; title: string | null; reward: number | null; postId: string | null; at: string }[]
   gameTime: { limitMinutes: number | null; day: string | null; kids: Record<string, { seconds: number; bonusMinutes: number }> }
 }
 
-const GAME_CHOICES: (number | null)[] = [null, 15, 30, 45, 60, 90]
+const GAME_CHOICES: { minutes: number | null; label: string }[] = [
+  { minutes: null, label: "No limit" },
+  { minutes: 15, label: "15 min" },
+  { minutes: 30, label: "30 min" },
+  { minutes: 45, label: "45 min" },
+  { minutes: 60, label: "1 hour" },
+  { minutes: 90, label: "1.5 hours" },
+]
+
+type Tab = "members" | "controls" | "activity"
+const TABS: { id: Tab; label: string }[] = [
+  { id: "members", label: "Members" },
+  { id: "controls", label: "Controls" },
+  { id: "activity", label: "Activity" },
+]
 
 /** Today in the phone's time zone, as the pet names its day */
 function localDay() {
@@ -57,39 +70,10 @@ function localDay() {
 
 const firstName = (name: string | null) => (name || "").split(" ")[0] || "Someone"
 
-function BalanceSats({ value }: { value: number }) {
-  return (
-    <span className="inline-flex items-center gap-1 whitespace-nowrap text-sm font-semibold">
-      <Image src="/images/bitcoin-logo.png" alt="" width={14} height={14} className="h-3.5 w-3.5 object-contain" />
-      {formatSatsValue(value)}
-    </span>
-  )
-}
-
+/** "245 posted · 235k paid": short enough to sit beside a balance */
 function statLine(m: Member) {
-  const jobs = `${m.jobs} ${m.jobs === 1 ? "job" : "jobs"}`
-  return m.role === "parent"
-    ? `${jobs} posted · ${formatSatsValue(m.sats)} paid`
-    : `${jobs} done · ${formatSatsValue(m.sats)} earned`
-}
-
-function SectionTitle({ title, onAdd, addLabel }: { title: string; onAdd?: () => void; addLabel: string }) {
-  return (
-    <div className="flex items-center justify-between">
-      <h3 className="text-lg font-semibold">{title}</h3>
-      {onAdd && (
-        <button
-          type="button"
-          onClick={onAdd}
-          aria-label={addLabel}
-          className="flex h-9 items-center gap-1 rounded-full bg-muted px-3 text-sm font-medium transition-colors hover:bg-muted/70"
-        >
-          <Plus className="h-4 w-4" />
-          Add
-        </button>
-      )}
-    </div>
-  )
+  const sats = formatSatsValue(m.sats).replace(/ sats$/, "")
+  return m.role === "parent" ? `${m.jobs} posted · ${sats} paid` : `${m.jobs} done · ${sats} earned`
 }
 
 export function FamilySheet({
@@ -105,7 +89,7 @@ export function FamilySheet({
   const router = useRouter()
   const [family, setFamily] = useState<Family | null>(null)
   const [state, setState] = useState<"loading" | "ready" | "none" | "error">("loading")
-  const [tab, setTab] = useState<"rewards" | "activity">("rewards")
+  const [tab, setTab] = useState<Tab>("members")
   const [selected, setSelected] = useState<Member | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -157,18 +141,18 @@ export function FamilySheet({
     router.push(m.username ? `/wallet/withdraw?to=${encodeURIComponent(m.username)}` : `/wallet/withdraw?recipient=${m.id}`)
   }
 
-  const memberAction = async (m: Member, action: "remove" | "make_parent") => {
+  const removeMember = async (m: Member) => {
     if (!family) return
     setBusy(true)
     try {
       const res = await fetch("/api/family/member", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ familyId: family.id, userId: m.id, action }),
+        body: JSON.stringify({ familyId: family.id, userId: m.id, action: "remove" }),
       })
       const data = await res.json()
       if (!data.success) throw new Error(data.error)
-      toast.success(action === "remove" ? `${firstName(m.name)} left the family` : `${firstName(m.name)} is now a parent`)
+      toast.success(`${firstName(m.name)} left the family`)
       setSelected(null)
       setReloadKey((k) => k + 1)
     } catch (e: any) {
@@ -247,29 +231,203 @@ export function FamilySheet({
   }
 
   const row = (m: Member) => (
-    <button
+    <ListRow
       key={m.id}
-      type="button"
       onClick={() => {
         setConfirmRemove(false)
         setSelected(m)
       }}
-      className="flex w-full items-center gap-3 rounded-[13px] border p-3 text-left transition-colors hover:border-muted-foreground/40"
-    >
-      <Avatar className="h-11 w-11">
-        <AvatarImage src={m.avatarUrl || undefined} alt="" />
-        <AvatarFallback>{firstName(m.name).charAt(0)}</AvatarFallback>
-      </Avatar>
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">
+      leading={<PersonAvatar name={m.name} url={m.avatarUrl} />}
+      title={
+        <>
           {m.name}
           {m.isYou && <span className="font-normal text-muted-foreground"> (you)</span>}
-        </p>
-        <p className="truncate text-phi-sm text-muted-foreground">{statLine(m)}</p>
-      </div>
-      {m.balance !== null ? <BalanceSats value={m.balance} /> : <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground/60" />}
-    </button>
+        </>
+      }
+      subtitle={statLine(m)}
+      trailing={m.balance !== null ? <BalanceSats value={m.balance} /> : undefined}
+    />
   )
+
+  const membersTab = family && (
+    <>
+      <section className="space-y-phi-2">
+        <SectionTitle title="Parents" addLabel="Add a parent" onAdd={family.isAdmin ? addParent : undefined} />
+        <ListBlock>
+          {parents.map(row)}
+          {family.pending.map((p) => (
+            <ListRow
+              key={p.requestId}
+              muted
+              leading={<PersonAvatar name={p.name} url={p.avatarUrl} />}
+              title={p.name}
+              subtitle="Wants to join as a parent"
+              trailing={
+                <span className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => answerRequest(p.requestId, "reject")}
+                    aria-label={`Decline ${p.name}`}
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-muted"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => answerRequest(p.requestId, "approve")}
+                    aria-label={`Approve ${p.name}`}
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground"
+                  >
+                    <Check className="h-5 w-5" />
+                  </button>
+                </span>
+              }
+            />
+          ))}
+        </ListBlock>
+      </section>
+
+      <section className="space-y-phi-2">
+        <SectionTitle
+          title="Kids"
+          addLabel="Add a kid"
+          onAdd={
+            family.isAdmin
+              ? () => {
+                  onOpenChange(false)
+                  onAddKid()
+                }
+              : undefined
+          }
+        />
+        {kids.length === 0 ? (
+          <p className="text-phi-sm text-muted-foreground">No kids yet. Add one to give them their own account and pet.</p>
+        ) : (
+          <ListBlock>{kids.map(row)}</ListBlock>
+        )}
+      </section>
+    </>
+  )
+
+  const limit = family?.gameTime.limitMinutes ?? null
+  const controlsTab = family && (
+    <section className="space-y-phi-2">
+      <SectionTitle title="Daily game time" />
+      {kids.length === 0 ? (
+        <p className="text-phi-sm text-muted-foreground">Add a kid to set limits for their pet.</p>
+      ) : (
+        <>
+          {family.isAdmin ? (
+            <div role="radiogroup" aria-label="Daily game time" className="grid grid-cols-3 gap-2">
+              {GAME_CHOICES.map((c) => {
+                const on = limit === c.minutes
+                return (
+                  <button
+                    key={c.label}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    disabled={busy}
+                    onClick={() => setGameLimit(c.minutes)}
+                    className={cn(
+                      "h-12 rounded-[13px] border-2 text-sm font-semibold transition-colors",
+                      on ? "border-primary bg-primary/10 text-primary" : "border-border hover:border-muted-foreground/40",
+                    )}
+                  >
+                    {c.label}
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <p className="font-medium">{GAME_CHOICES.find((c) => c.minutes === limit)?.label ?? `${limit} min`}</p>
+          )}
+
+          {limit !== null && (
+            <ListBlock className="mt-phi-3">
+              {kids.map((k) => {
+                const t = family.gameTime.kids[k.id] ?? { seconds: 0, bonusMinutes: 0 }
+                const allowed = limit + t.bonusMinutes
+                const used = Math.min(Math.round(t.seconds / 60), allowed)
+                const pct = allowed > 0 ? Math.min(100, (t.seconds / 60 / allowed) * 100) : 0
+                return (
+                  <ListRow
+                    key={k.id}
+                    leading={<PersonAvatar name={k.name} url={k.avatarUrl} />}
+                    title={firstName(k.name)}
+                    subtitle={
+                      <span className="flex items-center gap-2">
+                        <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+                          <span
+                            className={cn("block h-full rounded-full", pct >= 85 ? "bg-amber-500" : "bg-primary")}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </span>
+                        <span className="whitespace-nowrap">
+                          {used}/{allowed} min today
+                        </span>
+                      </span>
+                    }
+                    trailing={
+                      family.isAdmin ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => addGameBonus(k)}
+                          aria-label={`Give ${firstName(k.name)} 15 more minutes today`}
+                          className="h-9 shrink-0 whitespace-nowrap rounded-full bg-muted px-3 text-sm font-medium transition-colors hover:bg-muted/70"
+                        >
+                          +15 min
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                )
+              })}
+            </ListBlock>
+          )}
+        </>
+      )}
+    </section>
+  )
+
+  const activityTab =
+    family &&
+    (family.activity.length === 0 ? (
+      <p className="py-phi-4 text-center text-phi-sm text-muted-foreground">Jobs posted, fixes sent and jobs finished show up here.</p>
+    ) : (
+      <ListBlock>
+        {family.activity.map((a) => (
+          <ListRow
+            key={a.id}
+            onClick={
+              a.postId
+                ? () => {
+                    onOpenChange(false)
+                    router.push(`/post/${a.postId}`)
+                  }
+                : undefined
+            }
+            leading={<ActivityIcon type={a.type} />}
+            title={
+              <>
+                {firstName(a.who)} {a.verb}
+              </>
+            }
+            subtitle={a.title ? `${a.title} · ${formatTimeAgo(new Date(a.at))}` : formatTimeAgo(new Date(a.at))}
+            trailing={
+              a.reward ? (
+                <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                  +{formatSatsValue(a.reward)}
+                </span>
+              ) : undefined
+            }
+          />
+        ))}
+      </ListBlock>
+    ))
 
   return (
     <>
@@ -279,14 +437,19 @@ export function FamilySheet({
           className="h-[calc(var(--sheet-vh,100dvh)*0.88)]"
           header={<SheetHeader title="Family" />}
         >
+          {state === "ready" && family && (
+            <div className="shrink-0 px-5 pb-phi-2">
+              <SheetTabs label="Family" tabs={TABS} value={tab} onChange={setTab} />
+            </div>
+          )}
           <div className="flex min-h-0 flex-1 flex-col gap-phi-5 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
             {state === "loading" && (
               <div className="space-y-phi-3">
+                <Skeleton className="h-11 w-full rounded-full" />
                 <Skeleton className="h-6 w-24" />
-                <Skeleton className="h-[70px] w-full rounded-[13px]" />
+                <Skeleton className="h-[130px] w-full rounded-2xl" />
                 <Skeleton className="h-6 w-16" />
-                <Skeleton className="h-[70px] w-full rounded-[13px]" />
-                <Skeleton className="h-[70px] w-full rounded-[13px]" />
+                <Skeleton className="h-[195px] w-full rounded-2xl" />
               </div>
             )}
 
@@ -296,204 +459,7 @@ export function FamilySheet({
               <p className="py-phi-5 text-center text-muted-foreground">You&apos;re not part of a family yet. A parent can add you with their family&apos;s link.</p>
             )}
 
-            {state === "ready" && family && (
-              <>
-                <section className="space-y-phi-2">
-                  <SectionTitle title="Parents" addLabel="Add a parent" onAdd={family.isAdmin ? addParent : undefined} />
-                  {parents.map(row)}
-                  {family.pending.map((p) => (
-                    <div key={p.requestId} className="flex items-center gap-3 rounded-[13px] border border-dashed p-3">
-                      <Avatar className="h-11 w-11">
-                        <AvatarImage src={p.avatarUrl || undefined} alt="" />
-                        <AvatarFallback>{firstName(p.name).charAt(0)}</AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{p.name}</p>
-                        <p className="text-phi-sm text-muted-foreground">Wants to join as a parent</p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => answerRequest(p.requestId, "reject")}
-                        aria-label={`Decline ${p.name}`}
-                        className="flex h-10 w-10 items-center justify-center rounded-full bg-muted"
-                      >
-                        <X className="h-5 w-5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => answerRequest(p.requestId, "approve")}
-                        aria-label={`Approve ${p.name}`}
-                        className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground"
-                      >
-                        <Check className="h-5 w-5" />
-                      </button>
-                    </div>
-                  ))}
-                </section>
-
-                <section className="space-y-phi-2">
-                  <SectionTitle
-                    title="Kids"
-                    addLabel="Add a kid"
-                    onAdd={
-                      family.isAdmin
-                        ? () => {
-                            onOpenChange(false)
-                            onAddKid()
-                          }
-                        : undefined
-                    }
-                  />
-                  {kids.length === 0 ? (
-                    <p className="text-phi-sm text-muted-foreground">No kids yet. Add one to give them their own account and pet.</p>
-                  ) : (
-                    kids.map(row)
-                  )}
-                </section>
-
-                {kids.length > 0 && (
-                  <section className="space-y-phi-2">
-                    <h3 className="text-lg font-semibold">Game time</h3>
-                    <p className="text-phi-sm text-muted-foreground">
-                      A daily limit on games for every kid&apos;s pet. Feeding and jobs are never limited, and a game in progress is never cut off.
-                    </p>
-                    {family.isAdmin ? (
-                      <div role="radiogroup" aria-label="Daily game time" className="grid grid-cols-6 gap-1.5">
-                        {GAME_CHOICES.map((m) => {
-                          const on = family.gameTime.limitMinutes === m
-                          return (
-                            <button
-                              key={m ?? "off"}
-                              type="button"
-                              role="radio"
-                              aria-checked={on}
-                              disabled={busy}
-                              onClick={() => setGameLimit(m)}
-                              className={cn(
-                                "h-11 rounded-[13px] border-2 text-sm font-semibold transition-colors",
-                                on ? "border-primary bg-primary/10 text-primary" : "border-border hover:border-muted-foreground/40",
-                              )}
-                            >
-                              {m === null ? "Off" : m}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ) : (
-                      <p className="font-medium">{family.gameTime.limitMinutes ? `${family.gameTime.limitMinutes} min a day` : "No limit"}</p>
-                    )}
-                    {family.gameTime.limitMinutes !== null &&
-                      kids.map((k) => {
-                        const t = family.gameTime.kids[k.id] ?? { seconds: 0, bonusMinutes: 0 }
-                        const allowed = (family.gameTime.limitMinutes ?? 0) + t.bonusMinutes
-                        const used = Math.min(Math.round(t.seconds / 60), allowed)
-                        const pct = allowed > 0 ? Math.min(100, (t.seconds / 60 / allowed) * 100) : 0
-                        return (
-                          <div key={k.id} className="flex items-center gap-3 rounded-[13px] border p-3">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-baseline justify-between gap-2">
-                                <p className="truncate font-medium">{firstName(k.name)}</p>
-                                <p className="whitespace-nowrap text-phi-sm text-muted-foreground">
-                                  {used} of {allowed} min today
-                                </p>
-                              </div>
-                              <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
-                                <div
-                                  className={cn("h-full rounded-full", pct >= 85 ? "bg-amber-500" : "bg-primary")}
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                            </div>
-                            {family.isAdmin && (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => addGameBonus(k)}
-                                aria-label={`Give ${firstName(k.name)} 15 more minutes today`}
-                                className="h-9 whitespace-nowrap rounded-full bg-muted px-3 text-sm font-medium transition-colors hover:bg-muted/70"
-                              >
-                                +15 min
-                              </button>
-                            )}
-                          </div>
-                        )
-                      })}
-                  </section>
-                )}
-
-                <section className="space-y-phi-2">
-                  <div role="tablist" aria-label="Family history" className="grid grid-cols-2 rounded-full bg-muted p-1">
-                    {(["rewards", "activity"] as const).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        role="tab"
-                        aria-selected={tab === t}
-                        onClick={() => setTab(t)}
-                        className={cn(
-                          "h-9 rounded-full text-sm font-medium capitalize transition-colors",
-                          tab === t ? "bg-background shadow-sm" : "text-muted-foreground",
-                        )}
-                      >
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-
-                  {tab === "rewards" &&
-                    (family.rewards.length === 0 ? (
-                      <p className="py-phi-4 text-center text-phi-sm text-muted-foreground">When a kid finishes a job, their reward shows up here.</p>
-                    ) : (
-                      <ul className="divide-y">
-                        {family.rewards.map((r) => (
-                          <li key={r.id}>
-                            <Link href={`/post/${r.id}`} className="flex items-center gap-3 py-3">
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate font-medium">{r.title}</p>
-                                <p className="text-phi-sm text-muted-foreground">
-                                  {firstName(r.kid)} · {formatTimeAgo(new Date(r.fixedAt))}
-                                </p>
-                              </div>
-                              <span className="whitespace-nowrap text-sm font-medium text-emerald-600 dark:text-emerald-400">
-                                +{formatSatsValue(r.reward)}
-                              </span>
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    ))}
-
-                  {tab === "activity" &&
-                    (family.activity.length === 0 ? (
-                      <p className="py-phi-4 text-center text-phi-sm text-muted-foreground">Jobs posted, fixes sent and jobs finished show up here.</p>
-                    ) : (
-                      <ul className="divide-y">
-                        {family.activity.map((a) => {
-                          const body = (
-                            <div className="flex items-center gap-3 py-3">
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate">
-                                  <span className="font-medium">{firstName(a.who)}</span> {a.verb}{" "}
-                                  {a.title ? <span className="text-muted-foreground">{a.title}</span> : "a job"}
-                                </p>
-                                <p className="text-phi-sm text-muted-foreground">{formatTimeAgo(new Date(a.at))}</p>
-                              </div>
-                              {a.reward ? (
-                                <span className="whitespace-nowrap text-sm font-medium text-emerald-600 dark:text-emerald-400">
-                                  +{formatSatsValue(a.reward)}
-                                </span>
-                              ) : null}
-                            </div>
-                          )
-                          return <li key={a.id}>{a.postId ? <Link href={`/post/${a.postId}`}>{body}</Link> : body}</li>
-                        })}
-                      </ul>
-                    ))}
-                </section>
-              </>
-            )}
+            {state === "ready" && family && (tab === "members" ? membersTab : tab === "controls" ? controlsTab : activityTab)}
           </div>
         </BottomSheetContent>
       </BottomSheet>
@@ -530,7 +496,7 @@ export function FamilySheet({
                       ? `${firstName(selected.name)} leaves the family. Their account, pet and sats stay as they are.`
                       : `${firstName(selected.name)} leaves the family. You can add them again with the family link.`}
                   </p>
-                  <Button size="xl" variant="destructive" className="w-full" disabled={busy} onClick={() => memberAction(selected, "remove")}>
+                  <Button size="xl" variant="destructive" className="w-full" disabled={busy} onClick={() => removeMember(selected)}>
                     {busy ? "Removing..." : `Remove ${firstName(selected.name)}`}
                   </Button>
                   <Button size="xl" variant="outline" className="w-full" disabled={busy} onClick={() => setConfirmRemove(false)}>
@@ -542,11 +508,6 @@ export function FamilySheet({
                   {!selected.isYou && (
                     <Button size="xl" className="w-full" onClick={() => sendTo(selected)}>
                       Send sats
-                    </Button>
-                  )}
-                  {family?.isAdmin && !selected.isYou && selected.role === "kid" && (
-                    <Button size="xl" variant="outline" className="w-full" disabled={busy} onClick={() => memberAction(selected, "make_parent")}>
-                      Move to parents
                     </Button>
                   )}
                   {family?.isAdmin && !selected.isYou && !selected.isCreator && (

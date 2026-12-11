@@ -7,12 +7,13 @@ import { createServerSupabaseClient } from "@/lib/supabase"
 export const dynamic = "force-dynamic"
 
 /**
- * The signed-in user's family: members, each kid's jobs and earnings, the
- * family's posts and recent rewards. Creates the family on first use (and
+ * The signed-in user's family: members with their jobs and sats, and the
+ * family's recent activity. Creates the family on first use (and
  * adds any new kids) through ganamos_ensure_family(), which runs as the
  * caller, so a family is only ever the caller's own.
  *
- * Balances are returned for the kids only, never for the other adults.
+ * Balances: the kids' for everyone in the family; the parents' only for
+ * the parents (and your own for you), never for a kid.
  */
 export async function GET(request: Request) {
   const supabase = createRouteHandlerClient({ cookies })
@@ -132,8 +133,9 @@ export async function GET(request: Request) {
         role: isParent ? "parent" : "kid",
         isYou: m.user_id === user.id,
         isCreator: m.user_id === family.created_by,
-        // Kids' balances only: the other adults' stay private
-        balance: isParent ? null : m.profiles.balance ?? 0,
+        // Everyone sees the kids' balances; a parent's only the parents
+        // (and you your own), so a kid doesn't see the adults' wallets
+        balance: !isParent || isAdmin || m.user_id === user.id ? m.profiles.balance ?? 0 : null,
         // Parents: jobs posted and sats paid; kids: jobs done and sats earned
         jobs: st?.jobs ?? 0,
         sats: st?.sats ?? 0,
@@ -158,11 +160,11 @@ export async function GET(request: Request) {
   )
 
   const activityVerb: Record<string, string> = {
-    post: "posted",
-    post_created: "posted",
-    fix_submitted: "sent a fix for",
-    fix: "finished",
-    post_fixed: "finished",
+    post: "posted a job",
+    post_created: "posted a job",
+    fix_submitted: "sent a fix",
+    fix: "finished a job",
+    post_fixed: "finished a job",
   }
 
   return NextResponse.json({
@@ -180,15 +182,9 @@ export async function GET(request: Request) {
             .filter((m: any) => m.status === "pending" && m.profiles)
             .map((m: any) => ({ requestId: m.id, name: m.profiles.name, avatarUrl: m.profiles.avatar_url }))
         : [],
-      rewards: (fixedPosts || []).slice(0, 20).map((p: any) => ({
-        id: p.id,
-        title: p.title,
-        reward: p.reward,
-        kid: nameOf.get(p.fixed_by) ?? null,
-        fixedAt: p.fixed_at,
-      })),
       activity: (activityRows || []).map((a: any) => ({
         id: a.id,
+        type: a.type,
         who: nameOf.get(a.user_id) ?? null,
         verb: activityVerb[a.type] ?? "did",
         title: a.metadata?.title ?? null,

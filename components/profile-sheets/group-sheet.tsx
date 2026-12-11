@@ -1,19 +1,21 @@
 "use client"
 
 /**
- * One group as a bottom sheet, laid out like the Family sheet: members
- * (+ Add shares the invite link), requests to join for admins, the group's
- * jobs, and the group's own actions (share, code, rename, delete or leave)
- * as full-size rows. Tap a member for their card: send sats, and for an
- * admin, make them an admin or remove them.
+ * One group as a bottom sheet, laid out like the Family sheet, in two tabs:
+ * - Members: the members (+ Add shares the invite link), requests to join
+ *   for admins, and the group's own actions (share, code, rename, delete or
+ *   leave). Tap a member for their card: send sats, and for an admin, make
+ *   them an admin or remove them.
+ * - Activity: the group's jobs.
+ * It opens over the Groups sheet; closing it goes back there.
  */
 
 import { useEffect, useState } from "react"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Check, ChevronLeft, Copy, LogOut, Pencil, Plus, Share2, Trash2, X } from "lucide-react"
+import { Check, Copy, LogOut, Pencil, Share2, Trash2, X } from "lucide-react"
 import { BottomSheet, BottomSheetContent, BottomSheetTitle } from "@/components/ui/bottom-sheet"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { ActivityIcon } from "@/components/activity-feed"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -21,7 +23,8 @@ import { toast } from "@/components/ui/toast"
 import { useAuth } from "@/components/auth-provider"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { cn, formatSatsValue, formatTimeAgo } from "@/lib/utils"
-import { SheetCornerButton, SheetHeader } from "./sheet-header"
+import { SheetHeader } from "./sheet-header"
+import { ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
 
 type Member = { rowId: string; userId: string; role: string; name: string | null; username: string | null; avatarUrl: string | null }
 type Post = { id: string; title: string; reward: number; fixed: boolean; under_review: boolean | null; created_at: string }
@@ -34,15 +37,16 @@ export function GroupSheet({
   onOpenChange,
   groupId,
   initialName,
-  onBack,
   onFamily,
+  onChanged,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   groupId: string | null
   /** The name from the list, so the title doesn't change once loaded */
   initialName?: string
-  onBack?: () => void
+  /** The group was renamed, deleted or left: the list below should reload */
+  onChanged?: () => void
   /** The family has its own sheet; a link to it opens that instead */
   onFamily?: () => void
 }) {
@@ -63,6 +67,7 @@ export function GroupSheet({
   const [renaming, setRenaming] = useState(false)
   const [newName, setNewName] = useState("")
   const [busy, setBusy] = useState(false)
+  const [tab, setTab] = useState<"members" | "activity">("members")
 
   useEffect(() => {
     if (!open || !groupId || !me) return
@@ -132,6 +137,7 @@ export function GroupSheet({
   useEffect(() => {
     setGroup(null)
     setReloadKey(0)
+    setTab("members")
   }, [groupId])
 
   const isAdmin = myRole === "admin"
@@ -205,6 +211,7 @@ export function GroupSheet({
       const { error } = await supabase.from("groups").update({ name, updated_at: new Date().toISOString() }).eq("id", groupId!)
       if (error) throw error
       setRenaming(false)
+      onChanged?.()
     }, "Group renamed")
 
   const leave = async () => {
@@ -215,7 +222,8 @@ export function GroupSheet({
       const { error } = await supabase.from("group_members").delete().eq("id", mine.rowId)
       if (error) throw error
       toast.success(`You left ${group?.name}`)
-      onBack ? onBack() : onOpenChange(false)
+      onChanged?.()
+      onOpenChange(false)
     } catch (e: any) {
       toast.error("Couldn't leave the group", { description: e?.message })
     } finally {
@@ -235,7 +243,8 @@ export function GroupSheet({
       ;({ error } = await supabase.from("groups").delete().eq("id", groupId!))
       if (error) throw error
       toast.success("Group deleted")
-      onBack ? onBack() : onOpenChange(false)
+      onChanged?.()
+      onOpenChange(false)
     } catch (e: any) {
       toast.error("Couldn't delete the group", { description: e?.message })
     } finally {
@@ -273,110 +282,79 @@ export function GroupSheet({
           className="h-[calc(var(--sheet-vh,100dvh)*0.88)]"
           header={<SheetHeader title={initialName || group?.name || "Group"} />}
         >
-          {onBack && (
-            <SheetCornerButton side="left" label="Back to groups" onClick={onBack}>
-              <ChevronLeft className="h-6 w-6" />
-            </SheetCornerButton>
+          {state === "ready" && group && (
+            <div className="shrink-0 px-5 pb-phi-2">
+              <SheetTabs
+                label="Group"
+                tabs={[
+                  { id: "members", label: "Members" },
+                  { id: "activity", label: "Activity" },
+                ]}
+                value={tab}
+                onChange={setTab}
+              />
+            </div>
           )}
           <div className="flex min-h-0 flex-1 flex-col gap-phi-5 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
             {state === "loading" && (
               <div className="space-y-phi-3">
+                <Skeleton className="h-11 w-full rounded-full" />
                 <Skeleton className="h-6 w-28" />
-                <Skeleton className="h-[64px] w-full rounded-[13px]" />
-                <Skeleton className="h-[64px] w-full rounded-[13px]" />
+                <Skeleton className="h-[195px] w-full rounded-2xl" />
                 <Skeleton className="h-6 w-20" />
-                <Skeleton className="h-[64px] w-full rounded-[13px]" />
+                <Skeleton className="h-[170px] w-full rounded-2xl" />
               </div>
             )}
             {state === "error" && <p className="py-phi-5 text-center text-muted-foreground">Couldn&apos;t open this group.</p>}
 
-            {state === "ready" && group && (
+            {state === "ready" && group && tab === "members" && (
               <>
                 {group.description && <p className="text-muted-foreground">{group.description}</p>}
 
                 <section className="space-y-phi-2">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-semibold">Members</h3>
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={share}
-                        aria-label="Add a member"
-                        className="flex h-9 items-center gap-1 rounded-full bg-muted px-3 text-sm font-medium transition-colors hover:bg-muted/70"
-                      >
-                        <Plus className="h-4 w-4" />
-                        Add
-                      </button>
-                    )}
-                  </div>
-                  {members.map((m) => (
-                    <button
-                      key={m.rowId}
-                      type="button"
-                      onClick={() => {
-                        setConfirm(null)
-                        setSelected(m)
-                      }}
-                      className="flex w-full items-center gap-3 rounded-[13px] border p-3 text-left transition-colors hover:border-muted-foreground/40"
-                    >
-                      <Avatar className="h-11 w-11">
-                        <AvatarImage src={m.avatarUrl || undefined} alt="" />
-                        <AvatarFallback>{firstName(m.name).charAt(0)}</AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">
-                          {m.name}
-                          {m.userId === me && <span className="font-normal text-muted-foreground"> (you)</span>}
-                        </p>
-                        <p className="text-phi-sm text-muted-foreground">{m.role === "admin" ? "Admin" : "Member"}</p>
-                      </div>
-                    </button>
-                  ))}
-                  {pending.map((p) => (
-                    <div key={p.rowId} className="flex items-center gap-3 rounded-[13px] border border-dashed p-3">
-                      <Avatar className="h-11 w-11">
-                        <AvatarImage src={p.avatarUrl || undefined} alt="" />
-                        <AvatarFallback>{firstName(p.name).charAt(0)}</AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{p.name}</p>
-                        <p className="text-phi-sm text-muted-foreground">Wants to join</p>
-                      </div>
-                      <button type="button" disabled={busy} onClick={() => answer(p, "reject")} aria-label={`Decline ${p.name}`} className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
-                        <X className="h-5 w-5" />
-                      </button>
-                      <button type="button" disabled={busy} onClick={() => answer(p, "approve")} aria-label={`Approve ${p.name}`} className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                        <Check className="h-5 w-5" />
-                      </button>
-                    </div>
-                  ))}
+                  <SectionTitle title="Members" addLabel="Add a member" onAdd={isAdmin ? share : undefined} />
+                  <ListBlock>
+                    {members.map((m) => (
+                      <ListRow
+                        key={m.rowId}
+                        onClick={() => {
+                          setConfirm(null)
+                          setSelected(m)
+                        }}
+                        leading={<PersonAvatar name={m.name} url={m.avatarUrl} />}
+                        title={
+                          <>
+                            {m.name}
+                            {m.userId === me && <span className="font-normal text-muted-foreground"> (you)</span>}
+                          </>
+                        }
+                        subtitle={m.role === "admin" ? "Admin" : "Member"}
+                      />
+                    ))}
+                    {pending.map((p) => (
+                      <ListRow
+                        key={p.rowId}
+                        muted
+                        leading={<PersonAvatar name={p.name} url={p.avatarUrl} />}
+                        title={p.name}
+                        subtitle="Wants to join"
+                        trailing={
+                          <span className="flex shrink-0 gap-2">
+                            <button type="button" disabled={busy} onClick={() => answer(p, "reject")} aria-label={`Decline ${p.name}`} className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
+                              <X className="h-5 w-5" />
+                            </button>
+                            <button type="button" disabled={busy} onClick={() => answer(p, "approve")} aria-label={`Approve ${p.name}`} className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                              <Check className="h-5 w-5" />
+                            </button>
+                          </span>
+                        }
+                      />
+                    ))}
+                  </ListBlock>
                 </section>
 
                 <section className="space-y-phi-2">
-                  <h3 className="text-lg font-semibold">Jobs</h3>
-                  {posts.length === 0 ? (
-                    <p className="text-phi-sm text-muted-foreground">No jobs in this group yet. When you post one, pick this group to share it here.</p>
-                  ) : (
-                    <ul className="divide-y">
-                      {posts.map((p) => (
-                        <li key={p.id}>
-                          <Link href={`/post/${p.id}`} className="flex items-center gap-3 py-3">
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate font-medium">{p.title}</p>
-                              <p className="text-phi-sm text-muted-foreground">
-                                {p.fixed ? "Done" : p.under_review ? "Waiting for review" : "Open"} · {formatTimeAgo(new Date(p.created_at))}
-                              </p>
-                            </div>
-                            <span className="whitespace-nowrap text-sm font-medium">{formatSatsValue(p.reward)}</span>
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-
-                <section className="space-y-phi-2">
-                  <h3 className="text-lg font-semibold">Group</h3>
+                  <SectionTitle title="Group" />
                   {renaming ? (
                     <form
                       className="flex gap-2"
@@ -405,7 +383,7 @@ export function GroupSheet({
                       </Button>
                     </div>
                   ) : (
-                    <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white dark:border-gray-700/50 dark:bg-card">
+                    <ListBlock>
                       {isAdmin && actionRow(<Share2 className="h-5 w-5" />, "Share invite link", share)}
                       {isAdmin && actionRow(<Copy className="h-5 w-5" />, "Copy group code", () => copy(group.group_code, "Group code copied"), { detail: group.group_code })}
                       {isCreator &&
@@ -416,11 +394,32 @@ export function GroupSheet({
                       {isCreator
                         ? actionRow(<Trash2 className="h-5 w-5" />, "Delete group", () => setConfirm("delete"), { destructive: true })
                         : actionRow(<LogOut className="h-5 w-5" />, "Leave group", () => setConfirm("leave"), { destructive: true })}
-                    </div>
+                    </ListBlock>
                   )}
                 </section>
               </>
             )}
+
+            {state === "ready" && group && tab === "activity" &&
+              (posts.length === 0 ? (
+                <p className="py-phi-4 text-center text-phi-sm text-muted-foreground">No jobs in this group yet. When you post one, pick this group to share it here.</p>
+              ) : (
+                <ListBlock>
+                  {posts.map((p) => (
+                    <ListRow
+                      key={p.id}
+                      onClick={() => {
+                        onOpenChange(false)
+                        router.push(`/post/${p.id}`)
+                      }}
+                      leading={<ActivityIcon type={p.fixed ? "fix" : p.under_review ? "fix_submitted" : "post"} />}
+                      title={p.title}
+                      subtitle={`${p.fixed ? "Done" : p.under_review ? "Waiting for review" : "Open"} · ${formatTimeAgo(new Date(p.created_at))}`}
+                      trailing={<span className="shrink-0 whitespace-nowrap text-sm font-semibold">{formatSatsValue(p.reward)}</span>}
+                    />
+                  ))}
+                </ListBlock>
+              ))}
           </div>
         </BottomSheetContent>
       </BottomSheet>

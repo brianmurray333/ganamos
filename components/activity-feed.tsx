@@ -60,7 +60,7 @@ type ActivityItem = {
   location?: string;
 };
 
-function ActivityIcon({ type }: { type: string }) {
+export function ActivityIcon({ type }: { type: string }) {
   switch (type) {
     case "deposit":
       return (
@@ -95,6 +95,7 @@ function ActivityIcon({ type }: { type: string }) {
       );
     case "fix":
     case "fix_completed":
+    case "post_fixed":
       return (
         <div className="w-10 h-10 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center">
           <CheckCircle className="w-5 h-5 text-green-600 dark:text-green-400" />
