@@ -8,12 +8,15 @@
 
 import type { ReactNode } from "react"
 import Image from "next/image"
+import Link from "next/link"
 import { Plus } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn, formatSatsValue } from "@/lib/utils"
 
 export const LIST_BLOCK_CLASS =
-  "overflow-hidden rounded-2xl border border-gray-100 bg-white dark:border-gray-700/50 dark:bg-card"
+  // shrink-0: a direct child of a sheet's flex scroll area must not be squeezed
+  // to fit (overflow-hidden would then clip it and nothing would scroll)
+  "shrink-0 overflow-hidden rounded-2xl border border-gray-100 bg-white dark:border-gray-700/50 dark:bg-card"
 
 const ROW_CLASS =
   "group flex w-full items-center gap-3.5 pl-4 text-left transition-colors duration-100 [-webkit-tap-highlight-color:transparent]"
@@ -33,16 +36,24 @@ export function ListBlock({ children, className }: { children: ReactNode; classN
 export function ListRow({
   leading,
   title,
+  meta,
+  aside,
   subtitle,
   trailing,
   onClick,
+  href,
   muted,
 }: {
   leading: ReactNode
   title: ReactNode
+  /** Small and muted, right after the title (e.g. "2d ago") */
+  meta?: ReactNode
+  /** At the end of the title line (e.g. an amount), so the subtitle gets the full width */
+  aside?: ReactNode
   subtitle?: ReactNode
   trailing?: ReactNode
   onClick?: () => void
+  href?: string
   /** A dashed-looking row, e.g. a request waiting for approval */
   muted?: boolean
 }) {
@@ -51,13 +62,24 @@ export function ListRow({
       <span className="shrink-0">{leading}</span>
       <span className={ROW_BODY_CLASS}>
         <span className="min-w-0 flex-1">
-          <span className={cn("block truncate text-base font-medium leading-tight", muted && "text-muted-foreground")}>{title}</span>
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className={cn("min-w-0 truncate text-base font-medium leading-tight", muted && "text-muted-foreground")}>{title}</span>
+            {meta && <span className="shrink-0 whitespace-nowrap text-phi-sm text-muted-foreground">{meta}</span>}
+            {aside && <span className="ml-auto shrink-0 pl-2">{aside}</span>}
+          </span>
           {subtitle && <span className="mt-1 block truncate text-phi-sm text-muted-foreground">{subtitle}</span>}
         </span>
         {trailing}
       </span>
     </>
   )
+  if (href) {
+    return (
+      <Link href={href} className={cn(ROW_CLASS, ROW_TAPPABLE)}>
+        {body}
+      </Link>
+    )
+  }
   if (onClick) {
     return (
       <button type="button" onClick={onClick} className={cn(ROW_CLASS, ROW_TAPPABLE)}>
@@ -136,5 +158,37 @@ export function SheetTabs<T extends string>({
         </button>
       ))}
     </div>
+  )
+}
+
+/** A settings row: an icon tile, a label and an optional detail on the right */
+export function ActionRow({
+  icon,
+  label,
+  onClick,
+  destructive,
+  detail,
+}: {
+  icon: ReactNode
+  label: string
+  onClick: () => void
+  destructive?: boolean
+  detail?: string
+}) {
+  return (
+    <button type="button" onClick={onClick} className={cn(ROW_CLASS, ROW_TAPPABLE)}>
+      <span
+        className={cn(
+          "flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]",
+          destructive ? "bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400" : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200",
+        )}
+      >
+        {icon}
+      </span>
+      <span className="flex min-h-[56px] flex-1 items-center justify-between gap-3 self-stretch border-b border-gray-100 pr-4 group-last:border-b-0 dark:border-gray-800">
+        <span className={cn("text-base font-medium", destructive && "text-red-600 dark:text-red-400")}>{label}</span>
+        {detail && <span className="font-mono text-sm font-semibold text-muted-foreground">{detail}</span>}
+      </span>
+    </button>
   )
 }

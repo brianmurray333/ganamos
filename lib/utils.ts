@@ -35,6 +35,18 @@ export function formatTimeAgo(date: Date): string {
     .replace(/ minutes?/g, " mins") // Replace "minute" or "minutes" with "mins"
 }
 
+/** Compact time ago for lists: "now", "5m ago", "3h ago", "2d ago", "3w ago", "4mo ago", "1y ago" */
+export function formatShortAgo(date: Date, now: Date = new Date()): string {
+  const s = Math.floor((now.getTime() - date.getTime()) / 1000)
+  if (!Number.isFinite(s) || s < 60) return "now"
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d ago`
+  if (s < 30 * 86400) return `${Math.floor(s / (7 * 86400))}w ago`
+  if (s < 365 * 86400) return `${Math.floor(s / (30 * 86400))}mo ago`
+  return `${Math.floor(s / (365 * 86400))}y ago`
+}
+
 /**
  * Convert satoshis to USD string value
  * @param sats - Amount in satoshis

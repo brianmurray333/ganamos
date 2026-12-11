@@ -7,10 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import Image from "next/image"
-import Link from "next/link"
 import {
-  MapPin,
   ArrowDownLeft,
   ArrowUpRight,
   RefreshCw,
@@ -26,10 +23,10 @@ import {
   Smartphone,
   Trash2,
 } from "lucide-react"
-import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
-import { formatSatsValue, formatTimeAgo } from "@/lib/utils"
+import { cn, formatSatsValue, formatShortAgo } from "@/lib/utils"
+import { ListBlock, ListRow } from "@/components/profile-sheets/sheet-list"
 import type { Transaction } from "@/lib/database.types"
 
 type ActivityType = 
@@ -152,68 +149,30 @@ export function ActivityIcon({ type }: { type: string }) {
   }
 }
 
-function ActivityCard({ activity }: { activity: ActivityItem }) {
-  const isClickable = activity.postId;
-  
-  const content = (
-    <Card className="shadow-sm rounded-xl border-0 bg-white dark:bg-card hover:shadow-md transition-shadow">
-      <CardContent className="p-4">
-        <div className="flex items-start gap-3">
-          <ActivityIcon type={activity.type} />
-          <div className="flex-1 min-w-0">
-            <p className="font-medium text-gray-900 dark:text-white text-sm">
-              {activity.title}
-            </p>
-            {activity.description && (
-              <p className="text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5">
-                {activity.description}
-              </p>
+function ActivityRow({ activity }: { activity: ActivityItem }) {
+  return (
+    <ListRow
+      href={activity.postId ? `/post/${activity.postId}` : undefined}
+      leading={<ActivityIcon type={activity.type} />}
+      title={activity.title}
+      meta={formatShortAgo(activity.timestamp)}
+      aside={
+        activity.amount !== undefined ? (
+          <span
+            className={cn(
+              "whitespace-nowrap text-sm font-semibold",
+              activity.amount >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-orange-600 dark:text-orange-400",
             )}
-            <div className="flex items-center gap-2 mt-1.5">
-              {activity.amount !== undefined && (
-                <div className="flex items-center gap-1">
-                  <div className="w-3 h-3 relative">
-                    <Image
-                      src="/images/bitcoin-logo.png"
-                      alt="Bitcoin"
-                      width={12}
-                      height={12}
-                      className="object-contain"
-                    />
-                  </div>
-                  <span className={`text-xs font-medium ${
-                    activity.amount >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-orange-600 dark:text-orange-400"
-                  }`}>
-                    {activity.amount >= 0 ? "+" : ""}{formatSatsValue(Math.abs(activity.amount))}
-                  </span>
-                </div>
-              )}
-              {activity.location && (
-                <>
-                  <span className="text-gray-300 dark:text-gray-600">·</span>
-                  <div className="flex items-center gap-1 text-xs text-gray-500">
-                    <MapPin className="w-3 h-3" />
-                    <span className="truncate">{activity.location}</span>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-          <span className="text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap">
-            {formatTimeAgo(activity.timestamp)}
+          >
+            {activity.amount >= 0 ? "+" : "-"}
+            {formatSatsValue(Math.abs(activity.amount))}
           </span>
-        </div>
-      </CardContent>
-    </Card>
-  );
-
-  if (isClickable) {
-    return <Link href={`/post/${activity.postId}`}>{content}</Link>;
-  }
-
-  return content;
+        ) : undefined
+      }
+      subtitle={activity.description}
+    />
+  )
 }
-
 
 export type ActivityFilter = "all" | "posted" | "fixed" | "sats"
 
@@ -235,52 +194,36 @@ const FILTER_TYPES: Record<"posted" | "fixed", string[]> = {
 const ACTIVITIES_PER_PAGE = 20
 
 // Transform a transaction record into an ActivityItem
-const transformTransaction = (tx: Transaction): ActivityItem => {
-  let title = "Transaction";
-  let type: ActivityType = "internal";
-  let description = tx.memo || undefined;
+/** Drops the "Post reward for: " some job titles were saved with */
+const cleanTitle = (t?: string | null) => (t ? t.replace(/^Post reward for:\s*/i, "").trim() : undefined)
 
-  switch (tx.transaction_type) {
-    case "deposit":
-      title = "Deposited Bitcoin";
-      type = "deposit";
-      break;
-    case "withdrawal":
-      title = "Withdrew Bitcoin";
-      type = "withdrawal";
-      // Parse memo for more descriptive message
-      if (tx.memo?.includes("Withdrawal of")) {
-        description = tx.memo;
-      }
-      break;
-    case "internal":
-      if (tx.amount >= 0) {
-        title = "Received Bitcoin";
-      } else {
-        title = "Sent Bitcoin";
-      }
-      type = "internal";
-      break;
-    case "reward":
-      title = "Reward earned";
-      type = "reward";
-      // Try to extract post title from memo
-      if (tx.memo?.includes(":")) {
-        const parts = tx.memo.split(":");
-        description = parts.slice(1).join(":").trim();
-      }
-      break;
+/** A wallet transaction, titled from its memo */
+const transformTransaction = (tx: Transaction): ActivityItem => {
+  const memo = tx.memo || ""
+  let title = tx.amount >= 0 ? "Received sats" : "Sent sats"
+  let type: ActivityType = "internal"
+  let description: string | undefined = memo || undefined
+
+  if (tx.type === "deposit") {
+    title = "Deposited sats"
+    type = "deposit"
+  } else if (tx.type === "withdrawal") {
+    title = "Withdrew sats"
+    type = "withdrawal"
+  } else if (/^Post reward for:/i.test(memo)) {
+    title = "Job reward held"
+    description = cleanTitle(memo)
+  } else if (/^Fix reward earned:/i.test(memo)) {
+    title = "Reward earned"
+    type = "reward"
+    description = memo.replace(/^Fix reward earned:\s*/i, "")
+  } else if (/^Refund for deleted post:/i.test(memo)) {
+    title = "Job refund"
+    description = memo.replace(/^Refund for deleted post:\s*/i, "")
   }
 
-  return {
-    id: tx.id,
-    type,
-    title,
-    description,
-    amount: tx.amount,
-    timestamp: new Date(tx.created_at),
-  };
-};
+  return { id: tx.id, type, title, description, amount: tx.amount, timestamp: new Date(tx.created_at) }
+}
 
 // Transform an activity record into an ActivityItem
 type ActivityRecord = {
@@ -297,6 +240,12 @@ type ActivityRecord = {
     fixer_name?: string;
     pet_name?: string;
     transaction_id?: string;
+    memo?: string;
+    to_name?: string;
+    from_name?: string;
+    result?: string;
+    group_name?: string;
+    requester_name?: string;
   };
 };
 
@@ -311,13 +260,13 @@ const transformActivity = (activity: ActivityRecord): ActivityItem => {
   switch (activity.type) {
     case "post":
     case "post_created":
-      title = "Created an issue";
-      description = meta.title;
+      title = "Posted a job";
+      description = cleanTitle(meta.title);
       type = "post_created";
       break;
     case "fix":
-      title = "Fixed an issue";
-      description = meta.title;
+      title = "Finished a job";
+      description = cleanTitle(meta.title);
       amount = meta.reward;
       type = "fix";
       break;
@@ -332,10 +281,10 @@ const transformActivity = (activity: ActivityRecord): ActivityItem => {
       type = "fix_received";
       break;
     case "fix_completed":
-      title = "Your issue was fixed";
-      description = meta.fixer_name 
-        ? `${meta.title} - Fixed by ${meta.fixer_name}` 
-        : meta.title;
+      title = "Your job was done";
+      description = meta.fixer_name
+        ? `${cleanTitle(meta.title)} · by ${meta.fixer_name}`
+        : cleanTitle(meta.title);
       amount = meta.reward ? -meta.reward : undefined; // Negative because poster pays
       type = "fix_completed";
       break;
@@ -358,20 +307,76 @@ const transformActivity = (activity: ActivityRecord): ActivityItem => {
       postId = undefined;
       break;
     case "post_deleted":
-      title = "Deleted an issue";
+      title = "Deleted a job";
       description = meta.title;
       type = "post_deleted";
       break;
     case "post_claimed":
-      title = "Claimed an issue";
+      title = "Claimed a job";
       description = meta.title;
       type = "post_claimed";
       break;
     case "post_fixed":
-      title = "Fixed an issue";
+      title = "Finished a job";
       description = meta.title;
       amount = meta.reward;
       type = "fix";
+      break;
+    case "deposit":
+      title = "Deposited sats";
+      amount = meta.amount;
+      type = "deposit";
+      postId = undefined;
+      break;
+    case "withdrawal":
+      title = "Withdrew sats";
+      amount = meta.amount !== undefined ? -Math.abs(meta.amount) : undefined;
+      type = "withdrawal";
+      postId = undefined;
+      break;
+    case "internal":
+      amount = meta.amount;
+      title = (meta.amount ?? 0) < 0 || meta.to_name ? "Sent sats" : "Received sats";
+      description = meta.to_name ? `To ${meta.to_name}` : meta.from_name ? `From ${meta.from_name}` : cleanTitle(meta.memo);
+      type = "internal";
+      postId = undefined;
+      break;
+    case "reward":
+      title = "Reward earned";
+      amount = meta.amount;
+      type = "reward";
+      break;
+    case "approve":
+      title = "Approved a fix";
+      type = "fix";
+      break;
+    case "reject":
+      title = "Sent a fix back";
+      type = "fix_submitted";
+      break;
+    case "pickleball_wager":
+      title = meta.result === "won" ? "Won a pickleball game" : "Lost a pickleball game";
+      amount = meta.amount !== undefined ? (meta.result === "won" ? 1 : -1) * Math.abs(meta.amount) : undefined;
+      type = "reward";
+      postId = undefined;
+      break;
+    case "group_join_requested":
+      title = "Asked to join a group";
+      description = meta.group_name;
+      type = "group_joined";
+      postId = undefined;
+      break;
+    case "group_join_approved":
+      title = "Joined a group";
+      description = meta.group_name;
+      type = "group_joined";
+      postId = undefined;
+      break;
+    case "group_join_request_received":
+      title = `${meta.requester_name || "Someone"} asked to join`;
+      description = meta.group_name;
+      type = "group_joined";
+      postId = undefined;
       break;
     default:
       title = activity.type.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
@@ -408,7 +413,9 @@ export function ActivityFeed({ userId, filter }: { userId: string | null; filter
       const offset = pageNum * ACTIVITIES_PER_PAGE
       // One row past the page, so a single-source filter can tell there's more
       const totalNeeded = offset + ACTIVITIES_PER_PAGE + 1
-      const wantTransactions = filter === "all" || filter === "sats"
+      // All is the activity log, which already records every wallet event;
+      // Sats is the wallet's own ledger. (Both together listed each twice.)
+      const wantTransactions = filter === "sats"
       const wantActivities = filter !== "sats"
 
       try {
@@ -484,22 +491,17 @@ export function ActivityFeed({ userId, filter }: { userId: string | null; filter
 
   if (isLoading) {
     return (
-      <div className="space-y-3">
+      <ListBlock>
         {[1, 2, 3, 4, 5].map((i) => (
-          <Card key={i} className="rounded-xl border-0 bg-white shadow-sm dark:bg-card">
-            <CardContent className="p-4">
-              <div className="flex items-start gap-3">
-                <Skeleton className="h-10 w-10 rounded-full" />
-                <div className="flex-1">
-                  <Skeleton className="mb-2 h-4 w-32" />
-                  <Skeleton className="h-3 w-20" />
-                </div>
-                <Skeleton className="h-3 w-12" />
-              </div>
-            </CardContent>
-          </Card>
+          <div key={i} className="flex items-center gap-3.5 border-b border-gray-100 px-4 py-3 last:border-b-0 dark:border-gray-800">
+            <Skeleton className="h-10 w-10 rounded-full" />
+            <div className="flex-1">
+              <Skeleton className="mb-2 h-4 w-32" />
+              <Skeleton className="h-3 w-24" />
+            </div>
+          </div>
         ))}
-      </div>
+      </ListBlock>
     )
   }
 
@@ -517,10 +519,12 @@ export function ActivityFeed({ userId, filter }: { userId: string | null; filter
   }
 
   return (
-    <div className="space-y-3">
-      {activities.map((activity) => (
-        <ActivityCard key={activity.id} activity={activity} />
-      ))}
+    <div>
+      <ListBlock>
+        {activities.map((activity) => (
+          <ActivityRow key={activity.id} activity={activity} />
+        ))}
+      </ListBlock>
       <div ref={observerTarget} className="h-4" />
       {isLoadingMore && (
         <div className="flex justify-center py-4">

@@ -6,22 +6,25 @@
  *   earned), each with + Add: a parent is added with the family link (they
  *   ask to join and a parent approves them here), a kid as a new child
  *   account. Tap anyone for their card: send sats, or remove them.
- * - Controls: the daily game time for the kids' pets.
  * - Activity: the family's recent jobs and fixes.
+ * - Settings: the daily game time for the kids' pets, and sharing the
+ *   family link. A family can't be renamed or deleted.
  */
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Check, X } from "lucide-react"
+import { useAuth } from "@/components/auth-provider"
+import { openSendSats, SATS_SENT_EVENT } from "@/components/send-sats-sheet"
+import { Check, Share2, X } from "lucide-react"
 import { BottomSheet, BottomSheetContent, BottomSheetTitle } from "@/components/ui/bottom-sheet"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { ActivityIcon } from "@/components/activity-feed"
-import { cn, formatSatsValue, formatTimeAgo } from "@/lib/utils"
+import { cn, formatSatsValue, formatShortAgo } from "@/lib/utils"
 import { SheetHeader } from "./sheet-header"
-import { BalanceSats, ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
+import { ActionRow, BalanceSats, ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
 
 type Member = {
   id: string
@@ -55,11 +58,11 @@ const GAME_CHOICES: { minutes: number | null; label: string }[] = [
   { minutes: 90, label: "1.5 hours" },
 ]
 
-type Tab = "members" | "controls" | "activity"
+type Tab = "members" | "activity" | "settings"
 const TABS: { id: Tab; label: string }[] = [
   { id: "members", label: "Members" },
-  { id: "controls", label: "Controls" },
   { id: "activity", label: "Activity" },
+  { id: "settings", label: "Settings" },
 ]
 
 /** Today in the phone's time zone, as the pet names its day */
@@ -87,6 +90,9 @@ export function FamilySheet({
   onAddKid: () => void
 }) {
   const router = useRouter()
+  const { user, activeUserId } = useAuth()
+  // Viewing as a kid: their family, read-only
+  const viewingAs = activeUserId && activeUserId !== user?.id ? activeUserId : null
   const [family, setFamily] = useState<Family | null>(null)
   const [state, setState] = useState<"loading" | "ready" | "none" | "error">("loading")
   const [tab, setTab] = useState<Tab>("members")
@@ -98,7 +104,7 @@ export function FamilySheet({
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    fetch(`/api/family?day=${localDay()}`)
+    fetch(`/api/family?day=${localDay()}${viewingAs ? `&as=${encodeURIComponent(viewingAs)}` : ""}`)
       .then((r) => r.json())
       .then((data) => {
         if (cancelled) return
@@ -110,7 +116,7 @@ export function FamilySheet({
     return () => {
       cancelled = true
     }
-  }, [open, reloadKey])
+  }, [open, reloadKey, viewingAs])
 
   const parents = family?.members.filter((m) => m.role === "parent") ?? []
   const kids = family?.members.filter((m) => m.role === "kid") ?? []
@@ -134,12 +140,20 @@ export function FamilySheet({
     }
   }
 
+  // Send sats opens over the family, so closing it comes back here. By
+  // username: a co-parent or their kids aren't the caller's connected accounts
   const sendTo = (m: Member) => {
     setSelected(null)
-    onOpenChange(false)
-    // By username: a co-parent or their kids aren't the caller's connected accounts
-    router.push(m.username ? `/wallet/withdraw?to=${encodeURIComponent(m.username)}` : `/wallet/withdraw?recipient=${m.id}`)
+    openSendSats(m.username ? { to: m.username } : { recipientId: m.id })
   }
+
+  // After a send, balances and activity change
+  useEffect(() => {
+    if (!open) return
+    const reload = () => setReloadKey((k) => k + 1)
+    window.addEventListener(SATS_SENT_EVENT, reload)
+    return () => window.removeEventListener(SATS_SENT_EVENT, reload)
+  }, [open])
 
   const removeMember = async (m: Member) => {
     if (!family) return
@@ -312,8 +326,9 @@ export function FamilySheet({
   )
 
   const limit = family?.gameTime.limitMinutes ?? null
-  const controlsTab = family && (
-    <section className="space-y-phi-2">
+  const settingsTab = family && (
+    <>
+      <section className="space-y-phi-2">
       <SectionTitle title="Daily game time" />
       {kids.length === 0 ? (
         <p className="text-phi-sm text-muted-foreground">Add a kid to set limits for their pet.</p>
@@ -390,7 +405,14 @@ export function FamilySheet({
           )}
         </>
       )}
-    </section>
+      </section>
+
+      {family.isAdmin && (
+        <ListBlock>
+          <ActionRow icon={<Share2 className="h-5 w-5" />} label="Share invite link" onClick={addParent} />
+        </ListBlock>
+      )}
+    </>
   )
 
   const activityTab =
@@ -416,12 +438,11 @@ export function FamilySheet({
                 {firstName(a.who)} {a.verb}
               </>
             }
-            subtitle={a.title ? `${a.title} · ${formatTimeAgo(new Date(a.at))}` : formatTimeAgo(new Date(a.at))}
-            trailing={
+            meta={formatShortAgo(new Date(a.at))}
+            subtitle={a.title || undefined}
+            aside={
               a.reward ? (
-                <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-                  +{formatSatsValue(a.reward)}
-                </span>
+                <span className="whitespace-nowrap text-sm font-semibold text-emerald-600 dark:text-emerald-400">+{formatSatsValue(a.reward)}</span>
               ) : undefined
             }
           />
@@ -439,7 +460,8 @@ export function FamilySheet({
         >
           {state === "ready" && family && (
             <div className="shrink-0 px-5 pb-phi-2">
-              <SheetTabs label="Family" tabs={TABS} value={tab} onChange={setTab} />
+              {/* Settings are the parents' (kids see the members and activity) */}
+              <SheetTabs label="Family" tabs={family.isAdmin ? TABS : TABS.filter((t) => t.id !== "settings")} value={tab} onChange={setTab} />
             </div>
           )}
           <div className="flex min-h-0 flex-1 flex-col gap-phi-5 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
@@ -459,7 +481,7 @@ export function FamilySheet({
               <p className="py-phi-5 text-center text-muted-foreground">You&apos;re not part of a family yet. A parent can add you with their family&apos;s link.</p>
             )}
 
-            {state === "ready" && family && (tab === "members" ? membersTab : tab === "controls" ? controlsTab : activityTab)}
+            {state === "ready" && family && (tab === "members" ? membersTab : tab === "settings" && family.isAdmin ? settingsTab : tab === "settings" ? membersTab : activityTab)}
           </div>
         </BottomSheetContent>
       </BottomSheet>

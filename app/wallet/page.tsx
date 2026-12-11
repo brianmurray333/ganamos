@@ -1,5 +1,6 @@
 "use client"
 
+import { openSendSats } from "@/components/send-sats-sheet"
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
@@ -486,16 +487,16 @@ export default function WalletPage() {
           </Button>
         </Link>
 
-        <Link href="/wallet/withdraw" className="w-full" data-testid="withdraw-button">
-          <Button
-            variant="outline"
-            className="w-full h-24 flex flex-col items-center justify-center gap-2"
-            onClick={() => router.push("/wallet/withdraw")}
-          >
-            <ArrowUpIcon className="h-6 w-6 text-red-500" />
-            <span>Send</span>
-          </Button>
-        </Link>
+        {/* Send opens as a sheet over the wallet */}
+        <Button
+          variant="outline"
+          className="w-full h-24 flex flex-col items-center justify-center gap-2"
+          data-testid="withdraw-button"
+          onClick={() => openSendSats()}
+        >
+          <ArrowUpIcon className="h-6 w-6 text-red-500" />
+          <span>Send</span>
+        </Button>
       </div>
 
       {/* Connect wallet banner - below Send/Receive buttons */}

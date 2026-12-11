@@ -70,7 +70,8 @@ export class WalletPage {
    */
   async goToWithdraw() {
     await safeClick(this.withdrawButton.first())
-    await this.page.waitForURL(/\/wallet\/withdraw/, { waitUntil: 'domcontentloaded' })
+    // Send opens as a sheet over the wallet
+    await this.page.getByRole('dialog').getByText('Send sats').first().waitFor()
   }
 
   /**

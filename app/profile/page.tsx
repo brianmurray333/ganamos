@@ -8,6 +8,7 @@ import { GroupsSheet } from "@/components/profile-sheets/groups-sheet"
 import { FindGroupSheet } from "@/components/profile-sheets/find-group-sheet"
 import { FamilySheet } from "@/components/profile-sheets/family-sheet"
 import { GroupSheet } from "@/components/profile-sheets/group-sheet"
+import { PetSetupSheet } from "@/components/pet-setup-sheet"
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -198,6 +199,12 @@ export default function ProfilePage() {
   const [findGroupOpen, setFindGroupOpen] = useState(false);
   // Bumped when a group changes, so the list under the group sheet reloads
   const [groupsKey, setGroupsKey] = useState(0);
+  // Setting up a pet (?sheet=pet-setup, e.g. from /connect-pet); from=pet
+  // means the pet's own Wi-Fi page sent the phone, so it's online already
+  const [petSetupOpen, setPetSetupOpen] = useState(false);
+  const [petSetupFromPet, setPetSetupFromPet] = useState(false);
+  // Bumped after pairing, so the pet shows straight away
+  const [devicesKey, setDevicesKey] = useState(0);
   // Create group opened from the Groups sheet goes back there if cancelled
   const createFromGroupsRef = useRef(false);
   useEffect(() => {
@@ -205,6 +212,9 @@ export default function ProfilePage() {
     const sheet = params.get("sheet");
     if (params.get("pet") === "settings") {
       setShowPetSettings(true);
+    } else if (sheet === "pet-setup") {
+      setPetSetupFromPet(params.get("from") === "pet");
+      setPetSetupOpen(true);
     } else if (sheet === "find-group") {
       setProfileSheet("groups");
       setFindGroupOpen(true);
@@ -217,7 +227,7 @@ export default function ProfilePage() {
       setProfileSheet("groups");
       setGroupSheetOpen(true);
     }
-    if (params.has("pet") || params.has("sheet") || params.has("group")) {
+    if (params.has("pet") || params.has("sheet") || params.has("group") || params.has("from")) {
       window.history.replaceState(null, "", window.location.pathname);
     }
     // The desktop menu opens it in place when the profile is already showing
@@ -397,7 +407,7 @@ export default function ProfilePage() {
     };
     
     fetchDevices();
-  }, [targetUserId, CACHE_KEYS.PET]);
+  }, [targetUserId, CACHE_KEYS.PET, devicesKey]);
 
   // Fetch posts count - use profile.id directly since profile is already loaded
   useEffect(() => {
@@ -575,7 +585,8 @@ export default function ProfilePage() {
   useEffect(() => {
     if (showPetSettings && !isDevicesLoading && petStatusKnown && connectedDevices.length === 0 && !cachedPet) {
       setShowPetSettings(false);
-      router.push('/connect-pet');
+      setPetSetupFromPet(false);
+      setPetSetupOpen(true);
     }
   }, [showPetSettings, isDevicesLoading, petStatusKnown, connectedDevices.length, cachedPet, router]);
 
@@ -800,7 +811,11 @@ export default function ProfilePage() {
                 {/* Connect Pet Row */}
                 <div 
                   className="pt-3 cursor-pointer hover:opacity-80 transition-opacity"
-                  onClick={() => hasPet ? setShowPetSettings(true) : router.push('/connect-pet')}
+                  onClick={() => {
+                    if (hasPet) return setShowPetSettings(true);
+                    setPetSetupFromPet(false);
+                    setPetSetupOpen(true);
+                  }}
                 >
                   {!hasPet && isDevicesLoading && !petStatusKnown ? (
                     <div className="w-7 h-7 rounded-full bg-muted animate-pulse" aria-label="Loading" />
@@ -839,10 +854,8 @@ export default function ProfilePage() {
 
         {/* Menu - iOS-style grouped list, same width and surface as the cards above */}
         <nav aria-label="Account" className={cn(PROFILE_CARD_CLASS, "overflow-hidden")}>
-          {/* The family is the signed-in parent's own, so not while viewing as a kid */}
-          {(!activeUserId || activeUserId === user?.id) && (
-            <ProfileMenuRow onClick={() => setProfileSheet("family")} icon={Home} label="Family" />
-          )}
+          {/* Kids see their family too, read-only */}
+          <ProfileMenuRow onClick={() => setProfileSheet("family")} icon={Home} label="Family" />
           <ProfileMenuRow onClick={() => setProfileSheet("groups")} icon={Users} label="Groups" />
           <ProfileMenuRow onClick={() => setProfileSheet("activity")} icon={Activity} label="Activity" />
           <ProfileMenuRow onClick={() => setProfileSheet("settings")} icon={Settings} label="Account" />
@@ -901,6 +914,12 @@ export default function ProfilePage() {
           setGroupSheetOpen(false);
           setProfileSheet("family");
         }}
+      />
+      <PetSetupSheet
+        open={petSetupOpen}
+        onOpenChange={setPetSetupOpen}
+        fromPet={petSetupFromPet}
+        onPaired={() => setDevicesKey((k) => k + 1)}
       />
       <FindGroupSheet
         open={findGroupOpen}
