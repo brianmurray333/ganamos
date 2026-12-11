@@ -30,7 +30,11 @@ export function FamilySection({
   addedMember,
   embedded = false,
 }: FamilySectionProps) {
-  const { connectedAccounts, user } = useAuth()
+  const { connectedAccounts, user, isConnectedAccount, activeUserId } = useAuth()
+  // Viewing as a kid: show the kid's family the way the kid sees it, siblings
+  // with their balances and parents without, not the signed-in parent's list
+  const viewingAsKid = isConnectedAccount && !!activeUserId
+  const [kidFamily, setKidFamily] = useState<Profile[] | null>(null)
   const router = useRouter()
   const [hasLoadedAccounts, setHasLoadedAccounts] = useState(false)
   const [familyMembers, setFamilyMembers] = useState<Profile[]>([])
@@ -149,6 +153,42 @@ export function FamilySection({
     fetchFamilyMembers()
   }, [user, supabase])
 
+  useEffect(() => {
+    if (!viewingAsKid || !activeUserId) {
+      setKidFamily(null)
+      return
+    }
+    let cancelled = false
+    setKidFamily(null)
+    fetch(`/api/family?as=${encodeURIComponent(activeUserId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (cancelled) return
+        const members = (json?.family?.members || []) as any[]
+        setKidFamily(
+          members
+            .filter((m) => !m.isYou)
+            .map(
+              (m) =>
+                ({
+                  id: m.id,
+                  username: m.username,
+                  name: m.name,
+                  avatar_url: m.avatarUrl ?? null,
+                  // The API only gives a balance the kid may see; none shows nothing
+                  balance: typeof m.balance === "number" ? m.balance : -1,
+                }) as Profile,
+            ),
+        )
+      })
+      .catch(() => {
+        if (!cancelled) setKidFamily([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [viewingAsKid, activeUserId])
+
   // Immediately add new member when addedMember changes
   useEffect(() => {
     if (addedMember && !familyMembers.some(m => m.id === addedMember.id)) {
@@ -192,6 +232,10 @@ export function FamilySection({
 
   // Handle child account tap - navigate to send sats page (unless in edit mode or long-press)
   const handleChildAccountTap = (childAccount: Profile) => {
+    if (viewingAsKid) {
+      openSendSats({ recipientId: childAccount.id })
+      return
+    }
     // Don't navigate if in edit mode
     if (editMode) return;
     // Don't navigate if this was a long-press (which just entered edit mode)
@@ -254,6 +298,7 @@ export function FamilySection({
   // Combine connected accounts (child accounts) with family members (quick contacts)
   // Deduplicate by ID in case someone appears in both lists
   const getAccountsToShow = () => {
+    if (viewingAsKid) return kidFamily || []
     const connected = (connectedAccounts || []).filter(account => account !== null)
     const members = familyMembers.filter(member => member !== null)
     
@@ -274,7 +319,7 @@ export function FamilySection({
     .sort((a, b) => (b.balance || 0) - (a.balance || 0))
 
   // Only show Add button after accounts have loaded (and not in edit mode)
-  const showAddButton = hasLoadedAccounts && !editMode;
+  const showAddButton = hasLoadedAccounts && !editMode && !viewingAsKid;
 
   // Empty state: show centered "Add family members" tile
   const isEmpty = sortedAccounts.length === 0;
@@ -302,7 +347,7 @@ export function FamilySection({
           <button
             key={account.id}
             onClick={() => handleChildAccountTap(account)}
-            onPointerDown={handlePointerDown}
+            onPointerDown={viewingAsKid ? undefined : handlePointerDown}
             onPointerUp={handlePointerUp}
             onPointerLeave={handlePointerLeave}
             onPointerCancel={handlePointerCancel}
