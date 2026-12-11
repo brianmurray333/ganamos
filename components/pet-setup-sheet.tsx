@@ -234,7 +234,7 @@ export function PetSetupSheet({
             )}
 
             {step === "pair" && (
-              <div className="space-y-phi-3 text-center">
+              <div className="my-auto space-y-phi-3 py-phi-3 text-center">{/* centred in the space above the buttons */}
                 <PetCircle type={petType}>
                   <span className="absolute inset-0 animate-ping rounded-full border-2 border-purple-400/30" style={{ animationDuration: "2s" }} />
                   <span className="absolute inset-0 animate-ping rounded-full border-2 border-blue-400/20" style={{ animationDuration: "3s", animationDelay: "1s" }} />

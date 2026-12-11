@@ -56,7 +56,9 @@ const CSS = `
 
 export function TreasurePile({ className = "" }: { className?: string }) {
   return (
-    <div aria-hidden="true" className={`pointer-events-none relative select-none overflow-hidden ${className}`} style={{ height: PILE_H }}>
+    // isolate: the coins' z-indexes (up to 80) stack only among themselves, so
+    // sheets and dialogs (z-50) open over the pile, not under it
+    <div aria-hidden="true" className={`pointer-events-none relative isolate select-none overflow-hidden ${className}`} style={{ height: PILE_H }}>
       <style>{CSS}</style>
       {/* Soft gold glow behind each heap */}
       <div className="absolute -bottom-40 -left-40 h-[360px] w-[360px] rounded-full bg-[radial-gradient(closest-side,rgba(247,147,26,.2),rgba(247,147,26,0))]" />
