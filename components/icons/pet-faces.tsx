@@ -44,11 +44,11 @@ export function PandaIcon({ size = 24, color = "currentColor", strokeWidth = 2, 
 export function FoxIcon({ size = 24, color = "currentColor", strokeWidth = 2, className }: PetFaceProps) {
   return (
     <svg {...svgProps(size, color, strokeWidth, className)}>
-      <path d="M12 21c-3.6-.9-7.2-4-9-8.4.6-.1 1.3-.5 1.5-1.1L4 3.5c2.3.6 4.4 1.9 5.9 3.7a7.4 7.4 0 0 1 4.2 0c1.5-1.8 3.6-3.1 5.9-3.7l-.5 8c.2.6.9 1 1.5 1.1C19.2 17 15.6 20.1 12 21Z" />
-      <path d="M4.5 13c3 .2 5.5 1.6 7.5 4 2-2.4 4.5-3.8 7.5-4" />
-      <path d="M8.5 11.5v.5" />
-      <path d="M15.5 11.5v.5" />
-      <path d="M11.4 19.1h1.2L12 19.7z" />
+      {/* One outline (pointed ears, cheeks, a narrow chin); nothing crosses the face */}
+      <path d="M12 21 4.6 15.2 2.5 13l1.6-2.4L4.6 3l4.9 4.1Q12 6.4 14.5 7.1L19.4 3l.5 7.6 1.6 2.4-2.1 2.2Z" />
+      <path d="M9 12v.5" />
+      <path d="M15 12v.5" />
+      <path d="M11.2 16.4h1.6L12 17.3z" />
     </svg>
   )
 }
