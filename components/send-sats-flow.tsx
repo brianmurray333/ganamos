@@ -42,6 +42,10 @@ export type SendSatsProps = {
   onSent: () => void
 }
 
+// The last Bitcoin price, kept between opens of Send so the dollar amount
+// shows straight away (refreshed in the background each time)
+let lastBitcoinPrice: number | null = null
+
 export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClose, onSent }: SendSatsProps) {
   const router = useRouter()
   const { user, profile, connectedAccounts, mainAccountProfile, activeUserId, isConnectedAccount, accountResolved, loading: authLoading, refreshProfile } = useAuth()
@@ -93,7 +97,7 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
   const supabase = createBrowserSupabaseClient()
 
   // Bitcoin price state
-  const [bitcoinPrice, setBitcoinPrice] = useState<number | null>(null)
+  const [bitcoinPrice, setBitcoinPrice] = useState<number | null>(lastBitcoinPrice)
   const [isPriceLoading, setIsPriceLoading] = useState(false)
   const bitcoinPriceFetched = useRef(false)
 
@@ -108,18 +112,16 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
         const data = await response.json()
         if (data.price && typeof data.price === "number") {
           setBitcoinPrice(data.price)
+          lastBitcoinPrice = data.price
           bitcoinPriceFetched.current = true
         } else {
           console.warn("Bitcoin price API returned invalid price data")
-          setBitcoinPrice(null)
         }
       } else {
         console.error("Failed to fetch Bitcoin price")
-        setBitcoinPrice(null)
       }
     } catch (error) {
       console.error("Error fetching Bitcoin price:", error)
-      setBitcoinPrice(null)
     } finally {
       setIsPriceLoading(false)
     }
@@ -771,7 +773,10 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
               <span>{(parseInt(amount) || 0).toLocaleString()}</span>
               <span className="text-2xl text-gray-500">sats</span>
             </div>
-            {!isPriceLoading && bitcoinPrice && calculateUsdValue(parseInt(amount) || 0) ? (
+            {/* 0 sats is $0.00 whatever the price, so it never waits for it */}
+            {(parseInt(amount) || 0) === 0 ? (
+              <p className="text-sm text-gray-500">$0.00 USD</p>
+            ) : bitcoinPrice && calculateUsdValue(parseInt(amount) || 0) ? (
               <p className="text-sm text-gray-500">${calculateUsdValue(parseInt(amount) || 0)} USD</p>
             ) : (
               <p className="text-sm text-gray-500 opacity-0">$0.00 USD</p>
