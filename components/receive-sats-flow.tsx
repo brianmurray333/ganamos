@@ -368,7 +368,7 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
 
               {/* QR Code - Main Focus */}
               <div className="flex flex-col items-center">
-                <div className="bg-white p-6 rounded-xl shadow-sm">
+                <div className="bg-white p-6 rounded-xl shadow-sm" data-testid="deposit-qr">
                   <QRCode 
                     data={invoice} 
                     size={280} 

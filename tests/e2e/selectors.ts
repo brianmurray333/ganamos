@@ -77,7 +77,7 @@ export const selectors = {
     
     // QR Code
     qrCode: 'canvas, svg', // QR code element
-    qrContainer: 'div.bg-white:has(canvas), div.bg-white:has(svg)',
+    qrContainer: '[data-testid="deposit-qr"]',
     
     // Invoice - displayed in a div with font-mono class
     invoiceTextarea: 'div.font-mono',
