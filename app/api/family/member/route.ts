@@ -7,9 +7,9 @@ export const dynamic = "force-dynamic"
 
 /**
  * A parent's actions on someone in their family:
- * - "remove": a kid leaves the family (kept as a declined row so the family
- *   doesn't add them back from the parent's child accounts); a parent's row
- *   is deleted, so they can be added again with the family link
+ * - "remove": a child account leaves the family (kept as a declined row so
+ *   the family doesn't add them back, even if they'd been moved to the
+ *   parents); an adult's row is deleted, so they can rejoin with the link
  * - "make_parent": a kid becomes a parent (a family admin)
  *
  * Only an approved parent of the family can act; nobody can act on
@@ -66,15 +66,28 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: "The family's creator can't be changed here" }, { status: 403 })
   }
 
+  // Is the target one of the family members' child accounts? The family adds
+  // those back on every load, so removing one must leave a declined row,
+  // even if they'd been moved to the parents.
+  const { data: memberIds } = await admin.from("group_members").select("user_id").eq("group_id", familyId).eq("status", "approved")
+  const { data: link } = await admin
+    .from("connected_accounts")
+    .select("id")
+    .eq("connected_user_id", userId)
+    .in("primary_user_id", (memberIds || []).map((m: any) => m.user_id))
+    .limit(1)
+  const isChildAccount = (link || []).length > 0
+
   const now = new Date().toISOString()
   let error
   if (action === "make_parent") {
     if (target.role === "admin") return NextResponse.json({ success: true })
     ;({ error } = await admin.from("group_members").update({ role: "admin", updated_at: now }).eq("id", target.id))
-  } else if (target.role === "admin") {
-    ;({ error } = await admin.from("group_members").delete().eq("id", target.id))
-  } else {
+  } else if (isChildAccount) {
     ;({ error } = await admin.from("group_members").update({ status: "rejected", updated_at: now }).eq("id", target.id))
+  } else {
+    // An adult: delete, so they can be added again with the family link
+    ;({ error } = await admin.from("group_members").delete().eq("id", target.id))
   }
   if (error) {
     console.error("[family/member] update failed:", error)

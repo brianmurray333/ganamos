@@ -63,6 +63,17 @@ describe('POST /api/family/member', () => {
     expect(row!.role).toBe('admin')
   })
 
+  it('removing a kid who was moved to the parents also sticks', async () => {
+    const { parent, kid, familyId } = await familyWithKid()
+    authState.userId = parent.id
+
+    expect((await call({ familyId, userId: kid.id, action: 'make_parent' })).status).toBe(200)
+    expect((await call({ familyId, userId: kid.id, action: 'remove' })).status).toBe(200)
+    await getAuthenticatedClient(parent.id).rpc('ganamos_ensure_family')
+    const row = await queryOne<{ status: string }>('SELECT status FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, kid.id])
+    expect(row!.status).toBe('rejected')
+  })
+
   it('a kid cannot remove anyone', async () => {
     const { parent, kid, familyId } = await familyWithKid()
     const kid2 = await seedUser()

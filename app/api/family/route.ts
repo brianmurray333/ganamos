@@ -60,11 +60,19 @@ export async function GET() {
     .eq("group_id", familyId)
     .in("status", ["approved", "pending"])
 
-  // Parents are the family's admins; everyone else approved is a kid.
-  // (A parent who joins with the family link is approved as an admin.)
+  // Kids are the family members' child accounts (connected_accounts), unless
+  // a parent moved them to the parents (made them an admin). Every other
+  // adult is a parent, whatever their role, so an adult's balance is never
+  // shown as a kid's.
   const approved = (memberRows || []).filter((m: any) => m.status === "approved" && m.profiles)
-  const parentIds = approved.filter((m: any) => m.role === "admin").map((m: any) => m.user_id as string)
-  const kidIds = approved.filter((m: any) => m.role !== "admin").map((m: any) => m.user_id as string)
+  const approvedIds = approved.map((m: any) => m.user_id as string)
+  const { data: childLinks } = approvedIds.length
+    ? await admin.from("connected_accounts").select("connected_user_id").in("primary_user_id", approvedIds)
+    : { data: [] as any[] }
+  const childIds = new Set((childLinks || []).map((c: any) => c.connected_user_id as string))
+  const isKidRow = (m: any) => m.role !== "admin" && childIds.has(m.user_id)
+  const parentIds = approved.filter((m: any) => !isKidRow(m)).map((m: any) => m.user_id as string)
+  const kidIds = approved.filter(isKidRow).map((m: any) => m.user_id as string)
   const allIds = [...parentIds, ...kidIds]
 
   const [{ data: fixedPosts }, { data: postedPosts }, { data: activityRows }] = await Promise.all([
@@ -113,7 +121,7 @@ export async function GET() {
 
   const members = approved
     .map((m: any) => {
-      const isParent = m.role === "admin"
+      const isParent = !isKidRow(m)
       const st = isParent ? parentStats.get(m.user_id) : kidStats.get(m.user_id)
       return {
         id: m.user_id,
