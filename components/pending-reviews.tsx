@@ -23,8 +23,6 @@ import { reminderAvailability, waitLabel, REMINDER_MAX } from "@/lib/review-remi
 import { sendReviewReminderAction } from "@/app/actions/review-reminder-actions"
 
 const POLL_MS = 30_000
-/** Submissions older than this are folded under "Older" and left out of the badge */
-const RECENT_MS = 30 * 24 * 60 * 60 * 1000
 
 export type PendingReview = {
   id: string
@@ -67,7 +65,7 @@ type PendingReviewsContextValue = {
   count: number
   /** My submitted fixes awaiting someone else's review */
   waiting: WaitingFix[]
-  /** Anything at all in the sheet, including items older than 30 days */
+  /** Anything at all in the sheet */
   hasAny: boolean
   openList: () => void
   refresh: () => void
@@ -369,8 +367,9 @@ export function PendingReviewsProvider({ children }: { children: React.ReactNode
     }
   }, [viewerId, check])
 
-  const recentReviews = byNewest(reviews).filter(isRecentSubmission)
-  const recentWaiting = byNewest(waiting).filter(isRecentSubmission)
+  // Every submission still waiting counts, however old: they all need a look
+  const recentReviews = byNewest(reviews)
+  const recentWaiting = byNewest(waiting)
 
   const value = useMemo<PendingReviewsContextValue>(
     () => ({ reviews, loaded, resolved, count: recentReviews.length, waiting: recentWaiting, hasAny: reviews.length > 0 || waiting.length > 0, openList: () => setListOpen(true), refresh: check }),
@@ -424,10 +423,6 @@ function byNewest<T extends { submitted_fix_at: string | null }>(list: T[]) {
     (a, b) => (parseSubmittedAt(b.submitted_fix_at)?.getTime() ?? 0) - (parseSubmittedAt(a.submitted_fix_at)?.getTime() ?? 0)
   )
 }
-function isRecentSubmission(r: { submitted_fix_at: string | null }) {
-  const at = parseSubmittedAt(r.submitted_fix_at)
-  return !!at && Date.now() - at.getTime() < RECENT_MS
-}
 
 /** The "To review" / "Waiting on review" sheet opened from the counter. */
 export function ReviewsSheet({
@@ -447,15 +442,9 @@ export function ReviewsSheet({
   onRemind: (fix: WaitingFix) => void
   onOpenPost: (postId: string) => void
 }) {
-  // Newest first; anything older than 30 days (long-abandoned submissions)
-  // is folded away and left out of the badge
-  const isRecent = isRecentSubmission
-  const sortedReviews = byNewest(reviews)
-  const recentReviews = sortedReviews.filter(isRecent)
-  const olderReviews = sortedReviews.filter((r) => !isRecent(r))
-  const sortedWaiting = byNewest(waiting)
-  const recentWaiting = sortedWaiting.filter(isRecent)
-  const olderWaiting = sortedWaiting.filter((w) => !isRecent(w))
+  // Newest first, all of them (however old: each still needs a look)
+  const recentReviews = byNewest(reviews)
+  const recentWaiting = byNewest(waiting)
 
   const totalSats = recentReviews.reduce((sum, r) => sum + (r.reward || 0), 0)
 
@@ -582,28 +571,6 @@ export function ReviewsSheet({
               </section>
             )}
 
-            {(olderReviews.length > 0 || olderWaiting.length > 0) && (
-              <details className="group mt-5">
-                <summary className="flex h-11 cursor-pointer list-none items-center justify-between rounded-lg px-1 text-sm font-semibold text-muted-foreground hover:text-foreground">
-                  Older than 30 days ({olderReviews.length + olderWaiting.length})
-                  <span aria-hidden="true" className="transition-transform group-open:rotate-180">⌄</span>
-                </summary>
-                <div className="mt-2 space-y-4">
-                  {olderReviews.length > 0 && (
-                    <div>
-                      <h4 className="mb-2 text-[13px] font-semibold text-muted-foreground">To review</h4>
-                      <ul className="space-y-2">{olderReviews.map(renderReviewRow)}</ul>
-                    </div>
-                  )}
-                  {olderWaiting.length > 0 && (
-                    <div>
-                      <h4 className="mb-2 text-[13px] font-semibold text-muted-foreground">Your fixes waiting</h4>
-                      <ul className="space-y-2">{olderWaiting.map(renderWaitingRow)}</ul>
-                    </div>
-                  )}
-                </div>
-              </details>
-            )}
           </div>
         </BottomSheetContent>
       </BottomSheet>
@@ -614,8 +581,7 @@ export function ReviewsSheet({
 export function PendingReviewsButton({ className = "" }: { className?: string }) {
   const { count, waiting, openList } = usePendingReviews()
   const waitingCount = waiting.length
-  // Only when there's something recent to look at (with its badge); items
-  // older than 30 days alone don't bring the button back
+  // Only when there's something to look at, always with its badge
   if (!count && !waitingCount) return null
   // Red: fixes waiting on me (action needed). Amber: my fixes waiting on others.
   const badge = count || waitingCount
