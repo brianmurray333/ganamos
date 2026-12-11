@@ -246,7 +246,7 @@ export function ConnectPetSheet({
                 placeholder="Pairing code"
                 aria-label={`Pairing code from ${name}'s screen`}
                 aria-invalid={!!codeError}
-                aria-describedby="deviceCodeHint"
+                aria-describedby={codeError ? "deviceCodeHint" : undefined}
                 maxLength={PAIRING_CODE_LENGTH}
                 className={`h-12 text-center font-mono text-lg uppercase tracking-[0.3em] ${
                   codeError ? "border-red-500 focus-visible:ring-red-500 dark:border-red-400 dark:focus-visible:ring-red-400" : ""
@@ -258,13 +258,9 @@ export function ConnectPetSheet({
                 spellCheck={false}
                 enterKeyHint="go"
               />
-              {codeError ? (
+              {codeError && (
                 <p id="deviceCodeHint" role="alert" className="text-center text-phi-sm text-red-600 dark:text-red-400">
                   {codeError}
-                </p>
-              ) : (
-                <p id="deviceCodeHint" className="text-center text-phi-sm text-muted-foreground">
-                  {complete ? "Looks good" : `${code.length} of ${PAIRING_CODE_LENGTH} characters`}
                 </p>
               )}
               <Button onClick={onConnect} disabled={isConnecting || !complete} className="h-12 w-full text-lg text-white">
