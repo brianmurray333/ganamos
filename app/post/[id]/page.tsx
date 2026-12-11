@@ -1453,8 +1453,23 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   // Deadlines only matter while a post is open
   const canEditDeadline = !!isOriginalPoster && !!post && !post.fixed && !post.deleted_at
 
-  // Header "⋯" menu: Share, plus rarely used actions like the deadline
-  const renderMoreMenu = (buttonClassName: string) => (
+  // Header "⋯" menu: Share, plus rarely used actions like the deadline. When
+  // Share is the only action (anyone but the poster), it's just a Share button.
+  const renderMoreMenu = (buttonClassName: string) =>
+    !canEditDeadline ? (
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={(e) => {
+          e.stopPropagation()
+          handleShare()
+        }}
+        className={buttonClassName}
+        aria-label="Share"
+      >
+        <Share className="h-4 w-4" aria-hidden="true" />
+      </Button>
+    ) : (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
@@ -1492,7 +1507,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         )}
       </DropdownMenuContent>
     </DropdownMenu>
-  )
+    )
 
   // Get available fixers (family members, excluding self)
   const getAvailableFixers = () => {
