@@ -43,6 +43,10 @@ export async function GET(request: Request) {
     if (!link || link.length === 0) {
       return NextResponse.json({ success: false, error: "Not allowed" }, { status: 403 })
     }
+    // Make sure the signed-in parent's family exists and holds their kids
+    // (this runs as the parent, so it only ever touches their own family)
+    const { error: ensureError } = await supabase.rpc("ganamos_ensure_family")
+    if (ensureError) console.error("[family] ensure (as kid) failed:", ensureError)
     const { data: rows } = await admin
       .from("group_members")
       .select("group_id, created_at, groups!inner(kind)")

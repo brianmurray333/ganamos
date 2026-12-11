@@ -233,7 +233,9 @@ export function FamilySection({
   // Handle child account tap - navigate to send sats page (unless in edit mode or long-press)
   const handleChildAccountTap = (childAccount: Profile) => {
     if (viewingAsKid) {
-      openSendSats({ recipientId: childAccount.id })
+      // Not all of the family are the signed-in parent's connected accounts,
+      // so pick the recipient by username where there is one
+      openSendSats(childAccount.username ? { to: childAccount.username } : { recipientId: childAccount.id })
       return
     }
     // Don't navigate if in edit mode
