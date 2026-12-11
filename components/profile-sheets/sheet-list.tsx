@@ -13,7 +13,9 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn, formatSatsValue } from "@/lib/utils"
 
 export const LIST_BLOCK_CLASS =
-  "overflow-hidden rounded-2xl border border-gray-100 bg-white dark:border-gray-700/50 dark:bg-card"
+  // shrink-0: a direct child of a sheet's flex scroll area must not be squeezed
+  // to fit (overflow-hidden would then clip it and nothing would scroll)
+  "shrink-0 overflow-hidden rounded-2xl border border-gray-100 bg-white dark:border-gray-700/50 dark:bg-card"
 
 const ROW_CLASS =
   "group flex w-full items-center gap-3.5 pl-4 text-left transition-colors duration-100 [-webkit-tap-highlight-color:transparent]"
