@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import { ChevronLeft, Heart, Package, Wifi, Zap } from "lucide-react"
+import { Bitcoin, ChevronLeft, Gamepad2, HandCoins, Package, Wifi } from "lucide-react"
 import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -160,17 +160,19 @@ export function PetSetupSheet({
               <>
                 <div className="space-y-phi-3 text-center">
                   <PetCircle type="cat" />
-                  <p className="text-muted-foreground">Make Bitcoin physical and fun</p>
+                  <p className="text-xl font-semibold">Make Bitcoin physical and fun</p>
                 </div>
                 <div className="space-y-phi-3">
                   {[
-                    { icon: <Heart className="h-5 w-5 text-green-600" />, bg: "bg-green-100", text: "Your pet reacts when you earn or spend sats" },
-                    { icon: <Zap className="h-5 w-5 text-blue-600" />, bg: "bg-blue-100", text: "Kids learn Bitcoin concepts through play" },
-                    { icon: <Wifi className="h-5 w-5 text-purple-600" />, bg: "bg-purple-100", text: "Carry Bitcoin everywhere as a physical reminder" },
+                    // The app's colour trio (BioGeometry's green, gold and violet):
+                    // Ganamos green acts/earns, bitcoin gold is money, pet violet is the pet
+                    { icon: <HandCoins className="h-6 w-6 text-[#16a34a]" />, bg: "bg-[#16a34a]/15", text: "Earn sats by doing jobs" },
+                    { icon: <Bitcoin className="h-6 w-6 text-[#f7931a]" />, bg: "bg-[#f7931a]/15", text: "Bitcoin you can hold" },
+                    { icon: <Gamepad2 className="h-6 w-6 text-[#8b5cf6]" />, bg: "bg-[#8b5cf6]/15", text: "Feed your pet, play games" },
                   ].map((f) => (
-                    <div key={f.text} className="flex items-center gap-3">
-                      <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-full", f.bg)}>{f.icon}</span>
-                      <p className="text-phi-sm text-muted-foreground">{f.text}</p>
+                    <div key={f.text} className="flex items-center gap-4">
+                      <span className={cn("flex h-12 w-12 shrink-0 items-center justify-center rounded-full", f.bg)}>{f.icon}</span>
+                      <p className="text-lg">{f.text}</p>
                     </div>
                   ))}
                 </div>
