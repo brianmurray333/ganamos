@@ -132,6 +132,14 @@ export default function GroupPage({ params }: { params: { id: string } }) {
           setUserStatus(memberData.status)
         }
 
+        // A member's group lives in a sheet on the profile now; links to the
+        // page (emails, notifications) open it there. Non-members and
+        // pending requests still see this page's join screens.
+        if (memberData?.status === "approved") {
+          router.replace(`/profile?group=${groupId}`)
+          return
+        }
+
         // If user is approved member, fetch additional data in parallel
         if (memberData && memberData.status === "approved") {
           const queries = [

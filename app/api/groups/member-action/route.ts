@@ -106,7 +106,7 @@ export async function POST(request: Request) {
     // Get group details
     const { data: group, error: groupError } = await adminSupabase
       .from("groups")
-      .select("id, name")
+      .select("id, name, kind")
       .eq("id", groupId)
       .single()
 
@@ -129,9 +129,16 @@ export async function POST(request: Request) {
 
     // Update the member status
     const newStatus = action === "approve" ? "approved" : "rejected"
+    // Kids join a family as accounts, not by link, so someone approved into a
+    // family with its link is a parent: a family admin
+    const familyParent = action === "approve" && (group as any).kind === "family"
     const { error: updateError } = await adminSupabase
       .from("group_members")
-      .update({ status: newStatus, updated_at: new Date().toISOString() })
+      .update({
+        status: newStatus,
+        ...(familyParent ? { role: "admin" } : {}),
+        updated_at: new Date().toISOString(),
+      })
       .eq("id", groupMemberId)
 
     if (updateError) {

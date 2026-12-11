@@ -21,14 +21,19 @@ interface AddConnectedAccountDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onAccountAdded: (addedProfile?: SearchedProfile) => void
+  /** Open straight to "Create Child Account" (the Family sheet's Kids + Add) */
+  startWithChildForm?: boolean
 }
 
-export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded }: AddConnectedAccountDialogProps) {
+export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded, startWithChildForm }: AddConnectedAccountDialogProps) {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [isLoading, setIsLoading] = useState(false)
   const [showEmailForm, setShowEmailForm] = useState(false)
   const [showChildAccountForm, setShowChildAccountForm] = useState(false)
+  useEffect(() => {
+    if (open && startWithChildForm) setShowChildAccountForm(true)
+  }, [open, startWithChildForm])
   const [showQRScanner, setShowQRScanner] = useState(false)
   const [showUsernameSearch, setShowUsernameSearch] = useState(false)
   const [usernameQuery, setUsernameQuery] = useState("")

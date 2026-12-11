@@ -2,16 +2,16 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { ChevronRight, Users } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CreateGroupDialog } from "@/components/create-group-dialog";
 import { createBrowserSupabaseClient } from "@/lib/supabase";
 import { toast } from "@/components/ui/toast";
 import type { Group } from "@/lib/types";
 
 interface GroupsListProps {
   userId: string;
+  /** Called with a tapped group instead of opening its page */
+  onSelect?: (group: Group) => void;
   onGroupsFetched?: (groups: Group[]) => void;
 }
 
@@ -123,10 +123,9 @@ export async function fetchUserGroups(
   }
 }
 
-export function GroupsList({ userId, onGroupsFetched }: GroupsListProps) {
+export function GroupsList({ userId, onGroupsFetched, onSelect }: GroupsListProps) {
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showCreateDialog, setShowCreateDialog] = useState(false);
   const router = useRouter();
   const supabase = createBrowserSupabaseClient();
   // Each load gets a number; a response for an older load (the account or
@@ -159,125 +158,63 @@ export function GroupsList({ userId, onGroupsFetched }: GroupsListProps) {
     router.push(`/groups/${groupId}`);
   };
 
-  const handleCreateSuccess = (newGroup: Group) => {
-    setGroups((prev) => [newGroup, ...prev]);
-    setShowCreateDialog(false);
-    toast.success("Group Created", {
-      description: "Your new group has been created successfully.",
-    });
-  };
-
   return (
     <div className="space-y-4">
       {loading ? (
-        <div className="space-y-3">
+        <div className={GROUP_LIST_CLASS}>
+          <GroupSkeleton />
           <GroupSkeleton />
           <GroupSkeleton />
         </div>
       ) : groups.length > 0 ? (
-        <div className="space-y-2">
-          {groups.map((group) => (
-            <button
-              key={group.id}
-              className="w-full text-left rounded-xl bg-white dark:bg-card border border-gray-200 dark:border-gray-700 px-4 py-3 hover:border-gray-300 dark:hover:border-gray-600 active:scale-[0.98] transition-all"
-              onClick={() => handleGroupClick(group.id)}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-semibold text-sm truncate">{group.name}</h3>
-                    <span className="text-xs text-muted-foreground whitespace-nowrap">
-                      {group.memberCount}{" "}
-                      {group.memberCount === 1 ? "member" : "members"}
+        // Same grouped-list rows as the profile menu
+        <div className={GROUP_LIST_CLASS}>
+          {groups.map((group) => {
+            const isAdmin = group.created_by === userId || (group as any).role === "admin";
+            return (
+              <button
+                key={group.id}
+                type="button"
+                onClick={() => (onSelect ? onSelect(group) : handleGroupClick(group.id))}
+                className="group flex w-full items-center gap-3 pl-4 text-left transition-colors active:bg-gray-50 dark:active:bg-gray-800/60"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                  <Users className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
+                </span>
+                <span className="flex min-h-[60px] flex-1 items-center justify-between gap-3 self-stretch border-b border-gray-100 pr-4 group-last:border-b-0 dark:border-gray-800">
+                  <span className="min-w-0">
+                    <span className="block truncate text-base font-medium leading-tight text-gray-900 dark:text-white">{group.name}</span>
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                      {group.memberCount} {group.memberCount === 1 ? "member" : "members"}
+                      {isAdmin && " · Admin"}
+                      {(group.pendingCount || 0) > 0 && isAdmin && ` · ${group.pendingCount} waiting`}
                     </span>
-                    {group.hasPendingRequests && (
-                      <span className="w-2 h-2 bg-red-500 rounded-full shrink-0"></span>
-                    )}
-                    {(group.pendingCount || 0) > 0 &&
-                      group.created_by === userId && (
-                        <Badge className="bg-red-100 text-red-800 hover:bg-red-200 border-red-200 text-[10px] px-1.5 py-0.5 h-5 shrink-0">
-                          {group.pendingCount} pending
-                        </Badge>
-                      )}
-                  </div>
-                  {(group.description || group.created_by === userId) && (
-                    <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">
-                      {group.description}
-                      {group.description &&
-                        group.created_by === userId &&
-                        " · "}
-                      {group.created_by === userId && "Admin"}
-                    </p>
-                  )}
-                </div>
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="text-muted-foreground shrink-0"
-                >
-                  <path d="m9 18 6-6-6-6" />
-                </svg>
-              </div>
-            </button>
-          ))}
+                  </span>
+                  <ChevronRight className="h-5 w-5 shrink-0 text-gray-300 dark:text-gray-600" aria-hidden="true" />
+                </span>
+              </button>
+            );
+          })}
         </div>
       ) : (
-        <div className="text-center p-8 border rounded-lg border-dashed">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="40"
-            height="40"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="mx-auto mb-4 text-muted-foreground"
-          >
-            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-            <circle cx="9" cy="7" r="4" />
-            <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-          </svg>
-          <p className="text-muted-foreground mb-4">
-            You haven't joined any groups yet
-          </p>
-          <Button onClick={() => setShowCreateDialog(true)}>
-            Create Your First Group
-          </Button>
+        <div className="py-phi-5 text-center">
+          <p className="text-muted-foreground">You&apos;re not in any groups yet. Create one, or find one by its code.</p>
         </div>
       )}
-
-      <CreateGroupDialog
-        open={showCreateDialog}
-        onOpenChange={setShowCreateDialog}
-        userId={userId}
-        onSuccess={handleCreateSuccess}
-      />
     </div>
   );
 }
 
+const GROUP_LIST_CLASS =
+  "overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.08),0_4px_12px_rgba(0,0,0,0.05)] dark:border-gray-700/50 dark:bg-card";
+
 function GroupSkeleton() {
   return (
-    <div className="rounded-xl border border-gray-200 dark:border-gray-700 px-4 py-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex-1">
-          <div className="flex items-center gap-2 mb-1">
-            <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-3 w-16" />
-          </div>
-          <Skeleton className="h-3 w-32" />
-        </div>
-        <Skeleton className="h-4 w-4 shrink-0" />
+    <div className="flex items-center gap-3 pl-4">
+      <Skeleton className="h-9 w-9 shrink-0 rounded-[10px]" />
+      <div className="flex min-h-[60px] flex-1 flex-col justify-center gap-1.5 border-b border-gray-100 pr-4 last:border-b-0 dark:border-gray-800">
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-3 w-20" />
       </div>
     </div>
   );
