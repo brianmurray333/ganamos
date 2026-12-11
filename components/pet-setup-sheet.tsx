@@ -160,17 +160,17 @@ export function PetSetupSheet({
               <>
                 <div className="space-y-phi-3 text-center">
                   <PetCircle type="cat" />
-                  <p className="text-muted-foreground">Make Bitcoin physical and fun</p>
+                  <p className="text-xl font-semibold">Make Bitcoin physical and fun</p>
                 </div>
                 <div className="space-y-phi-3">
                   {[
-                    { icon: <Heart className="h-5 w-5 text-green-600" />, bg: "bg-green-100", text: "Your pet reacts when you earn or spend sats" },
-                    { icon: <Zap className="h-5 w-5 text-blue-600" />, bg: "bg-blue-100", text: "Kids learn Bitcoin concepts through play" },
-                    { icon: <Wifi className="h-5 w-5 text-purple-600" />, bg: "bg-purple-100", text: "Carry Bitcoin everywhere as a physical reminder" },
+                    { icon: <Heart className="h-6 w-6 text-green-600" />, bg: "bg-green-100", text: "Your pet reacts when you earn or spend sats" },
+                    { icon: <Zap className="h-6 w-6 text-blue-600" />, bg: "bg-blue-100", text: "Kids learn Bitcoin concepts through play" },
+                    { icon: <Wifi className="h-6 w-6 text-purple-600" />, bg: "bg-purple-100", text: "Carry Bitcoin everywhere as a physical reminder" },
                   ].map((f) => (
-                    <div key={f.text} className="flex items-center gap-3">
-                      <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-full", f.bg)}>{f.icon}</span>
-                      <p className="text-phi-sm text-muted-foreground">{f.text}</p>
+                    <div key={f.text} className="flex items-center gap-4">
+                      <span className={cn("flex h-12 w-12 shrink-0 items-center justify-center rounded-full", f.bg)}>{f.icon}</span>
+                      <p className="text-lg leading-snug">{f.text}</p>
                     </div>
                   ))}
                 </div>
