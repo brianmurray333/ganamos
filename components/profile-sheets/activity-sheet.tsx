@@ -31,8 +31,8 @@ export function ActivitySheet({
         className="h-[calc(var(--sheet-vh,100dvh)*0.88)]"
         header={<SheetHeader title="Activity" />}
       >
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-1">
-          <div className="sticky top-0 z-10 -mx-5 mb-phi-2 bg-background px-5 pb-phi-2">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-phi-4 pt-phi-1">
+          <div className="sticky top-0 z-10 -mx-3 mb-phi-2 bg-background px-3 pb-phi-2">
             <SheetTabs label="Filter activity" tabs={ACTIVITY_FILTERS} value={filter} onChange={setFilter} />
           </div>
           {open && <ActivityFeed userId={userId} filter={filter} />}

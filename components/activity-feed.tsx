@@ -25,7 +25,7 @@ import {
 } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
-import { cn, formatSatsValue, formatTimeAgo } from "@/lib/utils"
+import { cn, formatSatsValue, formatShortAgo } from "@/lib/utils"
 import { ListBlock, ListRow } from "@/components/profile-sheets/sheet-list"
 import type { Transaction } from "@/lib/database.types"
 
@@ -150,18 +150,17 @@ export function ActivityIcon({ type }: { type: string }) {
 }
 
 function ActivityRow({ activity }: { activity: ActivityItem }) {
-  const when = formatTimeAgo(activity.timestamp)
   return (
     <ListRow
       href={activity.postId ? `/post/${activity.postId}` : undefined}
       leading={<ActivityIcon type={activity.type} />}
       title={activity.title}
-      subtitle={activity.description ? `${activity.description} · ${when}` : when}
-      trailing={
+      meta={formatShortAgo(activity.timestamp)}
+      aside={
         activity.amount !== undefined ? (
           <span
             className={cn(
-              "shrink-0 whitespace-nowrap text-sm font-semibold",
+              "whitespace-nowrap text-sm font-semibold",
               activity.amount >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-orange-600 dark:text-orange-400",
             )}
           >
@@ -170,6 +169,7 @@ function ActivityRow({ activity }: { activity: ActivityItem }) {
           </span>
         ) : undefined
       }
+      subtitle={activity.description}
     />
   )
 }

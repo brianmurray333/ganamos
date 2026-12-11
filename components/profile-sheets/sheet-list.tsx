@@ -36,6 +36,8 @@ export function ListBlock({ children, className }: { children: ReactNode; classN
 export function ListRow({
   leading,
   title,
+  meta,
+  aside,
   subtitle,
   trailing,
   onClick,
@@ -44,6 +46,10 @@ export function ListRow({
 }: {
   leading: ReactNode
   title: ReactNode
+  /** Small and muted, right after the title (e.g. "2d ago") */
+  meta?: ReactNode
+  /** At the end of the title line (e.g. an amount), so the subtitle gets the full width */
+  aside?: ReactNode
   subtitle?: ReactNode
   trailing?: ReactNode
   onClick?: () => void
@@ -56,7 +62,11 @@ export function ListRow({
       <span className="shrink-0">{leading}</span>
       <span className={ROW_BODY_CLASS}>
         <span className="min-w-0 flex-1">
-          <span className={cn("block truncate text-base font-medium leading-tight", muted && "text-muted-foreground")}>{title}</span>
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className={cn("min-w-0 truncate text-base font-medium leading-tight", muted && "text-muted-foreground")}>{title}</span>
+            {meta && <span className="shrink-0 whitespace-nowrap text-phi-sm text-muted-foreground">{meta}</span>}
+            {aside && <span className="ml-auto shrink-0 pl-2">{aside}</span>}
+          </span>
           {subtitle && <span className="mt-1 block truncate text-phi-sm text-muted-foreground">{subtitle}</span>}
         </span>
         {trailing}

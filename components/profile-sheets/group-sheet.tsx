@@ -24,7 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { useAuth } from "@/components/auth-provider"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
-import { formatSatsValue, formatTimeAgo } from "@/lib/utils"
+import { formatSatsValue, formatShortAgo } from "@/lib/utils"
 import { SheetHeader } from "./sheet-header"
 import { ActionRow, ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
 
@@ -434,8 +434,9 @@ export function GroupSheet({
                       }}
                       leading={<ActivityIcon type={p.fixed ? "fix" : p.under_review ? "fix_submitted" : "post"} />}
                       title={p.title}
-                      subtitle={`${p.fixed ? "Done" : p.under_review ? "Waiting for review" : "Open"} · ${formatTimeAgo(new Date(p.created_at))}`}
-                      trailing={<span className="shrink-0 whitespace-nowrap text-sm font-semibold">{formatSatsValue(p.reward)}</span>}
+                      meta={formatShortAgo(new Date(p.created_at))}
+                      aside={<span className="whitespace-nowrap text-sm font-semibold">{formatSatsValue(p.reward)}</span>}
+                      subtitle={p.fixed ? "Done" : p.under_review ? "Waiting for review" : "Open"}
                     />
                   ))}
                 </ListBlock>

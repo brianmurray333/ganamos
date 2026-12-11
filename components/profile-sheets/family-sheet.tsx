@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { ActivityIcon } from "@/components/activity-feed"
-import { cn, formatSatsValue, formatTimeAgo } from "@/lib/utils"
+import { cn, formatSatsValue, formatShortAgo } from "@/lib/utils"
 import { SheetHeader } from "./sheet-header"
 import { ActionRow, BalanceSats, ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
 
@@ -425,12 +425,11 @@ export function FamilySheet({
                 {firstName(a.who)} {a.verb}
               </>
             }
-            subtitle={a.title ? `${a.title} · ${formatTimeAgo(new Date(a.at))}` : formatTimeAgo(new Date(a.at))}
-            trailing={
+            meta={formatShortAgo(new Date(a.at))}
+            subtitle={a.title || undefined}
+            aside={
               a.reward ? (
-                <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-                  +{formatSatsValue(a.reward)}
-                </span>
+                <span className="whitespace-nowrap text-sm font-semibold text-emerald-600 dark:text-emerald-400">+{formatSatsValue(a.reward)}</span>
               ) : undefined
             }
           />
