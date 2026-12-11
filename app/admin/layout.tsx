@@ -15,6 +15,7 @@ import {
   GitPullRequest,
   LogOut,
   Menu,
+  ArrowLeft,
   X,
   Wallet,
   UserPlus,
@@ -232,18 +233,32 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       `}</style>
       
       <div className="admin-layout min-h-screen bg-gray-950 text-white">
-        {/* Mobile header */}
-        <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-gray-900 border-b border-gray-800 flex items-center justify-between px-4 z-50">
-          <div className="flex items-center gap-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="text-gray-400 hover:text-white"
+        {/* Mobile header: back to the app, centred title, section menu */}
+        <div className="lg:hidden fixed top-0 left-0 right-0 bg-gray-900 border-b border-gray-800 z-50 pt-[env(safe-area-inset-top)]">
+          <div className="grid h-16 grid-cols-[3rem_minmax(0,1fr)_3rem] items-center px-2">
+            <button
+              type="button"
+              onClick={() => {
+                // Back to the app; a deep-linked admin page has no history
+                if (window.history.length > 1) router.back()
+                else router.push("/profile")
+              }}
+              aria-label="Back"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-gray-300 hover:bg-gray-800 hover:text-white"
             >
-              {sidebarOpen ? <X size={24} /> : <Menu size={24} />}
-            </Button>
-            <span className="font-cursive text-xl text-white">Ganamos!</span>
+              <ArrowLeft size={22} />
+            </button>
+            <h1 className="truncate text-center text-lg font-semibold text-white">
+              {pathname === "/admin" ? "Admin" : navItems.find((n) => pathname?.startsWith(n.href) && n.href !== "/admin")?.label ?? "Admin"}
+            </h1>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+              aria-label={sidebarOpen ? "Close admin menu" : "Open admin menu"}
+              className="flex h-11 w-11 items-center justify-center justify-self-end rounded-full text-gray-300 hover:bg-gray-800 hover:text-white"
+            >
+              {sidebarOpen ? <X size={22} /> : <Menu size={22} />}
+            </button>
           </div>
         </div>
 
@@ -253,7 +268,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         )}>
           {/* Spacer to account for main header */}
-          <div className="h-16 lg:h-20" />
+          <div className="h-[calc(4rem+env(safe-area-inset-top))] lg:h-20" />
 
           <nav className="p-4 space-y-1">
             {navItems.map((item) => {
@@ -349,7 +364,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         )}
 
         {/* Main content */}
-        <main className="lg:ml-64 pt-16 lg:pt-0 min-h-screen">
+        <main className="lg:ml-64 pt-[calc(4rem+env(safe-area-inset-top))] lg:pt-0 min-h-screen">
           <div className="p-6">
             {children}
           </div>

@@ -2,6 +2,10 @@
 
 import { MySubmittedFixes } from "@/components/my-submitted-fixes"
 import { PetSettingsSheet, type PetDevice } from "@/components/pet-settings-sheet"
+import { AccountSettingsSheet } from "@/components/profile-sheets/account-settings-sheet"
+import { ActivitySheet } from "@/components/profile-sheets/activity-sheet"
+import { GroupsSheet } from "@/components/profile-sheets/groups-sheet"
+import { FindGroupSheet } from "@/components/profile-sheets/find-group-sheet"
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -57,6 +61,9 @@ const MAIN_USER_CACHE_KEY = "ganamos_main_user_id"
 function getProfileCacheUserId(): string | null {
   return localStorage.getItem("ganamos_active_user_id") || localStorage.getItem(MAIN_USER_CACHE_KEY)
 }
+
+const PROFILE_SHEETS = ["settings", "groups", "activity", "find-group"] as const;
+type ProfileSheet = (typeof PROFILE_SHEETS)[number];
 
 const PROFILE_CARD_CLASS =
   "mb-4 shadow-[0_1px_2px_rgba(0,0,0,0.08),0_4px_12px_rgba(0,0,0,0.05)] dark:shadow-[0_4px_12px_rgba(255,255,255,0.03),0_1px_3px_rgba(255,255,255,0.06)] rounded-2xl border border-gray-100 dark:border-gray-700/50 bg-white dark:bg-card";
@@ -176,9 +183,20 @@ export default function ProfilePage() {
   const [connectedDevices, setConnectedDevices] = useState<any[]>([]);
   // Pet settings sheet; ?pet=settings (old /pet-settings links, desktop menu) opens it
   const [showPetSettings, setShowPetSettings] = useState(false);
+  // Account settings, Groups, Activity and Find a group are sheets over the
+  // profile; ?sheet=<name> (their old page links redirect here) opens one
+  const [profileSheet, setProfileSheet] = useState<ProfileSheet | null>(null);
+  // Create group opened from the Groups sheet goes back there if cancelled
+  const createFromGroupsRef = useRef(false);
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("pet") === "settings") {
+    const params = new URLSearchParams(window.location.search);
+    const sheet = params.get("sheet");
+    if (params.get("pet") === "settings") {
       setShowPetSettings(true);
+    } else if (sheet && (PROFILE_SHEETS as readonly string[]).includes(sheet)) {
+      setProfileSheet(sheet as ProfileSheet);
+    }
+    if (params.has("pet") || params.has("sheet")) {
       window.history.replaceState(null, "", window.location.pathname);
     }
     // The desktop menu opens it in place when the profile is already showing
@@ -800,11 +818,10 @@ export default function ProfilePage() {
 
         {/* Menu - iOS-style grouped list, same width and surface as the cards above */}
         <nav aria-label="Account" className={cn(PROFILE_CARD_CLASS, "overflow-hidden")}>
-          <ProfileMenuRow href="/profile/settings" icon={Settings} label="Account settings" />
-          <ProfileMenuRow href="/profile/groups" icon={Users} label="Groups" />
-          <ProfileMenuRow href="/profile/activity" icon={Activity} label="Activity" />
-          <ProfileMenuRow href="/profile/posts" icon={Camera} label="Posts" />
-          {/* Admin (only for admin user) */}
+          <ProfileMenuRow onClick={() => setProfileSheet("groups")} icon={Users} label="Groups" />
+          <ProfileMenuRow onClick={() => setProfileSheet("activity")} icon={Activity} label="Activity" />
+          <ProfileMenuRow onClick={() => setProfileSheet("settings")} icon={Settings} label="Account settings" />
+          {/* Admin (only for admin user), always last */}
           {user?.email === process.env.NEXT_PUBLIC_ADMIN_EMAIL && (
             <ProfileMenuRow href="/admin" icon={Shield} label="Admin" />
           )}
@@ -816,6 +833,31 @@ export default function ProfilePage() {
         </div>
 
         {/* Dialogs */}
+      <AccountSettingsSheet
+        open={profileSheet === "settings"}
+        onOpenChange={(o) => setProfileSheet(o ? "settings" : null)}
+      />
+      <ActivitySheet
+        open={profileSheet === "activity"}
+        onOpenChange={(o) => setProfileSheet(o ? "activity" : null)}
+        userId={targetUserId || null}
+      />
+      <GroupsSheet
+        open={profileSheet === "groups"}
+        onOpenChange={(o) => setProfileSheet(o ? "groups" : null)}
+        userId={targetUserId || null}
+        onCreate={() => {
+          createFromGroupsRef.current = true;
+          setProfileSheet(null);
+          setShowCreateGroupDialog(true);
+        }}
+        onFind={() => setProfileSheet("find-group")}
+      />
+      <FindGroupSheet
+        open={profileSheet === "find-group"}
+        onOpenChange={(o) => setProfileSheet(o ? "find-group" : null)}
+        onBack={() => setProfileSheet("groups")}
+      />
       <PetSettingsSheet
         open={showPetSettings}
         onOpenChange={setShowPetSettings}
@@ -854,9 +896,15 @@ export default function ProfilePage() {
         
       <CreateGroupDialog
         open={showCreateGroupDialog}
-        onOpenChange={setShowCreateGroupDialog}
+        onOpenChange={(o) => {
+          setShowCreateGroupDialog(o);
+          // Cancelled after "+" on the Groups sheet: back to the list
+          if (!o && createFromGroupsRef.current) setProfileSheet("groups");
+          if (!o) createFromGroupsRef.current = false;
+        }}
         userId={activeUserId || user.id}
         onSuccess={(newGroup) => {
+          createFromGroupsRef.current = false;
           setShowCreateGroupDialog(false);
           toast.success("Group Created", {
             description: "Your new group has been created successfully.",

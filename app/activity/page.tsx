@@ -1,19 +1,13 @@
 "use client"
 
+// Activity is a bottom sheet on the profile now; old links land there.
 import { useEffect } from "react"
 import { useRouter } from "next/navigation"
 
-export default function ActivityPage() {
+export default function Redirect() {
   const router = useRouter()
-
   useEffect(() => {
-    // Redirect to the new profile activity page
-    router.push("/profile/activity")
+    router.replace("/profile?sheet=activity")
   }, [router])
-
-  return (
-    <div className="flex items-center justify-center h-screen">
-      <div className="text-center">Redirecting to Profile...</div>
-    </div>
-  )
+  return null
 }
