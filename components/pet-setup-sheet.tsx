@@ -164,11 +164,11 @@ export function PetSetupSheet({
                 </div>
                 <div className="space-y-phi-3">
                   {[
-                    // The app's three colours: green for earning, bitcoin orange for the
-                    // bitcoin itself, purple for the pet and play
-                    { icon: <HandCoins className="h-6 w-6 text-green-600 dark:text-green-500" />, bg: "bg-green-500/15", text: "Earn sats by doing jobs" },
-                    { icon: <Bitcoin className="h-6 w-6 text-[#F7931A]" />, bg: "bg-[#F7931A]/15", text: "Bitcoin you can hold" },
-                    { icon: <Gamepad2 className="h-6 w-6 text-purple-600 dark:text-purple-400" />, bg: "bg-purple-500/15", text: "Feed your pet, play games" },
+                    // The app's colour trio (BioGeometry's green, gold and violet):
+                    // Ganamos green acts/earns, bitcoin gold is money, pet violet is the pet
+                    { icon: <HandCoins className="h-6 w-6 text-[#16a34a]" />, bg: "bg-[#16a34a]/15", text: "Earn sats by doing jobs" },
+                    { icon: <Bitcoin className="h-6 w-6 text-[#f7931a]" />, bg: "bg-[#f7931a]/15", text: "Bitcoin you can hold" },
+                    { icon: <Gamepad2 className="h-6 w-6 text-[#8b5cf6]" />, bg: "bg-[#8b5cf6]/15", text: "Feed your pet, play games" },
                   ].map((f) => (
                     <div key={f.text} className="flex items-center gap-4">
                       <span className={cn("flex h-12 w-12 shrink-0 items-center justify-center rounded-full", f.bg)}>{f.icon}</span>
