@@ -13,6 +13,7 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
+import { useAuth } from "@/components/auth-provider"
 import { Check, Share2, X } from "lucide-react"
 import { BottomSheet, BottomSheetContent, BottomSheetTitle } from "@/components/ui/bottom-sheet"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -88,6 +89,9 @@ export function FamilySheet({
   onAddKid: () => void
 }) {
   const router = useRouter()
+  const { user, activeUserId } = useAuth()
+  // Viewing as a kid: their family, read-only
+  const viewingAs = activeUserId && activeUserId !== user?.id ? activeUserId : null
   const [family, setFamily] = useState<Family | null>(null)
   const [state, setState] = useState<"loading" | "ready" | "none" | "error">("loading")
   const [tab, setTab] = useState<Tab>("members")
@@ -99,7 +103,7 @@ export function FamilySheet({
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    fetch(`/api/family?day=${localDay()}`)
+    fetch(`/api/family?day=${localDay()}${viewingAs ? `&as=${encodeURIComponent(viewingAs)}` : ""}`)
       .then((r) => r.json())
       .then((data) => {
         if (cancelled) return
@@ -111,7 +115,7 @@ export function FamilySheet({
     return () => {
       cancelled = true
     }
-  }, [open, reloadKey])
+  }, [open, reloadKey, viewingAs])
 
   const parents = family?.members.filter((m) => m.role === "parent") ?? []
   const kids = family?.members.filter((m) => m.role === "kid") ?? []
@@ -447,7 +451,8 @@ export function FamilySheet({
         >
           {state === "ready" && family && (
             <div className="shrink-0 px-5 pb-phi-2">
-              <SheetTabs label="Family" tabs={TABS} value={tab} onChange={setTab} />
+              {/* Settings are the parents' (kids see the members and activity) */}
+              <SheetTabs label="Family" tabs={family.isAdmin ? TABS : TABS.filter((t) => t.id !== "settings")} value={tab} onChange={setTab} />
             </div>
           )}
           <div className="flex min-h-0 flex-1 flex-col gap-phi-5 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
@@ -467,7 +472,7 @@ export function FamilySheet({
               <p className="py-phi-5 text-center text-muted-foreground">You&apos;re not part of a family yet. A parent can add you with their family&apos;s link.</p>
             )}
 
-            {state === "ready" && family && (tab === "members" ? membersTab : tab === "settings" ? settingsTab : activityTab)}
+            {state === "ready" && family && (tab === "members" ? membersTab : tab === "settings" && family.isAdmin ? settingsTab : tab === "settings" ? membersTab : activityTab)}
           </div>
         </BottomSheetContent>
       </BottomSheet>

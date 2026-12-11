@@ -24,28 +24,58 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
   }
 
-  const { data: familyId, error: ensureError } = await supabase.rpc("ganamos_ensure_family")
-  if (ensureError) {
-    console.error("[family] ensure failed:", ensureError)
-    return NextResponse.json({ success: false, error: "Failed to load your family" }, { status: 500 })
+  const admin = createServerSupabaseClient({ supabaseKey: process.env.SUPABASE_SECRET_API_KEY })
+  const url = new URL(request.url)
+
+  // ?as=<kid>: a parent viewing as one of their own child accounts sees that
+  // kid's family the way the kid does: read-only
+  const asParam = url.searchParams.get("as")
+  const viewingAs = !!asParam && asParam !== user.id
+  const viewerId = viewingAs ? asParam! : user.id
+  let familyId: string | null = null
+  if (viewingAs) {
+    const { data: link } = await admin
+      .from("connected_accounts")
+      .select("id")
+      .eq("primary_user_id", user.id)
+      .eq("connected_user_id", viewerId)
+      .limit(1)
+    if (!link || link.length === 0) {
+      return NextResponse.json({ success: false, error: "Not allowed" }, { status: 403 })
+    }
+    const { data: rows } = await admin
+      .from("group_members")
+      .select("group_id, created_at, groups!inner(kind)")
+      .eq("user_id", viewerId)
+      .eq("status", "approved")
+      .eq("groups.kind", "family")
+      .order("created_at", { ascending: true })
+      .limit(1)
+    familyId = (rows?.[0] as any)?.group_id ?? null
+  } else {
+    const { data, error: ensureError } = await supabase.rpc("ganamos_ensure_family")
+    if (ensureError) {
+      console.error("[family] ensure failed:", ensureError)
+      return NextResponse.json({ success: false, error: "Failed to load your family" }, { status: 500 })
+    }
+    familyId = data ?? null
   }
   if (!familyId) {
     return NextResponse.json({ success: true, family: null })
   }
 
-  const admin = createServerSupabaseClient({ supabaseKey: process.env.SUPABASE_SECRET_API_KEY })
-
-  // Belt and braces: the caller must be an approved member of this family
+  // Belt and braces: the viewer must be an approved member of this family
   const { data: me } = await admin
     .from("group_members")
     .select("role, status")
     .eq("group_id", familyId)
-    .eq("user_id", user.id)
+    .eq("user_id", viewerId)
     .maybeSingle()
   if (!me || me.status !== "approved") {
     return NextResponse.json({ success: false, error: "Not a member of this family" }, { status: 403 })
   }
-  const isAdmin = me.role === "admin"
+  // Viewing as a kid is always read-only
+  const isAdmin = !viewingAs && me.role === "admin"
 
   const { data: family } = await admin
     .from("groups")
@@ -131,11 +161,11 @@ export async function GET(request: Request) {
         username: m.profiles.username,
         avatarUrl: m.profiles.avatar_url,
         role: isParent ? "parent" : "kid",
-        isYou: m.user_id === user.id,
+        isYou: m.user_id === viewerId,
         isCreator: m.user_id === family.created_by,
         // Everyone sees the kids' balances; a parent's only the parents
         // (and you your own), so a kid doesn't see the adults' wallets
-        balance: !isParent || isAdmin || m.user_id === user.id ? m.profiles.balance ?? 0 : null,
+        balance: !isParent || isAdmin || m.user_id === viewerId ? m.profiles.balance ?? 0 : null,
         // Parents: jobs posted and sats paid; kids: jobs done and sats earned
         jobs: st?.jobs ?? 0,
         sats: st?.sats ?? 0,
@@ -147,7 +177,7 @@ export async function GET(request: Request) {
 
   // Game time for the phone's local day (?day=YYYY-MM-DD): each kid's minutes
   // played and any "+15 min today"
-  const day = new URL(request.url).searchParams.get("day")
+  const day = url.searchParams.get("day")
   const { data: gameRows } =
     kidIds.length && isUsableGameDay(day)
       ? await admin.from("game_time_daily").select("user_id, seconds, bonus_minutes").in("user_id", kidIds).eq("day", day)

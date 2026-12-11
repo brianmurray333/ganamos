@@ -854,10 +854,8 @@ export default function ProfilePage() {
 
         {/* Menu - iOS-style grouped list, same width and surface as the cards above */}
         <nav aria-label="Account" className={cn(PROFILE_CARD_CLASS, "overflow-hidden")}>
-          {/* The family is the signed-in parent's own, so not while viewing as a kid */}
-          {(!activeUserId || activeUserId === user?.id) && (
-            <ProfileMenuRow onClick={() => setProfileSheet("family")} icon={Home} label="Family" />
-          )}
+          {/* Kids see their family too, read-only */}
+          <ProfileMenuRow onClick={() => setProfileSheet("family")} icon={Home} label="Family" />
           <ProfileMenuRow onClick={() => setProfileSheet("groups")} icon={Users} label="Groups" />
           <ProfileMenuRow onClick={() => setProfileSheet("activity")} icon={Activity} label="Activity" />
           <ProfileMenuRow onClick={() => setProfileSheet("settings")} icon={Settings} label="Account" />
