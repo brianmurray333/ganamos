@@ -8,6 +8,7 @@
 
 import type { ReactNode } from "react"
 import Image from "next/image"
+import Link from "next/link"
 import { Plus } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn, formatSatsValue } from "@/lib/utils"
@@ -38,6 +39,7 @@ export function ListRow({
   subtitle,
   trailing,
   onClick,
+  href,
   muted,
 }: {
   leading: ReactNode
@@ -45,6 +47,7 @@ export function ListRow({
   subtitle?: ReactNode
   trailing?: ReactNode
   onClick?: () => void
+  href?: string
   /** A dashed-looking row, e.g. a request waiting for approval */
   muted?: boolean
 }) {
@@ -60,6 +63,13 @@ export function ListRow({
       </span>
     </>
   )
+  if (href) {
+    return (
+      <Link href={href} className={cn(ROW_CLASS, ROW_TAPPABLE)}>
+        {body}
+      </Link>
+    )
+  }
   if (onClick) {
     return (
       <button type="button" onClick={onClick} className={cn(ROW_CLASS, ROW_TAPPABLE)}>

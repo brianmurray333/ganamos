@@ -187,7 +187,8 @@ export async function GET(request: Request) {
         type: a.type,
         who: nameOf.get(a.user_id) ?? null,
         verb: activityVerb[a.type] ?? "did",
-        title: a.metadata?.title ?? null,
+        // Some job titles were saved as "Post reward for: <title>"
+        title: typeof a.metadata?.title === "string" ? a.metadata.title.replace(/^Post reward for:\s*/i, "").trim() : null,
         reward: a.type === "fix" || a.type === "post_fixed" ? a.metadata?.reward ?? null : null,
         postId: a.related_id ?? null,
         at: a.timestamp,
