@@ -488,8 +488,8 @@ export default function WalletPage() {
           data-testid="deposit-button"
           onClick={() => openReceiveSats()}
         >
-          <ArrowDownIcon className="h-6 w-6 text-green-500" />
-          <span>Receive</span>
+          <ArrowDownIcon className="h-7 w-7 text-green-500" />
+          <span className="text-lg font-semibold">Receive</span>
         </Button>
 
         {/* Send opens as a sheet over the wallet */}
@@ -499,8 +499,8 @@ export default function WalletPage() {
           data-testid="withdraw-button"
           onClick={() => openSendSats()}
         >
-          <ArrowUpIcon className="h-6 w-6 text-red-500" />
-          <span>Send</span>
+          <ArrowUpIcon className="h-7 w-7 text-red-500" />
+          <span className="text-lg font-semibold">Send</span>
         </Button>
       </div>
 
