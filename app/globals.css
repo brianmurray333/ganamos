@@ -361,3 +361,14 @@ img[data-fade="cached"] {
   --btn-radius: calc(0.5rem - 2px);
   --btn-radius-xl: 0.5rem;
 }
+
+/* Satoshi Pet intro: the pet looks one way, then the other */
+@keyframes pet-sway {
+  0%, 100% { transform: rotate(0deg) translateX(0); }
+  25% { transform: rotate(-7deg) translateX(-4px); }
+  75% { transform: rotate(7deg) translateX(4px); }
+}
+@keyframes pet-ring {
+  0% { transform: scale(1); opacity: 0.9; }
+  100% { transform: scale(1.4); opacity: 0; }
+}
