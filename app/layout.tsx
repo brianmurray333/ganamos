@@ -10,6 +10,7 @@ import { MainContent } from "@/components/main-content"
 import { ViewingAsBanner } from "@/components/viewing-as-banner"
 import { AuthProvider } from "@/components/auth-provider"
 import { SendSatsSheetHost } from "@/components/send-sats-sheet"
+import { ReceiveSatsSheetHost } from "@/components/receive-sats-sheet"
 import { DonationModalProvider } from "@/components/donation-modal-provider"
 import { DashboardCacheProvider } from "@/components/dashboard-cache-provider"
 import { PendingReviewsProvider } from "@/components/pending-reviews"
@@ -120,6 +121,7 @@ export default function RootLayout({
                   <BottomNav />
                   {/* Send sats opens as a sheet from anywhere (openSendSats) */}
                   <SendSatsSheetHost />
+                  <ReceiveSatsSheetHost />
                 </PendingReviewsProvider>
                 <Toaster />
               </ConditionalThemeProvider>

@@ -63,9 +63,8 @@ test.describe('Bitcoin Deposit Flow', () => {
       console.log('Generated invoice:', invoice.substring(0, 50) + '...')
     })
 
-    await test.step('Navigate back to wallet', async () => {
-      // Use browser back instead of clicking button
-      await page.goBack()
+    await test.step('Close the Receive sheet, back on the wallet', async () => {
+      await page.keyboard.press('Escape')
       await walletPage.verifyPage()
     })
 
@@ -121,8 +120,8 @@ test.describe('Bitcoin Deposit Flow', () => {
       expect(await depositPage.isInvoiceDisplayed()).toBeTruthy()
     })
 
-    await test.step('Verify deposit page can navigate back', async () => {
-      await page.goBack()
+    await test.step('Verify the Receive sheet closes back to the wallet', async () => {
+      await page.keyboard.press('Escape')
       await walletPage.verifyPage()
     })
   })
@@ -151,12 +150,11 @@ test.describe('Bitcoin Deposit Flow', () => {
     })
 
     await test.step('Test navigation', async () => {
-      // Verify deposit button navigates correctly
+      // Verify the deposit button opens the Receive sheet
       await walletPage.goToDeposit()
-      await page.waitForURL(/\/wallet\/deposit/)
-      
-      // Go back to wallet
-      await page.goBack()
+
+      // Close it, back on the wallet
+      await page.keyboard.press('Escape')
       await walletPage.verifyPage()
     })
   })

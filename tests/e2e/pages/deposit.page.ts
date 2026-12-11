@@ -66,9 +66,8 @@ export class DepositPage {
    * The deposit page auto-generates an invoice on load
    */
   async waitForLoad() {
-    await this.page.waitForURL(/\/wallet\/deposit/)
-    // Wait for title to be visible
-    await waitForElement(this.title)
+    // The page (/wallet/deposit) or the Receive sheet: wait for its title
+    await waitForElement(this.title.first())
   }
 
   /**
@@ -77,8 +76,9 @@ export class DepositPage {
    */
   async waitForInvoice(timeout: number = 10000) {
     await waitForElement(this.invoiceTextarea, timeout)
-    // Also wait for QR code
-    await waitForElement(this.qrCode.first(), timeout)
+    // Also wait for the QR code (its white box: in the Receive sheet the
+    // wallet's own icons come earlier in the page than the QR's svg)
+    await waitForElement(this.qrContainer.first(), timeout)
   }
 
   /**
@@ -146,7 +146,7 @@ export class DepositPage {
    * Check if QR code is displayed
    */
   async isQRCodeDisplayed(): Promise<boolean> {
-    return await elementExists(this.qrCode.first())
+    return await elementExists(this.qrContainer.first())
   }
 
   /**
@@ -176,8 +176,8 @@ export class DepositPage {
    * Verify the deposit page is displayed
    */
   async verifyPage() {
-    await this.page.waitForURL(/\/wallet\/deposit/)
-    await assertVisible(this.title, 'Deposit title should be visible')
+    // The page (/wallet/deposit) or the Receive sheet over the wallet
+    await assertVisible(this.title.first(), 'Deposit title should be visible')
   }
 
   /**
