@@ -8,6 +8,7 @@ import { useAuth } from "@/components/auth-provider"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { toast } from "@/components/ui/toast"
 import type { Group } from "@/lib/types"
+import { requestToJoinGroup } from "@/lib/request-join"
 
 export default function JoinGroupPage({ params }: { params: { code: string } }) {
   const { code } = params
@@ -90,28 +91,13 @@ export default function JoinGroupPage({ params }: { params: { code: string } }) 
 
     setIsSubmitting(true)
     try {
-      const { error } = await supabase.from("group_members").insert({
-        group_id: group.id,
-        user_id: effectiveUserId,
-        role: "member",
-        status: "pending",
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-
-      if (error) throw error
-
-      setMemberStatus("pending")
-      toast.success("Request Sent", {
-        description: "Your request to join this group has been sent to the admin.",
-      })
-
-      // Send email notification to group admins (fire and forget)
-      fetch("/api/email/group-join-request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ groupId: group.id, requesterId: effectiveUserId }),
-      }).catch((err) => console.error("Failed to send join request email:", err))
+      const status = await requestToJoinGroup(group.id, effectiveUserId)
+      setMemberStatus(status)
+      if (status === "pending") {
+        toast.success("Request Sent", {
+          description: "Your request to join this group has been sent to the admin.",
+        })
+      }
     } catch (error) {
       console.error("Error sending join request:", error)
       toast.error("Error", {

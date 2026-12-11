@@ -157,18 +157,18 @@ export function FamilySheet({
     router.push(m.username ? `/wallet/withdraw?to=${encodeURIComponent(m.username)}` : `/wallet/withdraw?recipient=${m.id}`)
   }
 
-  const memberAction = async (m: Member, action: "remove" | "make_parent") => {
+  const removeMember = async (m: Member) => {
     if (!family) return
     setBusy(true)
     try {
       const res = await fetch("/api/family/member", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ familyId: family.id, userId: m.id, action }),
+        body: JSON.stringify({ familyId: family.id, userId: m.id, action: "remove" }),
       })
       const data = await res.json()
       if (!data.success) throw new Error(data.error)
-      toast.success(action === "remove" ? `${firstName(m.name)} left the family` : `${firstName(m.name)} is now a parent`)
+      toast.success(`${firstName(m.name)} left the family`)
       setSelected(null)
       setReloadKey((k) => k + 1)
     } catch (e: any) {
@@ -530,7 +530,7 @@ export function FamilySheet({
                       ? `${firstName(selected.name)} leaves the family. Their account, pet and sats stay as they are.`
                       : `${firstName(selected.name)} leaves the family. You can add them again with the family link.`}
                   </p>
-                  <Button size="xl" variant="destructive" className="w-full" disabled={busy} onClick={() => memberAction(selected, "remove")}>
+                  <Button size="xl" variant="destructive" className="w-full" disabled={busy} onClick={() => removeMember(selected)}>
                     {busy ? "Removing..." : `Remove ${firstName(selected.name)}`}
                   </Button>
                   <Button size="xl" variant="outline" className="w-full" disabled={busy} onClick={() => setConfirmRemove(false)}>
@@ -542,11 +542,6 @@ export function FamilySheet({
                   {!selected.isYou && (
                     <Button size="xl" className="w-full" onClick={() => sendTo(selected)}>
                       Send sats
-                    </Button>
-                  )}
-                  {family?.isAdmin && !selected.isYou && selected.role === "kid" && (
-                    <Button size="xl" variant="outline" className="w-full" disabled={busy} onClick={() => memberAction(selected, "make_parent")}>
-                      Move to parents
                     </Button>
                   )}
                   {family?.isAdmin && !selected.isYou && !selected.isCreator && (
