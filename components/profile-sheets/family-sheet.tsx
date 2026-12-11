@@ -7,12 +7,13 @@
  *   ask to join and a parent approves them here), a kid as a new child
  *   account. Tap anyone for their card: send sats, or remove them.
  * - Activity: the family's recent jobs and fixes.
- * - Controls: the daily game time for the kids' pets.
+ * - Settings: the daily game time for the kids' pets, and sharing the
+ *   family link. A family can't be renamed or deleted.
  */
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Check, X } from "lucide-react"
+import { Check, Share2, X } from "lucide-react"
 import { BottomSheet, BottomSheetContent, BottomSheetTitle } from "@/components/ui/bottom-sheet"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -21,7 +22,7 @@ import { toast } from "@/components/ui/toast"
 import { ActivityIcon } from "@/components/activity-feed"
 import { cn, formatSatsValue, formatTimeAgo } from "@/lib/utils"
 import { SheetHeader } from "./sheet-header"
-import { BalanceSats, ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
+import { ActionRow, BalanceSats, ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
 
 type Member = {
   id: string
@@ -55,11 +56,11 @@ const GAME_CHOICES: { minutes: number | null; label: string }[] = [
   { minutes: 90, label: "1.5 hours" },
 ]
 
-type Tab = "members" | "controls" | "activity"
+type Tab = "members" | "activity" | "settings"
 const TABS: { id: Tab; label: string }[] = [
   { id: "members", label: "Members" },
   { id: "activity", label: "Activity" },
-  { id: "controls", label: "Controls" },
+  { id: "settings", label: "Settings" },
 ]
 
 /** Today in the phone's time zone, as the pet names its day */
@@ -312,8 +313,9 @@ export function FamilySheet({
   )
 
   const limit = family?.gameTime.limitMinutes ?? null
-  const controlsTab = family && (
-    <section className="space-y-phi-2">
+  const settingsTab = family && (
+    <>
+      <section className="space-y-phi-2">
       <SectionTitle title="Daily game time" />
       {kids.length === 0 ? (
         <p className="text-phi-sm text-muted-foreground">Add a kid to set limits for their pet.</p>
@@ -390,7 +392,14 @@ export function FamilySheet({
           )}
         </>
       )}
-    </section>
+      </section>
+
+      {family.isAdmin && (
+        <ListBlock>
+          <ActionRow icon={<Share2 className="h-5 w-5" />} label="Share invite link" onClick={addParent} />
+        </ListBlock>
+      )}
+    </>
   )
 
   const activityTab =
@@ -459,7 +468,7 @@ export function FamilySheet({
               <p className="py-phi-5 text-center text-muted-foreground">You&apos;re not part of a family yet. A parent can add you with their family&apos;s link.</p>
             )}
 
-            {state === "ready" && family && (tab === "members" ? membersTab : tab === "controls" ? controlsTab : activityTab)}
+            {state === "ready" && family && (tab === "members" ? membersTab : tab === "settings" ? settingsTab : activityTab)}
           </div>
         </BottomSheetContent>
       </BottomSheet>

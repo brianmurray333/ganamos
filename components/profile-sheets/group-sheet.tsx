@@ -1,12 +1,13 @@
 "use client"
 
 /**
- * One group as a bottom sheet, laid out like the Family sheet, in two tabs:
- * - Members: the members (+ Add shares the invite link), requests to join
- *   for admins, and the group's own actions (share, code, rename, delete or
- *   leave). Tap a member for their card: send sats, and for an admin, make
- *   them an admin or remove them.
+ * One group as a bottom sheet, laid out like the Family sheet, in three tabs:
+ * - Members: the members (+ Add shares the invite link) and requests to join
+ *   for admins. Tap a member for their card: send sats, and for an admin,
+ *   make them an admin or remove them.
  * - Activity: the group's jobs.
+ * - Settings: the description (the creator edits it) and the group's
+ *   actions: share, code, rename, delete or leave.
  * It opens over the Groups sheet; closing it goes back there.
  */
 
@@ -18,13 +19,14 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { ActivityIcon } from "@/components/activity-feed"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { useAuth } from "@/components/auth-provider"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
-import { cn, formatSatsValue, formatTimeAgo } from "@/lib/utils"
+import { formatSatsValue, formatTimeAgo } from "@/lib/utils"
 import { SheetHeader } from "./sheet-header"
-import { ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
+import { ActionRow, ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
 
 type Member = { rowId: string; userId: string; role: string; name: string | null; username: string | null; avatarUrl: string | null }
 type Post = { id: string; title: string; reward: number; fixed: boolean; under_review: boolean | null; created_at: string }
@@ -67,7 +69,8 @@ export function GroupSheet({
   const [renaming, setRenaming] = useState(false)
   const [newName, setNewName] = useState("")
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState<"members" | "activity">("members")
+  const [tab, setTab] = useState<"members" | "activity" | "settings">("members")
+  const [description, setDescription] = useState("")
 
   useEffect(() => {
     if (!open || !groupId || !me) return
@@ -108,6 +111,7 @@ export function GroupSheet({
         avatarUrl: r.profile?.avatar_url ?? null,
       })
       setGroup(g.data as GroupInfo)
+      setDescription((g.data as GroupInfo).description ?? "")
       setMyRole(mine.data.role)
       setMembers(
         ((approved.data as any[]) || [])
@@ -214,6 +218,13 @@ export function GroupSheet({
       onChanged?.()
     }, "Group renamed")
 
+  const saveDescription = () =>
+    run(async () => {
+      const value = description.trim()
+      const { error } = await supabase.from("groups").update({ description: value || null, updated_at: new Date().toISOString() }).eq("id", groupId!)
+      if (error) throw error
+    }, "Description saved")
+
   const leave = async () => {
     const mine = members.find((m) => m.userId === me)
     if (!mine) return
@@ -253,27 +264,6 @@ export function GroupSheet({
     }
   }
 
-  const actionRow = (icon: React.ReactNode, label: string, onClick: () => void, opts: { destructive?: boolean; detail?: string } = {}) => (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group flex w-full items-center gap-3 pl-4 text-left transition-colors active:bg-gray-50 dark:active:bg-gray-800/60"
-    >
-      <span
-        className={cn(
-          "flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]",
-          opts.destructive ? "bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400" : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200",
-        )}
-      >
-        {icon}
-      </span>
-      <span className="flex min-h-[56px] flex-1 items-center justify-between gap-3 self-stretch border-b border-gray-100 pr-4 group-last:border-b-0 dark:border-gray-800">
-        <span className={cn("text-base font-medium", opts.destructive ? "text-red-600 dark:text-red-400" : "")}>{label}</span>
-        {opts.detail && <span className="font-mono text-sm font-semibold text-muted-foreground">{opts.detail}</span>}
-      </span>
-    </button>
-  )
-
   return (
     <>
       <BottomSheet open={open} onOpenChange={onOpenChange}>
@@ -289,6 +279,7 @@ export function GroupSheet({
                 tabs={[
                   { id: "members", label: "Members" },
                   { id: "activity", label: "Activity" },
+                  { id: "settings", label: "Settings" },
                 ]}
                 value={tab}
                 onChange={setTab}
@@ -309,8 +300,6 @@ export function GroupSheet({
 
             {state === "ready" && group && tab === "members" && (
               <>
-                {group.description && <p className="text-muted-foreground">{group.description}</p>}
-
                 <section className="space-y-phi-2">
                   <SectionTitle title="Members" addLabel="Add a member" onAdd={isAdmin ? share : undefined} />
                   <ListBlock>
@@ -353,8 +342,35 @@ export function GroupSheet({
                   </ListBlock>
                 </section>
 
+              </>
+            )}
+
+            {state === "ready" && group && tab === "settings" && (
+              <>
                 <section className="space-y-phi-2">
-                  <SectionTitle title="Group" />
+                  <SectionTitle title="Description" />
+                  {isCreator ? (
+                    <>
+                      <Textarea
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        placeholder="What's this group for?"
+                        maxLength={280}
+                        rows={3}
+                        className="text-base"
+                      />
+                      {description.trim() !== (group.description ?? "").trim() && (
+                        <Button size="xl" variant="outline" className="w-full" disabled={busy} onClick={saveDescription}>
+                          Save description
+                        </Button>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-muted-foreground">{group.description || "No description."}</p>
+                  )}
+                </section>
+
+                <section className="space-y-phi-2">
                   {renaming ? (
                     <form
                       className="flex gap-2"
@@ -384,16 +400,20 @@ export function GroupSheet({
                     </div>
                   ) : (
                     <ListBlock>
-                      {isAdmin && actionRow(<Share2 className="h-5 w-5" />, "Share invite link", share)}
-                      {isAdmin && actionRow(<Copy className="h-5 w-5" />, "Copy group code", () => copy(group.group_code, "Group code copied"), { detail: group.group_code })}
+                      {isAdmin && <ActionRow icon={<Share2 className="h-5 w-5" />} label="Share invite link" onClick={share} />}
+                      {isAdmin && <ActionRow icon={<Copy className="h-5 w-5" />} label="Copy group code" onClick={() => copy(group.group_code, "Group code copied")} detail={group.group_code} />}
                       {isCreator &&
-                        actionRow(<Pencil className="h-5 w-5" />, "Rename group", () => {
-                          setNewName(group.name)
-                          setRenaming(true)
-                        })}
+                        <ActionRow
+                          icon={<Pencil className="h-5 w-5" />}
+                          label="Rename group"
+                          onClick={() => {
+                            setNewName(group.name)
+                            setRenaming(true)
+                          }}
+                        />}
                       {isCreator
-                        ? actionRow(<Trash2 className="h-5 w-5" />, "Delete group", () => setConfirm("delete"), { destructive: true })
-                        : actionRow(<LogOut className="h-5 w-5" />, "Leave group", () => setConfirm("leave"), { destructive: true })}
+                        ? <ActionRow icon={<Trash2 className="h-5 w-5" />} label="Delete group" onClick={() => setConfirm("delete")} destructive />
+                        : <ActionRow icon={<LogOut className="h-5 w-5" />} label="Leave group" onClick={() => setConfirm("leave")} destructive />}
                     </ListBlock>
                   )}
                 </section>

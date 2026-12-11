@@ -140,3 +140,35 @@ export function SheetTabs<T extends string>({
     </div>
   )
 }
+
+/** A settings row: an icon tile, a label and an optional detail on the right */
+export function ActionRow({
+  icon,
+  label,
+  onClick,
+  destructive,
+  detail,
+}: {
+  icon: ReactNode
+  label: string
+  onClick: () => void
+  destructive?: boolean
+  detail?: string
+}) {
+  return (
+    <button type="button" onClick={onClick} className={cn(ROW_CLASS, ROW_TAPPABLE)}>
+      <span
+        className={cn(
+          "flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]",
+          destructive ? "bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400" : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200",
+        )}
+      >
+        {icon}
+      </span>
+      <span className="flex min-h-[56px] flex-1 items-center justify-between gap-3 self-stretch border-b border-gray-100 pr-4 group-last:border-b-0 dark:border-gray-800">
+        <span className={cn("text-base font-medium", destructive && "text-red-600 dark:text-red-400")}>{label}</span>
+        {detail && <span className="font-mono text-sm font-semibold text-muted-foreground">{detail}</span>}
+      </span>
+    </button>
+  )
+}
