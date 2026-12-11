@@ -6,8 +6,8 @@
  *   earned), each with + Add: a parent is added with the family link (they
  *   ask to join and a parent approves them here), a kid as a new child
  *   account. Tap anyone for their card: send sats, or remove them.
- * - Controls: the daily game time for the kids' pets.
  * - Activity: the family's recent jobs and fixes.
+ * - Controls: the daily game time for the kids' pets.
  */
 
 import { useEffect, useState } from "react"
@@ -58,8 +58,8 @@ const GAME_CHOICES: { minutes: number | null; label: string }[] = [
 type Tab = "members" | "controls" | "activity"
 const TABS: { id: Tab; label: string }[] = [
   { id: "members", label: "Members" },
-  { id: "controls", label: "Controls" },
   { id: "activity", label: "Activity" },
+  { id: "controls", label: "Controls" },
 ]
 
 /** Today in the phone's time zone, as the pet names its day */
