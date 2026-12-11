@@ -14,6 +14,7 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/components/auth-provider"
+import { openSendSats, SATS_SENT_EVENT } from "@/components/send-sats-sheet"
 import { Check, Share2, X } from "lucide-react"
 import { BottomSheet, BottomSheetContent, BottomSheetTitle } from "@/components/ui/bottom-sheet"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -139,12 +140,20 @@ export function FamilySheet({
     }
   }
 
+  // Send sats opens over the family, so closing it comes back here. By
+  // username: a co-parent or their kids aren't the caller's connected accounts
   const sendTo = (m: Member) => {
     setSelected(null)
-    onOpenChange(false)
-    // By username: a co-parent or their kids aren't the caller's connected accounts
-    router.push(m.username ? `/wallet/withdraw?to=${encodeURIComponent(m.username)}` : `/wallet/withdraw?recipient=${m.id}`)
+    openSendSats(m.username ? { to: m.username } : { recipientId: m.id })
   }
+
+  // After a send, balances and activity change
+  useEffect(() => {
+    if (!open) return
+    const reload = () => setReloadKey((k) => k + 1)
+    window.addEventListener(SATS_SENT_EVENT, reload)
+    return () => window.removeEventListener(SATS_SENT_EVENT, reload)
+  }, [open])
 
   const removeMember = async (m: Member) => {
     if (!family) return

@@ -1,5 +1,6 @@
 "use client"
 
+import { openSendSats } from "@/components/send-sats-sheet"
 import { useState, useEffect, useRef, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
@@ -198,7 +199,7 @@ export function FamilySection({
       isLongPressRef.current = false;
       return;
     }
-    router.push(`/wallet/withdraw?recipient=${childAccount.id}`)
+    openSendSats({ recipientId: childAccount.id })
   }
 
   // Handle remove family member

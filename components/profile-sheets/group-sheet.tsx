@@ -17,6 +17,7 @@ import { Check, Copy, LogOut, Pencil, Share2, Trash2, X } from "lucide-react"
 import { BottomSheet, BottomSheetContent, BottomSheetTitle } from "@/components/ui/bottom-sheet"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { ActivityIcon } from "@/components/activity-feed"
+import { openSendSats } from "@/components/send-sats-sheet"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -477,8 +478,8 @@ export function GroupSheet({
                       className="w-full"
                       onClick={() => {
                         setSelected(null)
-                        onOpenChange(false)
-                        router.push(selected.username ? `/wallet/withdraw?to=${encodeURIComponent(selected.username)}` : `/wallet/withdraw?recipient=${selected.userId}`)
+                        // Opens over the group, so closing it comes back here
+                        openSendSats(selected.username ? { to: selected.username } : { recipientId: selected.userId })
                       }}
                     >
                       Send sats
