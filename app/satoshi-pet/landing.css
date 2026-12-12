@@ -1,0 +1,86 @@
+/* satoshipet.com landing ("sunny playroom"). Imported by landing.tsx. */
+body:has(.spv){background:#FFF7E8}
+.spv{-webkit-font-smoothing:antialiased}
+.spv *,.spv *::before,.spv *::after{box-sizing:border-box}
+.spv a[href^="#"],.spv a{transition:color .15s ease}
+.spv details summary{list-style-position:outside}
+.spv-play-screen{width:100%}
+.spv [role=dialog]{max-height:calc(100dvh - 32px);overflow-y:auto}
+.spv a{color:#1F1A3D}.spv a:hover{color:#c26a00}
+@keyframes sp-bob{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-12px) rotate(-2deg)}}
+@keyframes sp-bob-a{0%,100%{transform:translateY(0) rotate(-12deg)}50%{transform:translateY(-8px) rotate(-9deg)}}
+@keyframes sp-bob-b{0%,100%{transform:translateY(0) rotate(10deg)}50%{transform:translateY(-10px) rotate(7deg)}}
+@keyframes sp-coin{0%,100%{transform:translateY(0) rotate(-8deg)}50%{transform:translateY(-14px) rotate(8deg)}}
+@keyframes sp-swap{0%,42%,58%,100%{opacity:0}46%,54%{opacity:1}}
+@keyframes sp-blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(0.1)}}
+@keyframes sp-face{0%,40%,60%,100%{opacity:1}45%,55%{opacity:0}}
+@keyframes sp-alt{0%,40%,60%,100%{opacity:0}45%,55%{opacity:1}}
+@keyframes sp-ab{0%,45%{opacity:1}50%,95%{opacity:0}100%{opacity:1}}
+@keyframes sp-ba{0%,45%{opacity:0}50%,95%{opacity:1}100%{opacity:0}}
+@keyframes sp-ball{0%{transform:translate(0,0)}25%{transform:translate(38px,-12px)}50%{transform:translate(76px,0)}75%{transform:translate(38px,12px)}100%{transform:translate(0,0)}}
+@keyframes sp-padl{0%,100%{transform:translateY(0)}75%{transform:translateY(10px)}25%{transform:translateY(-8px)}}
+@keyframes sp-chomp{0%,100%{transform:scaleY(1)}50%{transform:scaleY(0.3)}}
+@keyframes sp-bite{0%{transform:scaleX(1)}100%{transform:scaleX(0.25)}}
+@keyframes sp-pop{0%{opacity:0;transform:translateY(8px) scale(.9)}4%,22%{opacity:1;transform:none}26%,100%{opacity:0;transform:translateY(-6px) scale(.96)}}
+.sp-bob{animation:sp-bob 5s ease-in-out infinite}
+.sp-bob-a{animation:sp-bob-a 6s ease-in-out infinite}
+.sp-bob-b{animation:sp-bob-b 7s ease-in-out infinite}
+.sp-coin{animation:sp-coin 6s ease-in-out infinite}
+.sp-swap{opacity:0;animation:sp-swap 12s infinite}
+.sp-note{opacity:0;animation:sp-pop 12s infinite}
+.sp-eye{transform-box:fill-box;transform-origin:center;animation:sp-blink 4s infinite}
+.sp-face{animation:sp-face 12s infinite}
+.sp-alt{opacity:0;animation:sp-alt 12s infinite}
+.sp-ab{animation:sp-ab 6s infinite}
+.sp-ba{opacity:0;animation:sp-ba 6s infinite}
+.sp-ball{animation:sp-ball 2.4s linear infinite}
+.sp-padl{animation:sp-padl 2.4s ease-in-out infinite}
+.sp-padr{animation:sp-padl 2.4s ease-in-out infinite reverse}
+.sp-chomp{transform-box:fill-box;transform-origin:center;animation:sp-chomp .8s ease-in-out infinite}
+.sp-bite{transform-box:fill-box;transform-origin:right center;animation:sp-bite 6s steps(4) infinite}
+@keyframes fd-carrot{0%{transform:translateX(26px);opacity:0}6%{transform:translateX(0);opacity:1}14%{transform:translateX(0)}18%{transform:translateX(-11px)}28%{transform:translateX(-11px)}32%{transform:translateX(-22px)}42%{transform:translateX(-22px)}46%{transform:translateX(-36px)}54%{transform:translateX(-52px);opacity:1}56%,100%{transform:translateX(-52px);opacity:0}}
+@keyframes fd-open{0%,56%{opacity:1}58%,94%{opacity:0}96%,100%{opacity:1}}
+@keyframes fd-happy{0%,56%{opacity:0}58%,94%{opacity:1}96%,100%{opacity:0}}
+@keyframes fd-chomp{0%,12%{transform:scaleY(1)}16%{transform:scaleY(.35)}20%,26%{transform:scaleY(1)}30%{transform:scaleY(.35)}34%,40%{transform:scaleY(1)}44%{transform:scaleY(.35)}48%,52%{transform:scaleY(1)}56%{transform:scaleY(.35);opacity:1}58%,94%{opacity:0}96%,100%{opacity:1;transform:scaleY(1)}}
+@keyframes fd-heart{0%,60%{opacity:0;transform:translateY(6px) scale(.7)}66%,86%{opacity:1;transform:none}92%,100%{opacity:0;transform:translateY(-8px)}}
+.fd-carrot{animation:fd-carrot 5s ease-in-out infinite}
+.fd-open{animation:fd-open 5s infinite}
+.fd-happy,.fd-smile{opacity:0;animation:fd-happy 5s infinite}
+.fd-chomp{transform-box:fill-box;transform-origin:center;animation:fd-chomp 5s infinite}
+.fd-heart{opacity:0;transform-box:fill-box;transform-origin:center;animation:fd-heart 5s infinite}
+@keyframes ex-turn{0%{transform:rotateX(-34deg) rotateY(0deg)}100%{transform:rotateX(-34deg) rotateY(360deg)}}
+@keyframes ex-out{0%,100%{transform:var(--z0)}50%{transform:var(--z1)}}
+.ex-stage{perspective:1100px;perspective-origin:50% 40%}
+.ex-rig{transform-style:preserve-3d;animation:ex-turn 24s linear infinite}
+.ex-part{transform-style:preserve-3d;animation:ex-out 8s ease-in-out infinite;transition:scale .25s ease;cursor:pointer}
+.ex-hold .ex-rig,.ex-hold .ex-part{animation-play-state:paused}
+.ex-hot{scale:1.18}
+.ex-dim svg{filter:grayscale(1);opacity:.35;transition:opacity .25s ease}
+.ex-key{transition:background .2s ease,opacity .2s ease;border-radius:999px;padding:4px 8px 4px 4px;cursor:pointer}
+@media (prefers-reduced-motion: reduce){.fd-carrot,.fd-open,.fd-chomp,.fd-heart,.ex-rig,.ex-part{animation:none}.fd-happy,.fd-smile{animation:none}.ex-rig{transform:rotateX(-34deg) rotateY(30deg)}.ex-part{transform:var(--z0)}}
+@keyframes gm-flap{0%,100%{transform:translateY(-14px)}50%{transform:translateY(14px)}}
+@keyframes gm-pipes{0%{transform:translateX(0)}100%{transform:translateX(-200px)}}
+@keyframes gm-fall{0%{transform:translateY(-30px)}100%{transform:translateY(190px)}}
+@keyframes gm-basket{0%,100%{transform:translateX(-60px)}50%{transform:translateX(60px)}}
+.gm-flap{animation:gm-flap 1.1s ease-in-out infinite}
+.gm-pipes{animation:gm-pipes 2.4s linear infinite}
+.gm-fall{animation:gm-fall 2s linear infinite}
+.gm-basket{animation:gm-basket 3s ease-in-out infinite}
+.sp-case{background-image:url(/satoshi-pet/v2/case-spin.png);background-size:7200% 100%;background-repeat:no-repeat;cursor:grab;touch-action:none}
+@media (prefers-reduced-motion: reduce){.sp-bob,.sp-bob-a,.sp-bob-b,.sp-coin,.sp-swap,.sp-eye,.sp-face,.sp-alt,.sp-ab,.sp-ba,.sp-ball,.sp-padl,.sp-padr,.sp-chomp,.sp-bite{animation:none}.sp-alt,.sp-ba{opacity:0}.sp-note{animation:none;opacity:1}}
+
+/* Phones and small tablets */
+@media (max-width: 900px){
+  .spv-h1{font-size:56px!important}
+}
+@media (max-width: 640px){
+  .spv header{padding:14px 16px!important;gap:12px!important}
+  .spv-nav{order:3;width:100%;justify-content:center;gap:6px 16px!important;font-size:15px}
+  .spv-h1{font-size:44px!important}
+  .spv-h2{font-size:34px!important}
+  .spv section{padding-left:16px!important;padding-right:16px!important}
+  .spv-art{zoom:.64;flex-basis:auto!important;width:calc((100vw - 32px) / .64);height:470px!important}
+  .spv-play-board{margin-top:0!important}
+  .spv [role=dialog]{padding:20px!important;gap:16px!important}
+  .spv-story{padding:28px 20px!important;border-radius:32px!important}
+}

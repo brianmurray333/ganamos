@@ -15,7 +15,7 @@ import {
   BatteryCharging, Volume2, CircleDot, Cable
 } from "lucide-react"
 import { toast } from "@/components/ui/toast"
-import { PetStory } from "./pet-story"
+import { SatoshiPetLanding } from "./landing"
 import { 
   createPetOrder, 
   calculateShippingCost,
@@ -85,20 +85,12 @@ export default function SatoshiPetPage() {
   const [bitcoinPrice, setBitcoinPrice] = useState<number | null>(null)
   const [isLoadingPrice, setIsLoadingPrice] = useState(true)
   const setupRef = useRef<HTMLDivElement>(null)
-  const [headerSolid, setHeaderSolid] = useState(false)
 
   // Checkout starts at the top of the page, not wherever the landing page was scrolled to
   useEffect(() => {
     if (step === 'shipping') window.scrollTo({ top: 0 })
   }, [step])
 
-  // Header is clear over the hero and turns solid once the page scrolls
-  useEffect(() => {
-    const onScroll = () => setHeaderSolid(window.scrollY > 24)
-    onScroll()
-    window.addEventListener("scroll", onScroll, { passive: true })
-    return () => window.removeEventListener("scroll", onScroll)
-  }, [])
   
   // Form state
   const [email, setEmail] = useState("")
@@ -245,32 +237,6 @@ export default function SatoshiPetPage() {
   }
 
 
-  const setupSteps = [
-    {
-      icon: <Smartphone className="h-5 w-5 text-white/40" aria-hidden="true" />,
-      title: "Make an account",
-      body: <>Sign up free at <a href={GANAMOS_SIGNUP_FOR_PET_URL} className="text-[#F7931A] hover:underline">ganamos.earth</a>. Your pet shows the sats in that wallet.</>,
-    },
-    {
-      icon: <Wifi className="h-5 w-5 text-white/40" aria-hidden="true" />,
-      title: "Connect to WiFi",
-      body: <>Plug it in, join its &quot;SatoshiPet-Setup&quot; network (named on its screen) on your phone and pick your home WiFi (2.4 GHz).</>,
-    },
-    {
-      icon: <Link2 className="h-5 w-5 text-white/40" aria-hidden="true" />,
-      title: "Pair it",
-      body: <>Open <a href={GANAMOS_CONNECT_PET_URL} className="text-[#F7931A] hover:underline">Connect Pet</a> in the Ganamos app. It finds your pet and asks for the 6-character code on its screen.</>,
-    },
-  ]
-
-  const diyParts = [
-    { href: "https://www.amazon.com/dp/B07DKD79Y9?th=1", name: "Heltec WiFi Kit 32 V3", desc: "ESP32 board with OLED display", price: "~$18", icon: <Cpu className="h-5 w-5 text-[#F7931A]" aria-hidden="true" /> },
-    { href: "https://www.amazon.com/dp/B0FMY3M1YX?th=1", name: "LiPo Battery 3.7V", desc: "1000-2000mAh with JST connector", price: "~$8", icon: <BatteryCharging className="h-5 w-5 text-[#F7931A]" aria-hidden="true" /> },
-    { href: "https://www.amazon.com/dp/B01N7NHSY6", name: "Active Buzzer 5V (10 pack)", desc: "For sound effects", price: "~$6", icon: <Volume2 className="h-5 w-5 text-[#F7931A]" aria-hidden="true" /> },
-    { href: "https://www.amazon.com/dp/B07GN1K4HG", name: "Tactile Buttons (pack)", desc: "Optional external button", price: "~$6", icon: <CircleDot className="h-5 w-5 text-[#F7931A]" aria-hidden="true" /> },
-    { href: "https://www.amazon.com/EDGELEC-Breadboard-Optional-Assorted-Multicolored/dp/B07GD2BWPY", name: "Jumper Wires", desc: "For connecting buzzer & button", price: "~$7", icon: <Cable className="h-5 w-5 text-[#F7931A]" aria-hidden="true" /> },
-  ]
-
   const faqs: { q: string; a: string }[] = [
     {
       q: "What's in the box?",
@@ -294,6 +260,27 @@ export default function SatoshiPetPage() {
     },
   ]
 
+  if (step === 'landing') {
+    const savePct = ((1 - PET_DEVICE_PREORDER_PRICE_SATS / PET_DEVICE_LIST_PRICE_SATS) * 100).toFixed(0)
+    return (
+      <SatoshiPetLanding
+        onOrder={() => setStep('shipping')}
+        orderWord={PET_PREORDER_ACTIVE ? "Pre-order" : "Order"}
+        price={formatSatsK(DEVICE_PRICE_SATS)}
+        listPrice={formatSatsK(PET_DEVICE_LIST_PRICE_SATS)}
+        savePct={savePct}
+        preorder={PET_PREORDER_ACTIVE}
+        usd={satsToUsd(DEVICE_PRICE_SATS)}
+        faqs={faqs}
+        firmwareHref="https://github.com/brianmurray333/satoshipet-firmware/archive/refs/heads/main.zip"
+        stlHref="https://github.com/brianmurray333/satoshipet-firmware/raw/main/hardware/3d-models/case-v1.stl"
+        signupHref={GANAMOS_SIGNUP_FOR_PET_URL}
+        connectHref={GANAMOS_CONNECT_PET_URL}
+        leaderboardHref="/leaderboard"
+      />
+    )
+  }
+
   return (
     <div className="relative isolate min-h-screen text-white">
       {/* Starfield behind the whole page (same galaxy as the link preview) */}
@@ -316,14 +303,8 @@ export default function SatoshiPetPage() {
         }
       `}</style>
 
-      {/* Header: clear over the hero, solid once scrolled */}
-      <header
-        className={`fixed top-[var(--viewing-as-h)] left-0 right-0 z-50 transition-colors duration-300 ${
-          headerSolid || step !== 'landing'
-            ? 'bg-[#05060b]/85 backdrop-blur-md border-b border-white/10'
-            : 'bg-transparent border-b border-transparent'
-        }`}
-      >
+      {/* Header (checkout steps; the landing page has its own) */}
+      <header className="fixed top-[var(--viewing-as-h)] left-0 right-0 z-50 bg-[#05060b]/85 backdrop-blur-md border-b border-white/10">
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
           <a href="/" className="flex items-center gap-2 shrink-0">
             <img src="/satoshi-pet-favicon.svg" alt="" width={32} height={32} className="h-8 w-8 drop-shadow-[0_0_10px_rgba(139,92,246,0.55)]" />
@@ -363,331 +344,6 @@ export default function SatoshiPetPage() {
       </header>
 
       <main>
-        {step === 'landing' && (
-          <>
-            {/* Hero: the device turning in space */}
-            <section className="relative isolate overflow-hidden md:min-h-[min(86svh,820px)] md:flex md:items-center">
-              <div className="relative -z-10 aspect-[4/5] w-full md:absolute md:inset-0 md:aspect-auto" aria-hidden="true">
-                {/* Still frame underneath: shows before the video starts and for reduced motion */}
-                <picture>
-                  <source media="(min-width: 768px)" srcSet="/satoshi-pet/hero-desktop.jpg" />
-                  <img src="/satoshi-pet/hero-mobile.jpg" alt="" className="absolute inset-0 h-full w-full object-cover md:object-[80%_50%]" />
-                </picture>
-                <video
-                  className="absolute inset-0 h-full w-full object-cover md:object-[80%_50%] motion-reduce:hidden"
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
-                  preload="auto"
-                  tabIndex={-1}
-                >
-                  <source media="(min-width: 768px)" src="/satoshi-pet/hero-desktop.mp4" type="video/mp4" />
-                  <source src="/satoshi-pet/hero-mobile.mp4" type="video/mp4" />
-                </video>
-                {/* Fade into the page: bottom on phones, left behind the text on wider screens */}
-                <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#05060b] via-[#05060b]/70 to-transparent md:hidden" />
-                <div className="absolute inset-0 hidden md:block bg-gradient-to-r from-[#05060b]/90 via-[#05060b]/35 to-transparent" />
-                <div className="absolute inset-x-0 bottom-0 hidden h-40 md:block bg-gradient-to-t from-[#05060b] to-transparent" />
-              </div>
-
-              <div className="relative w-full max-w-6xl mx-auto px-4 -mt-44 pb-14 md:mt-0 md:pt-28 md:pb-24">
-                <div className="max-w-xl">
-                  <h1 className="sp-rise text-[2.3rem] leading-[1.05] sm:text-5xl lg:text-6xl font-bold tracking-tight text-balance">
-                    A pocket pet that lives <span className="text-[#F7931A] sp-glow-text">on Bitcoin.</span>
-                  </h1>
-                  <p className="sp-rise mt-5 text-lg text-white/70 max-w-md" style={{ animationDelay: '160ms' }}>
-                    Kids earn sats on{" "}
-                    <a
-                      href="https://ganamos.earth"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="group inline-flex items-baseline gap-1.5 whitespace-nowrap align-baseline text-white"
-                    >
-                      <img src="/favicon.png" alt="" aria-hidden="true" width={20} height={20} className="h-5 w-5 self-center rounded-full" />
-                      <span
-                        className="underline decoration-dotted decoration-[#22c55e]/70 decoration-2 underline-offset-[6px] transition-colors group-hover:decoration-[#22c55e]"
-                        style={{ fontFamily: "var(--font-pacifico), Pacifico, cursive" }}
-                      >
-                        Ganamos!
-                      </span>
-                    </a>{" "}
-                    to feed their pet, play to keep it happy, and watch their savings grow.
-                  </p>
-
-                  {/* Price */}
-                  <div className="sp-rise mt-8 flex flex-wrap items-baseline gap-x-3 gap-y-1" style={{ animationDelay: '240ms' }}>
-                    <span className="text-4xl font-bold tabular-nums flex items-center gap-2">
-                      <img src="/images/bitcoin-logo.png" alt="" width={30} height={30} className="h-[30px] w-[30px]" />
-                      {formatSatsK(DEVICE_PRICE_SATS)} sats
-                    </span>
-                    {PET_PREORDER_ACTIVE && (
-                      <span className="text-lg text-white/45 line-through tabular-nums">
-                        <span className="sr-only">Regular price </span>
-                        {formatSatsK(PET_DEVICE_LIST_PRICE_SATS)} sats
-                      </span>
-                    )}
-                    <span className="basis-full text-sm text-white/60 tabular-nums">
-                      {isLoadingPrice
-                        ? 'Loading USD price...'
-                        : bitcoinPrice
-                          ? <>≈ ${satsToUsd(DEVICE_PRICE_SATS)} USD{PET_PREORDER_ACTIVE && <> · was ${satsToUsd(PET_DEVICE_LIST_PRICE_SATS)}</>}</>
-                          : 'USD price unavailable'}
-                    </span>
-                    {PET_PREORDER_ACTIVE && (
-                      <span className="basis-full text-sm text-white/60">
-                        <span className="text-[#F7931A]">Save {((1 - PET_DEVICE_PREORDER_PRICE_SATS / PET_DEVICE_LIST_PRICE_SATS) * 100).toFixed(0)}% with pre-order pricing.</span>
-                      </span>
-                    )}
-                  </div>
-
-                  {/* CTAs */}
-                  <div className="sp-rise mt-7 flex flex-col sm:flex-row gap-3" style={{ animationDelay: '320ms' }}>
-                    <Button
-                      size="lg"
-                      className="h-14 px-8 text-lg font-semibold bg-[#F7931A] text-[#1d1100] hover:bg-[#ffa94d] shadow-[0_0_40px_rgba(247,147,26,0.35)]"
-                      onClick={() => setStep('shipping')}
-                    >
-                      <Zap className="h-5 w-5 mr-2" aria-hidden="true" />
-                      {PET_PREORDER_ACTIVE ? "Pre-Order Now" : "Order Now"}
-                    </Button>
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="lg"
-                      className="h-14 px-8 text-lg border-white/20 bg-white/5 text-white hover:bg-white/10 hover:text-white backdrop-blur-sm"
-                    >
-                      <a href="#diy" onClick={(e) => goToSection(e, 'diy')}>
-                        <Wrench className="h-5 w-5 mr-2" aria-hidden="true" />
-                        Build Your Own
-                      </a>
-                    </Button>
-                  </div>
-
-                  <p className="sp-rise text-sm text-white/55 mt-5" style={{ animationDelay: '400ms' }}>
-                    Pay with Bitcoin Lightning · Ships within the US
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            {/* How it works: Earn, Play, Care */}
-            <PetStory />
-
-            {/* Setup Guide */}
-            <section ref={setupRef} id="setup" className="py-16 sm:py-24 scroll-mt-20">
-              <div className="max-w-3xl mx-auto px-4">
-                <div className="text-center mb-10">
-                  <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-3">Setup</h2>
-                  <p className="text-white/60">Three steps, a few minutes.</p>
-                </div>
-
-                <ol className="relative space-y-8 before:absolute before:left-6 before:top-3 before:bottom-3 before:w-px before:bg-gradient-to-b before:from-[#F7931A]/60 before:to-white/10">
-                  {setupSteps.map((s, i) => (
-                    <li key={s.title} className="relative flex gap-6">
-                      <div className="relative z-10 flex-shrink-0 w-12 h-12 rounded-full bg-[#0b0c12] ring-1 ring-[#F7931A]/50 text-[#F7931A] flex items-center justify-center font-bold text-lg shadow-[0_0_20px_rgba(247,147,26,0.25)]">
-                        {i + 1}
-                      </div>
-                      <div className="pt-1.5 min-w-0">
-                        <h3 className="text-xl font-semibold mb-2 flex items-center gap-2">
-                          {s.icon}
-                          {s.title}
-                        </h3>
-                        <p className="text-white/60">{s.body}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-
-                <div className="mt-12 text-center">
-                  <Button
-                    size="lg"
-                    className="h-14 px-8 font-semibold bg-[#F7931A] text-[#1d1100] hover:bg-[#ffa94d]"
-                    onClick={() => setStep('shipping')}
-                  >
-                    Get Your Satoshi Pet
-                    <ArrowRight className="ml-2 h-5 w-5" aria-hidden="true" />
-                  </Button>
-                  <p className="mt-5 text-sm text-white/60">
-                    Already have one?{" "}
-                    <a href={GANAMOS_CONNECT_PET_URL} className="font-medium text-[#F7931A] hover:underline">
-                      Connect your pet
-                    </a>
-                    {" · "}
-                    <a href="/satoshi-pet/setup" className="font-medium text-white/80 hover:text-white hover:underline">
-                      Full setup guide
-                    </a>
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            {/* Build Your Own */}
-            <section id="diy" className="py-16 sm:py-24 scroll-mt-20 border-y border-white/10 bg-white/[0.02]">
-              <div className="max-w-5xl mx-auto px-4">
-                <div className="text-center mb-12">
-                  <p className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/15 bg-white/5 text-white/80 text-sm font-medium mb-4">
-                    <Github className="h-4 w-4" aria-hidden="true" />
-                    100% open source
-                  </p>
-                  <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-4">Build Your Own Satoshi Pet</h2>
-                  <p className="text-white/60 max-w-2xl mx-auto">
-                    Don&apos;t want to wait? Build one yourself. The firmware and hardware designs are open source:
-                    order the parts, print the case, flash the code, and you&apos;re ready to go.
-                  </p>
-                </div>
-
-                <div className="grid sm:grid-cols-2 gap-3 mb-10 max-w-2xl mx-auto">
-                  <Button asChild size="lg" className="h-14 font-semibold bg-white text-[#05060b] hover:bg-white/90">
-                    <a href="https://github.com/brianmurray333/satoshipet-firmware/archive/refs/heads/main.zip" target="_blank" rel="noopener noreferrer">
-                      <Download className="h-5 w-5 mr-2" aria-hidden="true" />
-                      Download Firmware (.zip)
-                    </a>
-                  </Button>
-                  <Button asChild size="lg" variant="outline" className="h-14 border-white/20 bg-white/5 text-white hover:bg-white/10 hover:text-white">
-                    <a href="https://github.com/brianmurray333/satoshipet-firmware/raw/main/hardware/3d-models/case-v1.stl" target="_blank" rel="noopener noreferrer">
-                      <Printer className="h-5 w-5 mr-2" aria-hidden="true" />
-                      Download Case STL
-                    </a>
-                  </Button>
-                </div>
-
-                {/* Parts List */}
-                <div className="rounded-2xl border border-white/10 bg-[#0b0c12]/80 overflow-hidden mb-6">
-                  <div className="p-6 border-b border-white/10">
-                    <h3 className="text-xl font-bold flex items-center gap-2">
-                      <ShoppingCart className="h-5 w-5 text-[#F7931A]" aria-hidden="true" />
-                      Parts List (~$30-40 total)
-                    </h3>
-                    <p className="text-white/60 text-sm mt-1">Everything you need from Amazon.</p>
-                  </div>
-                  <ul className="divide-y divide-white/10">
-                    {diyParts.map((part) => (
-                      <li key={part.name}>
-                        <a
-                          href={part.href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center justify-between gap-4 p-4 hover:bg-white/5 transition-colors"
-                        >
-                          <span className="flex items-center gap-4 min-w-0">
-                            <span className="w-10 h-10 shrink-0 rounded-lg bg-white/5 ring-1 ring-white/10 flex items-center justify-center">
-                              {part.icon}
-                            </span>
-                            <span className="min-w-0">
-                              <span className="block font-medium">{part.name}</span>
-                              <span className="block text-sm text-white/55">{part.desc}</span>
-                            </span>
-                          </span>
-                          <span className="flex items-center gap-2 text-[#F7931A] shrink-0">
-                            <span className="text-sm font-medium tabular-nums">{part.price}</span>
-                            <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                          </span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="grid md:grid-cols-2 gap-4">
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-6">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="w-12 h-12 rounded-xl bg-white/10 flex items-center justify-center">
-                        <Github className="h-6 w-6" aria-hidden="true" />
-                      </div>
-                      <div>
-                        <h3 className="font-bold">View on GitHub</h3>
-                        <p className="text-sm text-white/55">Full source code & docs</p>
-                      </div>
-                    </div>
-                    <p className="text-white/60 text-sm mb-4">Arduino firmware, wiring diagrams and setup instructions.</p>
-                    <Button asChild className="w-full bg-white text-[#05060b] hover:bg-white/90">
-                      <a href="https://github.com/brianmurray333/satoshipet-firmware" target="_blank" rel="noopener noreferrer">
-                        <Github className="h-4 w-4 mr-2" aria-hidden="true" />
-                        View Repository
-                      </a>
-                    </Button>
-                  </div>
-
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-6">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="w-12 h-12 rounded-xl bg-[#F7931A]/10 ring-1 ring-[#F7931A]/30 flex items-center justify-center">
-                        <GitPullRequest className="h-6 w-6 text-[#F7931A]" aria-hidden="true" />
-                      </div>
-                      <div>
-                        <h3 className="font-bold">Contribute</h3>
-                        <p className="text-sm text-white/55">Help us improve</p>
-                      </div>
-                    </div>
-                    <p className="text-white/60 text-sm mb-4">Have a better case design or a code improvement? We welcome issues and pull requests.</p>
-                    <Button asChild variant="outline" className="w-full border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white">
-                      <a href="https://github.com/brianmurray333/satoshipet-firmware/issues" target="_blank" rel="noopener noreferrer">
-                        <GitPullRequest className="h-4 w-4 mr-2" aria-hidden="true" />
-                        Open an Issue / PR
-                      </a>
-                    </Button>
-                  </div>
-                </div>
-
-                <p className="mt-6 text-center text-sm text-white/55">
-                  DIY builds connect to the same Ganamos platform as official devices, with no restrictions.
-                  <br />
-                  <span className="text-white/40">Licensed under Apache 2.0 (code) and CERN-OHL-P v2 (hardware)</span>
-                </p>
-
-                <div className="mt-8 text-center">
-                  <p className="text-white/50 text-sm mb-4">Prefer a pre-assembled device?</p>
-                  <Button
-                    size="lg"
-                    className="h-14 px-8 font-semibold bg-[#F7931A] text-[#1d1100] hover:bg-[#ffa94d]"
-                    onClick={() => setStep('shipping')}
-                  >
-                    <Zap className="h-5 w-5 mr-2" aria-hidden="true" />
-                    Buy Pre-Built for {formatSatsK(DEVICE_PRICE_SATS)} sats
-                  </Button>
-                </div>
-              </div>
-            </section>
-
-            {/* Final CTA */}
-            <section className="relative overflow-hidden py-20 sm:py-28">
-              <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_center,rgba(247,147,26,0.20),transparent_60%)]" />
-              <div className="max-w-3xl mx-auto px-4 text-center">
-                <img src="/images/bitcoin-logo.png" alt="" width={56} height={56} className="mx-auto mb-6 h-14 w-14 drop-shadow-[0_0_24px_rgba(247,147,26,0.7)]" />
-                <h2 className="text-3xl sm:text-5xl font-bold tracking-tight mb-4 text-balance">Ready to make Bitcoin fun?</h2>
-                <p className="text-white/65 mb-8 max-w-xl mx-auto">
-                  {PET_PREORDER_ACTIVE ? "Pre-order" : "Order"} your Satoshi Pet today and start teaching the next generation about Bitcoin through play.
-                </p>
-                <Button
-                  size="lg"
-                  className="h-14 px-8 text-lg font-semibold bg-[#F7931A] text-[#1d1100] hover:bg-[#ffa94d] shadow-[0_0_40px_rgba(247,147,26,0.35)]"
-                  onClick={() => setStep('shipping')}
-                >
-                  <Zap className="h-5 w-5 mr-2" aria-hidden="true" />
-                  {PET_PREORDER_ACTIVE ? "Pre-Order" : "Order"} for {formatSatsK(DEVICE_PRICE_SATS)} sats
-                </Button>
-              </div>
-            </section>
-
-            {/* FAQ */}
-            <section id="faq" className="py-16 sm:py-24 scroll-mt-20">
-              <div className="max-w-3xl mx-auto px-4">
-                <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-center mb-10">Frequently Asked Questions</h2>
-                <div className="space-y-3">
-                  {faqs.map((faq) => (
-                    <details key={faq.q} className="group rounded-xl border border-white/10 bg-white/[0.04] p-5">
-                      <summary className="cursor-pointer list-none flex items-center justify-between gap-4 font-semibold">
-                        {faq.q}
-                        <ChevronDown className="h-5 w-5 shrink-0 text-white/50 transition-transform group-open:rotate-180" aria-hidden="true" />
-                      </summary>
-                      <p className="mt-3 text-white/70 text-sm leading-relaxed">{faq.a}</p>
-                    </details>
-                  ))}
-                </div>
-              </div>
-            </section>
-          </>
-        )}
 
         {/* Shipping Form Step */}
         {step === 'shipping' && (
