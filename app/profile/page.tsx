@@ -919,7 +919,15 @@ export default function ProfilePage() {
         open={petSetupOpen}
         onOpenChange={setPetSetupOpen}
         fromPet={petSetupFromPet}
-        onPaired={() => setDevicesKey((k) => k + 1)}
+        onPaired={() => {
+          setDevicesKey((k) => k + 1);
+          // The pairing code keyboard can leave the page scrolled down (iOS);
+          // land back at the top once the sheet and keyboard are gone.
+          (document.activeElement as HTMLElement | null)?.blur?.();
+          const toTop = () => window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+          toTop();
+          setTimeout(toTop, 350);
+        }}
       />
       <FindGroupSheet
         open={findGroupOpen}
