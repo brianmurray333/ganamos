@@ -26,7 +26,7 @@ export function generateMetadata({ params }: Props): Metadata {
       siteName: 'Ganamos!',
       images: [
         {
-          url: `${baseUrl}/og-image.png`,
+          url: `${baseUrl}/og-ganamos.jpg`,
           width: 1200,
           height: 630,
           alt: 'Ganamos - Fix issues, earn Bitcoin',
@@ -39,7 +39,7 @@ export function generateMetadata({ params }: Props): Metadata {
       card: 'summary_large_image',
       title: 'Community Issue',
       description: 'Help fix this community issue and earn Bitcoin!',
-      images: [`${baseUrl}/og-image.png`],
+      images: [`${baseUrl}/og-ganamos.jpg`],
     },
     alternates: {
       canonical: url,
