@@ -79,6 +79,11 @@ export function PetSetupSheet({
   const [checkingPet, setCheckingPet] = useState(false)
   const [petSeen, setPetSeen] = useState(false)
   const checkRun = useRef(0)
+  // iOS only opens the keyboard for a focus made during a tap. "Pair my pet"
+  // focuses this hidden field as it's tapped; when the pairing sheet then
+  // opens on the code step it moves focus to the code field and the keyboard
+  // stays up (no extra tap). On the Wi-Fi steps focus leaves it and it closes.
+  const keyboardKeeperRef = useRef<HTMLInputElement>(null)
 
   // Start over each time it opens
   useEffect(() => {
@@ -193,6 +198,15 @@ export function PetSetupSheet({
           className="h-[calc(var(--sheet-vh,100dvh)*0.92)]"
           header={<SheetHeader title={TITLES[step]} />}
         >
+          <input
+            ref={keyboardKeeperRef}
+            aria-hidden="true"
+            tabIndex={-1}
+            autoComplete="off"
+            autoCapitalize="characters"
+            className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0"
+            style={{ fontSize: 16 }}
+          />
           {back && (
             <SheetCornerButton side="left" label="Back" onClick={() => setStep(back)}>
               <ChevronLeft className="h-6 w-6" />
@@ -309,7 +323,10 @@ export function PetSetupSheet({
             <div className="shrink-0 space-y-phi-2 bg-background px-5 pb-phi-2 pt-phi-3">
               {step === "pair" ? (
                 <>
-                  <Button size="xl" className="w-full text-white" onClick={() => void openPair()} disabled={checkingPet}>
+                  <Button size="xl" className="w-full text-white" onClick={() => {
+                      keyboardKeeperRef.current?.focus()
+                      void openPair()
+                    }} disabled={checkingPet}>
                     {checkingPet ? (
                       <Loader2 className="mr-2 h-5 w-5 animate-spin" />
                     ) : (

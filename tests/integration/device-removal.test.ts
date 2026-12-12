@@ -32,6 +32,8 @@ vi.mock('@supabase/auth-helpers-nextjs', async () => {
 
 // Import route after mocks are set up
 import { POST } from '@/app/api/device/remove/route'
+import { GET as getConfig } from '@/app/api/device/config/route'
+import { NextRequest } from 'next/server'
 
 // Mock next/headers cookies
 vi.mock('next/headers', () => ({
@@ -176,6 +178,40 @@ describe('POST /api/device/remove', () => {
         .single()
       expect(device2).not.toBeNull()
       expect(device2?.pet_name).toBe('Device2')
+    })
+  })
+
+  describe('Pet hears it was unpaired', () => {
+    it('answers the removed pet with 410 unpaired on its next check-in', async () => {
+      const { id: userId } = await seedUser()
+      const { id: deviceId } = await seedDevice(userId, { petName: 'Leaving' })
+      authState.userId = userId
+
+      const response = await POST(createRemoveRequest(deviceId))
+      expect(response.status).toBe(200)
+
+      const config = await getConfig(
+        new NextRequest(`http://localhost:3000/api/device/config?deviceId=${deviceId}`, { method: 'GET' })
+      )
+      expect(config.status).toBe(410)
+      const body = await config.json()
+      expect(body.unpaired).toBe(true)
+    })
+
+    it('does not mark a pet unpaired when the removal is refused', async () => {
+      const { id: owner } = await seedUser()
+      const { id: stranger } = await seedUser()
+      const { id: deviceId } = await seedDevice(owner, { petName: 'Staying' })
+      authState.userId = stranger
+
+      await POST(createRemoveRequest(deviceId))
+
+      const { data } = await getServiceClient()
+        .from('device_unpairs')
+        .select('device_id')
+        .eq('device_id', deviceId)
+        .maybeSingle()
+      expect(data).toBeNull()
     })
   })
 })

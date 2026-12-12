@@ -6,10 +6,22 @@ import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter"
 import { getDeviceIdFromRequest, getPairingCodeFromRequest, maskDeviceId } from "@/lib/device-identity"
 import { createAdminClient } from "@/lib/payouts"
 import { clientIp, recordPairingCodeSeen, recordPetSighting } from "@/lib/pet-sightings"
+import { wasDeviceUnpaired } from "@/lib/device-unpairs"
 
 // Force dynamic rendering and disable caching
 export const dynamic = 'force-dynamic'
 export const revalidate = 0 // Never cache
+
+// A pet asking by its device id after being unpaired: say so (410), so it
+// resets now instead of after three 404s in a row
+async function unpairedResponse(deviceId: string | null) {
+  if (!deviceId || !(await wasDeviceUnpaired(createAdminClient(), deviceId))) return null
+  console.log("[Device Config] Device was unpaired - returning 410")
+  return NextResponse.json(
+    { success: false, unpaired: true, error: "This pet was unpaired" },
+    { status: 410 }
+  )
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -74,6 +86,8 @@ export async function GET(request: NextRequest) {
     // Explicitly check for PGRST116 (not found) error code
     if (deviceError) {
       if (deviceError.code === 'PGRST116') {
+        const gone = await unpairedResponse(deviceId)
+        if (gone) return gone
         console.log("[Device Config] Device not found (PGRST116) - returning 404")
         // An unpaired pet waiting for its code: note its network (so the
         // Connect Pet sheet on the same Wi-Fi can tell it's online) and its
@@ -107,6 +121,8 @@ export async function GET(request: NextRequest) {
 
     // Check if device is null/undefined
     if (!device) {
+      const gone = await unpairedResponse(deviceId)
+      if (gone) return gone
       console.log("[Device Config] Device query returned null - returning 404")
       return NextResponse.json(
         {

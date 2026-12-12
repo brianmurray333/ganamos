@@ -5,6 +5,7 @@ import { cookies } from "next/headers"
 import { isActiveChildOf } from "@/lib/connected-account-access"
 import { createAdminClient } from "@/lib/payouts"
 import { normalizePairingCode, wasPairingCodeSeenRecently } from "@/lib/pet-sightings"
+import { markDevicesUnpaired } from "@/lib/device-unpairs"
 
 export async function POST(request: NextRequest) {
   try {
@@ -170,11 +171,12 @@ export async function POST(request: NextRequest) {
       // Removing the row (rather than rewriting it in place) matters: the old
       // pet asks for its config by device id, so it then gets a 404, clears
       // its saved pairing and goes back to showing a new code.
-      const { error: removeError } = await supabase
+      const { data: replaced, error: removeError } = await supabase
         .from('devices')
         .delete()
         .eq('id', userDevice.id)
         .eq('user_id', deviceOwnerId)
+        .select('id')
 
       if (removeError) {
         console.error('Error removing previous device:', removeError)
@@ -182,6 +184,15 @@ export async function POST(request: NextRequest) {
           { success: false, error: "Failed to replace your pet" },
           { status: 500 }
         )
+      }
+      // The old pet then hears "unpaired" on its next check-in
+      const replacedIds = ((replaced as { id: string }[] | null) || []).map((d) => d.id)
+      if (replacedIds.length) {
+        try {
+          await markDevicesUnpaired(createAdminClient(), replacedIds)
+        } catch (e) {
+          console.warn('Could not note the replaced device:', e)
+        }
       }
     }
 

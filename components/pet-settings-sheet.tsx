@@ -98,7 +98,7 @@ export function PetSettingsSheet({
       })
       const result = await response.json()
       if (result.success) {
-        toast.success("Pet Unpaired", { description: "Your device has been disconnected." })
+        toast.success("Pet unpaired", { description: "It will show a new pairing code within a minute." })
         setShowUnpair(false)
         onOpenChange(false)
         onUnpaired()
