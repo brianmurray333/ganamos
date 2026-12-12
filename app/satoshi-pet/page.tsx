@@ -1,19 +1,11 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { useRouter } from "next/navigation"
-import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent } from "@/components/ui/card"
-import { 
-  Cat, Zap, Wifi, ArrowRight, 
-  ChevronDown, Loader2, CheckCircle2, Bitcoin,
-  Smartphone, Link2, Github, Wrench, Cpu,
-  Download, ExternalLink, ShoppingCart, Printer, GitPullRequest,
-  BatteryCharging, Volume2, CircleDot, Cable
-} from "lucide-react"
+import { ArrowRight, ChevronDown, Loader2 } from "lucide-react"
 import { toast } from "@/components/ui/toast"
 import { SatoshiPetLanding } from "./landing"
 import { 
@@ -84,7 +76,6 @@ export default function SatoshiPetPage() {
   const [step, setStep] = useState<CheckoutStep>('landing')
   const [bitcoinPrice, setBitcoinPrice] = useState<number | null>(null)
   const [isLoadingPrice, setIsLoadingPrice] = useState(true)
-  const setupRef = useRef<HTMLDivElement>(null)
 
   // Checkout starts at the top of the page, not wherever the landing page was scrolled to
   useEffect(() => {
@@ -198,7 +189,7 @@ export default function SatoshiPetPage() {
   }
   const renderFieldError = (field: PetOrderField) => {
     const err = fieldError(field)
-    return err ? <p id={`${field}-error`} className="mt-1 text-xs text-red-400">{err}</p> : null
+    return err ? <p id={`${field}-error`} className="mt-1.5 text-sm font-bold text-[#e11d48]">{err}</p> : null
   }
 
   // A server-reported field error goes away once the buyer edits the form
@@ -282,108 +273,73 @@ export default function SatoshiPetPage() {
   }
 
   return (
-    <div className="relative isolate min-h-screen text-white">
-      {/* Starfield behind the whole page (same galaxy as the link preview) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 -z-20 bg-[#05060b] bg-cover bg-center"
-        style={{ backgroundImage: "url(/satoshi-pet/space.jpg)" }}
-      />
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 bg-[#05060b]/55" />
-
-      <style jsx global>{`
-        @keyframes sp-rise {
-          from { opacity: 0; transform: translateY(14px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        .sp-rise { animation: sp-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-        .sp-glow-text { text-shadow: 0 0 28px rgba(247, 147, 26, 0.55); }
-        @media (prefers-reduced-motion: reduce) {
-          .sp-rise { animation: none; }
-        }
-      `}</style>
-
+    <div className="spv min-h-screen bg-[#FFF7E8] text-[#1F1A3D]" style={{ fontFamily: "var(--spv-nunito), Nunito, system-ui, sans-serif" }}>
       {/* Header (checkout steps; the landing page has its own) */}
-      <header className="fixed top-[var(--viewing-as-h)] left-0 right-0 z-50 bg-[#05060b]/85 backdrop-blur-md border-b border-white/10">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
-          <a href="/" className="flex items-center gap-2 shrink-0">
-            <img src="/satoshi-pet-favicon.svg" alt="" width={32} height={32} className="h-8 w-8 drop-shadow-[0_0_10px_rgba(139,92,246,0.55)]" />
-            <span className="font-bold text-lg tracking-tight hidden md:inline">Satoshi Pet</span>
-          </a>
-          <nav className="flex items-center gap-0.5 sm:gap-3" aria-label="Main">
-            <a
-              href="#setup"
-              onClick={(e) => goToSection(e, 'setup')}
-              className="px-2 py-1.5 rounded-md text-sm text-white/70 hover:text-white hover:bg-white/10"
-            >
-              Setup
-            </a>
-            <Link
-              href="/leaderboard"
-              className="px-2 py-1.5 rounded-md text-sm text-white/70 hover:text-white hover:bg-white/10"
-            >
-              Leaderboard
-            </Link>
-            <a
-              href="#diy"
-              onClick={(e) => goToSection(e, 'diy')}
-              aria-label="Open source"
-              className="px-2 py-1.5 rounded-md text-sm text-white/70 hover:text-white hover:bg-white/10 flex items-center"
-            >
-              <Github className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Open source</span>
-            </a>
-            <Button asChild size="sm" variant="outline" className="ml-1 gap-1.5 border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white">
-              <a href={GANAMOS_CONNECT_PET_URL}>
-                <Cat className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-                Connect Pet
-              </a>
-            </Button>
-          </nav>
-        </div>
+      <header className="mx-auto flex max-w-[1200px] items-center justify-between gap-4 px-4 pt-5 pb-2 sm:px-6">
+        <a
+          href="/"
+          onClick={(e) => { e.preventDefault(); setStep('landing') }}
+          aria-label="SatoshiPet home"
+          className="inline-flex -rotate-3 items-center gap-2.5 rounded-[20px] border-4 border-[#1F1A3D] bg-white py-1.5 pl-2 pr-4 no-underline shadow-[4px_4px_0_#1F1A3D]"
+        >
+          <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-[#8b5cf6]">
+            <img src="/satoshi-pet/v2/paw.svg" alt="" width={24} height={24} className="h-6 w-6" />
+          </span>
+          <span className="text-[26px] font-extrabold text-[#1F1A3D]" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>SatoshiPet</span>
+        </a>
+        <a href={`mailto:${SUPPORT_EMAIL}`} className="text-sm font-extrabold">Need help?</a>
       </header>
 
       <main>
-
         {/* Shipping Form Step */}
         {step === 'shipping' && (
-          <section className="min-h-screen pt-24 pb-8 sm:pt-32 sm:pb-16">
-            <div className="max-w-lg mx-auto px-4">
-              <button 
+          <section className="px-4 pt-6 pb-16 sm:pt-10">
+            <div className="mx-auto max-w-lg">
+              <button
                 type="button"
                 onClick={() => setStep('landing')}
-                className="flex items-center text-gray-400 hover:text-white mb-6"
+                className="mb-5 inline-flex items-center rounded-full bg-white px-4 py-2 text-[15px] font-extrabold shadow-[inset_0_0_0_2px_#1F1A3D] hover:bg-[#FFF4E5]"
               >
-                <ChevronDown className="h-4 w-4 rotate-90 mr-1" aria-hidden="true" />
+                <ChevronDown className="mr-1 h-4 w-4 rotate-90" aria-hidden="true" />
                 Back
               </button>
 
-              <Card className="shadow-xl bg-[#0b0c12]/90 border-white/10 backdrop-blur-md">
-                <CardContent className="p-6 sm:p-8 text-white">
-                  {/* Product Summary */}
-                  <div className="flex items-center gap-4 pb-6 border-b border-gray-700 mb-6">
-                    <img src="/satoshi-pet/hero-mobile.jpg" alt="" width={64} height={64} className="w-16 h-16 rounded-2xl object-cover object-[50%_45%] ring-1 ring-white/10 shrink-0" />
-                    <div>
-                      <h2 className="font-bold text-lg">Satoshi Pet</h2>
-                      <p className="text-sm text-gray-400">{PET_PREORDER_ACTIVE ? "Pre-Order" : "Order"}</p>
-                    </div>
-                    <div className="ml-auto text-right">
-                      <p className="font-bold">{formatSatsK(DEVICE_PRICE_SATS)} sats</p>
-                      {bitcoinPrice && (
-                        <p className="text-sm text-gray-400">≈ ${satsToUsd(DEVICE_PRICE_SATS)}</p>
-                      )}
-                    </div>
+              <div className="rounded-[36px] bg-white p-6 shadow-[0_10px_0_#F1E6D2] sm:p-9">
+                {/* Product Summary */}
+                <div className="mb-7 flex items-center gap-3 sm:gap-4">
+                  <span className="grid h-16 w-16 flex-none place-items-center rounded-3xl bg-[#FFE9C7] sm:h-[72px] sm:w-[72px]" aria-hidden="true">
+                    <svg width="56" height="44" viewBox="0 0 300 180">
+                      <rect x="8" y="8" width="284" height="164" rx="56" fill="#f7931a" stroke="#1F1A3D" strokeWidth="12" />
+                      <rect x="52" y="38" width="156" height="104" rx="18" fill="#1F1A3D" />
+                      <circle cx="106" cy="84" r="9" fill="#FFE2BD" /><circle cx="154" cy="84" r="9" fill="#FFE2BD" />
+                      <path d="M116 108q14 12 28 0" stroke="#FFE2BD" strokeWidth="8" fill="none" strokeLinecap="round" />
+                      <circle cx="250" cy="62" r="16" fill="#fff" stroke="#1F1A3D" strokeWidth="8" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="m-0 whitespace-nowrap text-[24px] font-extrabold leading-tight" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>Satoshi Pet</h2>
+                    <p className="m-0 text-[15px] font-bold text-[#a35400]">{PET_PREORDER_ACTIVE ? "Pre-order" : "Order"}</p>
                   </div>
+                  <div className="ml-auto text-right">
+                    <p className="m-0 inline-flex items-center gap-1.5 whitespace-nowrap text-[22px] font-extrabold" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>
+                      <img src="/satoshi-pet/v2/coin.png" alt="" width={20} height={20} className="h-5 w-5" />
+                      {formatSatsK(DEVICE_PRICE_SATS)} sats
+                    </p>
+                    {bitcoinPrice && (
+                      <p className="m-0 text-sm font-bold text-[#6B6680]">≈ ${satsToUsd(DEVICE_PRICE_SATS)}</p>
+                    )}
+                  </div>
+                </div>
 
-                  <h3 className="font-semibold mb-4">Shipping Information</h3>
-                  
+                <h3 className="mb-4 text-2xl font-extrabold" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>Where should we send it?</h3>
+
                   <form
                     className="space-y-4"
                     noValidate
                     onSubmit={(e) => { e.preventDefault(); handleCreateOrder() }}
                   >
                     <div>
-                      <Label htmlFor="email" className="text-gray-300">Email <span aria-hidden="true">*</span></Label>
+                      <Label htmlFor="email" className="text-[15px] font-extrabold text-[#1F1A3D]">Email <span aria-hidden="true">*</span></Label>
                       <Input
                         id="email"
                         name="email"
@@ -397,14 +353,14 @@ export default function SatoshiPetPage() {
                         onChange={(e) => setEmail(e.target.value)}
                         {...fieldProps('email')}
                         placeholder="you@example.com"
-                        className="mt-1 bg-gray-700 border-gray-600 text-white placeholder:text-gray-400"
+                        className="mt-1.5 h-12 rounded-2xl border-2 border-[#E7DFF5] bg-white px-4 text-base text-[#1F1A3D] placeholder:text-[#A9A3BD] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
                       />
                       {renderFieldError('email')}
-                      <p className="mt-1 text-xs text-gray-400">We'll send your order confirmation and shipping updates here.</p>
+                      <p className="mt-1.5 text-sm text-[#6B6680]">We&apos;ll send your order confirmation and shipping updates here.</p>
                     </div>
 
                     <div>
-                      <Label htmlFor="fullName" className="text-gray-300">Full Name <span aria-hidden="true">*</span></Label>
+                      <Label htmlFor="fullName" className="text-[15px] font-extrabold text-[#1F1A3D]">Full Name <span aria-hidden="true">*</span></Label>
                       <Input
                         id="fullName"
                         name="name"
@@ -416,13 +372,13 @@ export default function SatoshiPetPage() {
                         onChange={(e) => setFullName(e.target.value)}
                         {...fieldProps('fullName')}
                         placeholder="John Doe"
-                        className="mt-1 bg-gray-700 border-gray-600 text-white placeholder:text-gray-400"
+                        className="mt-1.5 h-12 rounded-2xl border-2 border-[#E7DFF5] bg-white px-4 text-base text-[#1F1A3D] placeholder:text-[#A9A3BD] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
                       />
                       {renderFieldError('fullName')}
                     </div>
 
                     <div>
-                      <Label htmlFor="addressLine1" className="text-gray-300">Address <span aria-hidden="true">*</span></Label>
+                      <Label htmlFor="addressLine1" className="text-[15px] font-extrabold text-[#1F1A3D]">Address <span aria-hidden="true">*</span></Label>
                       <Input
                         id="addressLine1"
                         name="address-line1"
@@ -434,13 +390,13 @@ export default function SatoshiPetPage() {
                         onChange={(e) => setAddressLine1(e.target.value)}
                         {...fieldProps('addressLine1')}
                         placeholder="123 Main St"
-                        className="mt-1 bg-gray-700 border-gray-600 text-white placeholder:text-gray-400"
+                        className="mt-1.5 h-12 rounded-2xl border-2 border-[#E7DFF5] bg-white px-4 text-base text-[#1F1A3D] placeholder:text-[#A9A3BD] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
                       />
                       {renderFieldError('addressLine1')}
                     </div>
 
                     <div>
-                      <Label htmlFor="addressLine2" className="text-gray-300">Apartment, suite, etc. (optional)</Label>
+                      <Label htmlFor="addressLine2" className="text-[15px] font-extrabold text-[#1F1A3D]">Apartment, suite, etc. (optional)</Label>
                       <Input
                         id="addressLine2"
                         name="address-line2"
@@ -450,14 +406,14 @@ export default function SatoshiPetPage() {
                         onChange={(e) => setAddressLine2(e.target.value)}
                         {...fieldProps('addressLine2')}
                         placeholder="Apt 4B"
-                        className="mt-1 bg-gray-700 border-gray-600 text-white placeholder:text-gray-400"
+                        className="mt-1.5 h-12 rounded-2xl border-2 border-[#E7DFF5] bg-white px-4 text-base text-[#1F1A3D] placeholder:text-[#A9A3BD] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
                       />
                       {renderFieldError('addressLine2')}
                     </div>
 
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <Label htmlFor="city" className="text-gray-300">City <span aria-hidden="true">*</span></Label>
+                        <Label htmlFor="city" className="text-[15px] font-extrabold text-[#1F1A3D]">City <span aria-hidden="true">*</span></Label>
                         <Input
                           id="city"
                           name="address-level2"
@@ -469,12 +425,12 @@ export default function SatoshiPetPage() {
                           onChange={(e) => setCity(e.target.value)}
                           {...fieldProps('city')}
                           placeholder="San Francisco"
-                          className="mt-1 bg-gray-700 border-gray-600 text-white placeholder:text-gray-400"
+                          className="mt-1.5 h-12 rounded-2xl border-2 border-[#E7DFF5] bg-white px-4 text-base text-[#1F1A3D] placeholder:text-[#A9A3BD] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
                         />
                         {renderFieldError('city')}
                       </div>
                       <div>
-                        <Label htmlFor="state" className="text-gray-300">State <span aria-hidden="true">*</span></Label>
+                        <Label htmlFor="state" className="text-[15px] font-extrabold text-[#1F1A3D]">State <span aria-hidden="true">*</span></Label>
                         <select
                           id="state"
                           name="address-level1"
@@ -484,7 +440,7 @@ export default function SatoshiPetPage() {
                           value={state}
                           onChange={(e) => setState(e.target.value)}
                           {...fieldProps('state')}
-                          className="mt-1 w-full h-10 px-3 rounded-md border border-gray-600 bg-gray-700 text-white text-sm"
+                          className="mt-1.5 w-full h-12 px-4 rounded-2xl border-2 border-[#E7DFF5] bg-white text-base text-[#1F1A3D] outline-none focus:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
                         >
                           <option value="">Select state</option>
                           {US_STATES.map((s) => (
@@ -496,7 +452,7 @@ export default function SatoshiPetPage() {
                     </div>
 
                     <div>
-                      <Label htmlFor="postalCode" className="text-gray-300">ZIP Code <span aria-hidden="true">*</span></Label>
+                      <Label htmlFor="postalCode" className="text-[15px] font-extrabold text-[#1F1A3D]">ZIP Code <span aria-hidden="true">*</span></Label>
                       <Input
                         id="postalCode"
                         name="postal-code"
@@ -509,38 +465,38 @@ export default function SatoshiPetPage() {
                         onChange={(e) => setPostalCode(e.target.value)}
                         {...fieldProps('postalCode')}
                         placeholder="94102"
-                        className="mt-1 bg-gray-700 border-gray-600 text-white placeholder:text-gray-400"
+                        className="mt-1.5 h-12 rounded-2xl border-2 border-[#E7DFF5] bg-white px-4 text-base text-[#1F1A3D] placeholder:text-[#A9A3BD] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
                         maxLength={PET_ORDER_FIELD_LIMITS.postalCode}
                       />
                       {renderFieldError('postalCode')}
                     </div>
 
                     {/* Order Summary */}
-                    <div className="mt-8 pt-6 border-t border-gray-700 space-y-3">
-                      <div className="flex justify-between text-sm text-gray-300">
+                    <div className="mt-8 rounded-3xl bg-[#FFF7E8] p-5 space-y-3">
+                      <div className="flex justify-between text-[15px] font-bold text-[#1F1A3D]">
                         <span>Satoshi Pet{PET_PREORDER_ACTIVE ? " (Pre-Order)" : ""}</span>
                         <span>{DEVICE_PRICE_SATS.toLocaleString()} sats</span>
                       </div>
                       {PET_PREORDER_ACTIVE && (
-                        <p className="text-xs text-gray-400">{preorderShipEstimateText()}</p>
+                        <p className="text-sm text-[#6B6680]">{preorderShipEstimateText()}</p>
                       )}
-                      <div className="flex justify-between text-sm text-gray-300">
+                      <div className="flex justify-between text-[15px] font-bold text-[#1F1A3D]">
                         <span>Shipping (US)</span>
                         {isCalculatingShipping ? (
-                          <span className="flex items-center text-gray-400">
+                          <span className="flex items-center text-[#6B6680]">
                             <Loader2 className="h-3 w-3 animate-spin mr-1" aria-hidden="true" />
                             Calculating...
                           </span>
                         ) : shippingSats !== null ? (
                           <span>{shippingSats.toLocaleString()} sats</span>
                         ) : (
-                          <span className="text-gray-400">Enter address</span>
+                          <span className="text-[#6B6680]">Enter address</span>
                         )}
                       </div>
                       {estimatedDays && (
-                        <p className="text-xs text-gray-400">Transit time after shipping: {estimatedDays}</p>
+                        <p className="text-sm text-[#6B6680]">Transit time after shipping: {estimatedDays}</p>
                       )}
-                      <div className="flex justify-between font-bold text-lg pt-3 border-t border-gray-700">
+                      <div className="flex justify-between pt-3 border-t-2 border-dashed border-[#EADFCB] text-xl font-extrabold text-[#1F1A3D] [font-family:var(--spv-baloo),sans-serif]">
                         <span>Total</span>
                         <div className="text-right">
                           <span>
@@ -550,7 +506,7 @@ export default function SatoshiPetPage() {
                             } sats
                           </span>
                           {bitcoinPrice && shippingSats !== null && (
-                            <p className="text-sm font-normal text-gray-400">
+                            <p className="text-sm font-bold text-[#6B6680] [font-family:var(--spv-nunito),sans-serif]">
                               ≈ ${satsToUsd(DEVICE_PRICE_SATS + shippingSats)}
                             </p>
                           )}
@@ -560,7 +516,7 @@ export default function SatoshiPetPage() {
 
                     <Button
                       type="submit"
-                      className="w-full h-12 mt-6 font-semibold bg-[#F7931A] text-[#1d1100] hover:bg-[#ffa94d]"
+                      className="w-full h-14 mt-6 rounded-full text-lg font-extrabold bg-[#f7931a] text-white hover:bg-[#e8850f] disabled:bg-[#f7931a]/45 disabled:opacity-100"
                       disabled={!isFormValid || isCreatingOrder}
                     >
                       {isCreatingOrder ? (
@@ -577,38 +533,26 @@ export default function SatoshiPetPage() {
                     </Button>
                   </form>
 
-                  <p className="text-xs text-center text-gray-400 mt-4">
-                    You'll pay with Bitcoin Lightning on the next step.
-                    {" "}See our <a href="https://www.ganamos.earth/privacy" className="underline hover:text-gray-300">Privacy Policy</a>
-                    {" "}and <a href="https://www.ganamos.earth/terms" className="underline hover:text-gray-300">Terms</a>.
-                  </p>
-                </CardContent>
-              </Card>
+                <p className="mt-5 text-center text-sm text-[#6B6680]">
+                  You&apos;ll pay with Bitcoin Lightning on the next step.
+                  {" "}See our <a href="https://www.ganamos.earth/privacy" className="font-bold underline">Privacy Policy</a>
+                  {" "}and <a href="https://www.ganamos.earth/terms" className="font-bold underline">Terms</a>.
+                </p>
+              </div>
             </div>
           </section>
         )}
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-white/10 text-white/55 py-10">
-        <div className="max-w-6xl mx-auto px-4 text-center">
-          <div className="flex items-center justify-center gap-2 mb-4">
-            <img src="/satoshi-pet-favicon.svg" alt="" width={24} height={24} className="h-6 w-6" />
-            <span className="font-semibold text-white">Satoshi Pet</span>
-          </div>
-          <p className="text-sm mb-4">
-            A product by <a href="https://ganamos.earth" className="text-white hover:underline">Ganamos</a>
-          </p>
-          <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm mb-4">
-            <a href="#faq" onClick={(e) => goToSection(e, 'faq')} className="hover:text-white hover:underline">FAQ</a>
-            <a href="https://www.ganamos.earth/privacy" className="hover:text-white hover:underline">Privacy</a>
-            <a href="https://www.ganamos.earth/terms" className="hover:text-white hover:underline">Terms</a>
-            <a href={`mailto:${SUPPORT_EMAIL}`} className="hover:text-white hover:underline">{SUPPORT_EMAIL}</a>
-          </nav>
-          <p className="text-xs">
-            © {new Date().getFullYear()} Satoshi Pet. All rights reserved.
-          </p>
-        </div>
+      <footer className="bg-[#f7931a] px-4 py-10 text-center text-white">
+        <nav aria-label="Footer" className="mb-4 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[15px] font-bold">
+          <a href="#faq" onClick={(e) => goToSection(e, 'faq')} className="text-white hover:underline">FAQ</a>
+          <a href="https://www.ganamos.earth/privacy" className="text-white hover:underline">Privacy</a>
+          <a href="https://www.ganamos.earth/terms" className="text-white hover:underline">Terms</a>
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="text-white hover:underline">{SUPPORT_EMAIL}</a>
+        </nav>
+        <p className="m-0 text-sm">© {new Date().getFullYear()} SatoshiPet · A product by <a href="https://ganamos.earth" className="text-white underline">Ganamos</a></p>
       </footer>
     </div>
   )
