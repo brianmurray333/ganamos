@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import { Bitcoin, ChevronLeft, Gamepad2, HandCoins, Package, Wifi } from "lucide-react"
+import { ChevronLeft, Gamepad2, HandCoins, Package, Wifi } from "lucide-react"
 import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -36,12 +36,14 @@ const TITLES: Record<Step, string> = {
 
 const BACK: Partial<Record<Step, Step>> = { choose: "intro", name: "choose", pair: "name" }
 
-function PetCircle({ type, children }: { type: string; children?: React.ReactNode }) {
+function PetCircle({ type, children, sway }: { type: string; children?: React.ReactNode; sway?: boolean }) {
   return (
     <div className="relative mx-auto h-32 w-32">
       {children}
       <div className="relative z-10 flex h-32 w-32 items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-blue-500">
-        <PetIcon type={type} size={80} color="white" strokeWidth={1.5} />
+        <span className={sway ? "motion-safe:animate-[pet-sway_4s_ease-in-out_infinite]" : undefined}>
+          <PetIcon type={type} size={80} color="white" strokeWidth={1.5} />
+        </span>
       </div>
     </div>
   )
@@ -159,16 +161,27 @@ export function PetSetupSheet({
             {step === "intro" && (
               <>
                 <div className="space-y-phi-3 text-center">
-                  <PetCircle type="cat" />
+                  {/* The pet looks around while rings pulse out, as on the pairing step */}
+                  <div className="pt-phi-4">
+                    <PetCircle type="cat" sway>
+                      <span className="absolute inset-0 rounded-full border-2 border-purple-400/40 motion-safe:animate-[pet-ring_3s_ease-out_infinite]" />
+                      <span className="absolute inset-0 rounded-full border-2 border-blue-400/30 motion-safe:animate-[pet-ring_3s_ease-out_1.5s_infinite]" />
+                    </PetCircle>
+                  </div>
                   <p className="text-xl font-semibold">Make Bitcoin physical and fun</p>
                 </div>
                 <div className="space-y-phi-3">
                   {[
-                    // The app's colour trio (BioGeometry's green, gold and violet):
+                    // The app's colour trio (BioGeometry's green, gold and violet), each a
+                    // solid circle with a white mark like the official bitcoin logo:
                     // Ganamos green acts/earns, bitcoin gold is money, pet violet is the pet
-                    { icon: <HandCoins className="h-6 w-6 text-[#16a34a]" />, bg: "bg-[#16a34a]/15", text: "Earn sats by doing jobs" },
-                    { icon: <Bitcoin className="h-6 w-6 text-[#f7931a]" />, bg: "bg-[#f7931a]/15", text: "Bitcoin you can hold" },
-                    { icon: <Gamepad2 className="h-6 w-6 text-[#8b5cf6]" />, bg: "bg-[#8b5cf6]/15", text: "Feed your pet, play games" },
+                    { icon: <HandCoins className="h-6 w-6 text-white" />, bg: "bg-[#16a34a]", text: "Earn sats by doing jobs" },
+                    {
+                      icon: <img src="/images/bitcoin-logo.png" alt="" width={48} height={48} className="h-12 w-12" />,
+                      bg: "",
+                      text: "Bitcoin you can hold",
+                    },
+                    { icon: <Gamepad2 className="h-6 w-6 text-white" />, bg: "bg-[#8b5cf6]", text: "Feed your pet, play games" },
                   ].map((f) => (
                     <div key={f.text} className="flex items-center gap-4">
                       <span className={cn("flex h-12 w-12 shrink-0 items-center justify-center rounded-full", f.bg)}>{f.icon}</span>

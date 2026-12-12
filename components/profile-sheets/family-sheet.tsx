@@ -11,6 +11,7 @@
  *   family link. A family can't be renamed or deleted.
  */
 
+import { useAnimatedList, type ListItemState } from "@/lib/use-animated-list"
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/components/auth-provider"
@@ -120,6 +121,9 @@ export function FamilySheet({
 
   const parents = family?.members.filter((m) => m.role === "parent") ?? []
   const kids = family?.members.filter((m) => m.role === "kid") ?? []
+  // Someone removed fades out, someone added fades in, instead of a jump
+  const parentRows = useAnimatedList(parents, (m) => m.id)
+  const kidRows = useAnimatedList(kids, (m) => m.id)
 
   const addParent = async () => {
     if (!family?.inviteCode) return
@@ -244,9 +248,10 @@ export function FamilySheet({
     }
   }
 
-  const row = (m: Member) => (
+  const row = (m: Member, anim?: ListItemState) => (
     <ListRow
       key={m.id}
+      anim={anim}
       onClick={() => {
         setConfirmRemove(false)
         setSelected(m)
@@ -268,7 +273,7 @@ export function FamilySheet({
       <section className="space-y-phi-2">
         <SectionTitle title="Parents" addLabel="Add a parent" onAdd={family.isAdmin ? addParent : undefined} />
         <ListBlock>
-          {parents.map(row)}
+          {parentRows.map((r) => row(r.item, r.state))}
           {family.pending.map((p) => (
             <ListRow
               key={p.requestId}
@@ -316,10 +321,10 @@ export function FamilySheet({
               : undefined
           }
         />
-        {kids.length === 0 ? (
+        {kidRows.length === 0 ? (
           <p className="text-phi-sm text-muted-foreground">No kids yet. Add one to give them their own account and pet.</p>
         ) : (
-          <ListBlock>{kids.map(row)}</ListBlock>
+          <ListBlock>{kidRows.map((r) => row(r.item, r.state))}</ListBlock>
         )}
       </section>
     </>

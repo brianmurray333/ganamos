@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import Image from "next/image"
 import { Plus, User } from "lucide-react"
 import { FavoritePersonSheet, type FavoritePerson } from "@/components/favorite-person-sheet"
+import { useAnimatedList } from "@/lib/use-animated-list"
 import { useAuth } from "@/components/auth-provider"
 import { formatSatsValue } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -220,6 +221,9 @@ export function FamilySection({
   // Sort accounts by balance (high to low)
   const sortedAccounts = getAccountsToShow()
     .sort((a, b) => (b.balance || 0) - (a.balance || 0))
+  // A tile that goes away (a kid removed) fades out instead of vanishing;
+  // new tiles already fade in as they mount
+  const tiles = useAnimatedList(sortedAccounts, (a) => a.id, 500)
 
   // Only show Add button after accounts have loaded (and not in edit mode)
   const showAddButton = hasLoadedAccounts && !viewingAsKid;
@@ -236,14 +240,18 @@ export function FamilySection({
       }
     >
       <div className="grid grid-cols-4 gap-y-4">
-        {sortedAccounts.map((account) => (
+        {tiles.map(({ item: account, state }) => (
           <button
             key={account.id}
             onClick={() => handleTileTap(account)}
+            aria-hidden={state === "leave" || undefined}
+            tabIndex={state === "leave" ? -1 : undefined}
             // Hover only where there is a real pointer: on a phone, a tap or a scroll
             // that starts on a tile left iOS's sticky hover lit until the next tap.
             // A touch gets a quick press flash that fades out instead.
-            className="relative flex flex-col items-center space-y-2 p-2 rounded-lg transition-colors focus:outline-none animate-in fade-in duration-500 touch-manipulation select-none active:bg-gray-100 dark:active:bg-gray-800 active:duration-0 [@media(hover:hover)]:hover:bg-gray-50 dark:[@media(hover:hover)]:hover:bg-gray-800"
+            className={`relative flex flex-col items-center space-y-2 p-2 rounded-lg transition-[opacity,transform,background-color] focus:outline-none animate-in fade-in duration-500 touch-manipulation select-none active:bg-gray-100 dark:active:bg-gray-800 active:duration-0 [@media(hover:hover)]:hover:bg-gray-50 dark:[@media(hover:hover)]:hover:bg-gray-800 ${
+              state === "leave" ? "pointer-events-none scale-90 opacity-0" : ""
+            }`}
           >
             {/* Avatar */}
             <Avatar className="w-12 h-12">
