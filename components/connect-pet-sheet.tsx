@@ -14,6 +14,7 @@
  * hint for which screen to show: pairing still needs the code from the pet.
  */
 import { useEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Check, Wifi } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -76,6 +77,10 @@ export function ConnectPetSheet({
   const [stage, setStage] = useState<Stage>("online")
   const [online, setOnline] = useState(false)
   const openedAt = useRef(0)
+  // The code field: focused as the sheet opens on the code step, so the
+  // keyboard is already up (iOS keeps it up when focus moves from the field
+  // the opener focused during the tap; see PetSetupSheet)
+  const codeInputRef = useRef<HTMLInputElement>(null)
   // Chose "Not seeing a code?": stay on help even if the pet is seen online
   const askedForHelp = useRef(false)
   const name = petName.trim() || "your pet"
@@ -131,8 +136,20 @@ export function ConnectPetSheet({
         onDismiss={() => onOpenChange(false)}
         dismissible={!isConnecting}
         onOpenAutoFocus={(e) => {
-          // The code step focuses its own field; the others don't need the keyboard
           e.preventDefault()
+          if (startOnCode) {
+            // Straight to the code: move focus to its field as soon as it's
+            // there. Focus is still on the field "Pair my pet" focused during
+            // the tap, so iOS keeps the keyboard up as focus moves across.
+            let tries = 0
+            const focusCode = () => {
+              if (codeInputRef.current) codeInputRef.current.focus()
+              else if (tries++ < 20) requestAnimationFrame(focusCode)
+            }
+            focusCode()
+            return
+          }
+          // The other steps don't need the keyboard
           ;(e.currentTarget as HTMLElement | null)?.focus()
         }}
       >
@@ -241,6 +258,7 @@ export function ConnectPetSheet({
           ) : stage === "code" ? (
             <div className="space-y-phi-3">
               <Input
+                ref={codeInputRef}
                 id="deviceCode"
                 value={code}
                 onChange={(e) => onCodeChange(cleanPairingCode(e.target.value))}
@@ -293,7 +311,11 @@ export function ConnectPetSheet({
               </Button>
             </div>
           ) : (
-            <Button variant="ghost" onClick={() => setStage("code")} className="mx-auto text-green-600 dark:text-green-400">
+            <Button variant="ghost" onClick={() => {
+                // Show the field now, inside the tap, so focusing it opens the keyboard on iOS
+                flushSync(() => setStage("code"))
+                codeInputRef.current?.focus()
+              }} className="mx-auto text-green-600 dark:text-green-400">
               {petName || "My pet"} already shows a code
             </Button>
           )}
