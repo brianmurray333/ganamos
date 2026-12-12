@@ -9,6 +9,7 @@
 import type { ReactNode } from "react"
 import Image from "next/image"
 import Link from "next/link"
+import type { ListItemState } from "@/lib/use-animated-list"
 import { Plus } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn, formatSatsValue } from "@/lib/utils"
@@ -43,6 +44,7 @@ export function ListRow({
   onClick,
   href,
   muted,
+  anim,
 }: {
   leading: ReactNode
   title: ReactNode
@@ -56,6 +58,8 @@ export function ListRow({
   href?: string
   /** A dashed-looking row, e.g. a request waiting for approval */
   muted?: boolean
+  /** From useAnimatedList: fades (and folds) in when added, out when removed */
+  anim?: ListItemState
 }) {
   const body = (
     <>
@@ -73,21 +77,39 @@ export function ListRow({
       </span>
     </>
   )
+  // Fading rows fold their height too, so the rows below glide into place
+  const animClass =
+    anim &&
+    cn(
+      "overflow-hidden transition-[opacity,max-height] duration-300 ease-out motion-reduce:transition-none",
+      anim === "idle" ? "max-h-40 opacity-100" : "max-h-0 opacity-0",
+      anim === "leave" && "pointer-events-none",
+    )
   if (href) {
     return (
-      <Link href={href} className={cn(ROW_CLASS, ROW_TAPPABLE)}>
+      <Link href={href} className={cn(ROW_CLASS, ROW_TAPPABLE, animClass)} aria-hidden={anim === "leave" || undefined}>
         {body}
       </Link>
     )
   }
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} className={cn(ROW_CLASS, ROW_TAPPABLE)}>
+      <button
+        type="button"
+        onClick={onClick}
+        className={cn(ROW_CLASS, ROW_TAPPABLE, animClass)}
+        aria-hidden={anim === "leave" || undefined}
+        tabIndex={anim === "leave" ? -1 : undefined}
+      >
         {body}
       </button>
     )
   }
-  return <div className={ROW_CLASS}>{body}</div>
+  return (
+    <div className={cn(ROW_CLASS, animClass)} aria-hidden={anim === "leave" || undefined}>
+      {body}
+    </div>
+  )
 }
 
 export function PersonAvatar({ name, url }: { name: string | null; url: string | null }) {
