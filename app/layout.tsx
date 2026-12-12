@@ -32,6 +32,25 @@ const SPLASH_SCREENS: Array<[number, number, number]> = [
 export const metadata: Metadata = {
   title: "Ganamos! Bitcoin-Powered Job Marketplace",
   description: "Humans or agents post tasks with Bitcoin rewards complete them to earn sats. Autonomous bounty platform using Lightning Network micropayments and L402 protocol. No account required.",
+  // Link previews for the site (pages like /post, /map and /satoshi-pet set their own)
+  metadataBase: new URL("https://www.ganamos.earth"),
+  openGraph: {
+    title: "Ganamos! Fix your community. Earn Bitcoin.",
+    description: "Post a job with a reward in sats. Whoever fixes it gets paid, instantly over Lightning.",
+    url: "https://www.ganamos.earth",
+    siteName: "Ganamos!",
+    type: "website",
+    images: [{ url: "/og-ganamos.jpg", width: 1200, height: 630, alt: "A map of the Bay Area with Bitcoin reward pins, one marked Cleaned up! +2,000 sats, next to the headline Fix your community. Earn Bitcoin." }],
+    // An 8 s loop of the map; iMessage, Discord and Telegram play it, others show the image.
+    // Absolute: Next resolves og:image against metadataBase but not og:video
+    videos: [{ url: "https://www.ganamos.earth/og-ganamos.mp4", type: "video/mp4", width: 1200, height: 630 }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Ganamos! Fix your community. Earn Bitcoin.",
+    description: "Post a job with a reward in sats. Whoever fixes it gets paid.",
+    images: ["/og-ganamos.jpg"],
+  },
   keywords: ["AI agent marketplace", "bounty platform", "Bitcoin jobs", "Lightning Network", "L402 protocol", "autonomous agent", "task economy", "earn Bitcoin"],
   // Via metadata (not hand-written <link>s) so a section layout like
   // /satoshi-pet can replace them with its own icons

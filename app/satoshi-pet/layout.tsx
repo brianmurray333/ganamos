@@ -1,8 +1,14 @@
 import { Metadata, Viewport } from "next"
+import { Baloo_2, Nunito, Press_Start_2P } from "next/font/google"
+
+// Landing page fonts, exposed as CSS variables (landing.tsx / landing.css)
+const baloo = Baloo_2({ weight: ["600", "700", "800"], subsets: ["latin"], display: "swap", variable: "--spv-baloo" })
+const nunito = Nunito({ weight: ["400", "600", "700", "800"], subsets: ["latin"], display: "swap", variable: "--spv-nunito" })
+const arcade = Press_Start_2P({ weight: "400", subsets: ["latin"], display: "swap", variable: "--spv-arcade" })
 
 export const metadata: Metadata = {
-  // Resolves the Open Graph image (opengraph-image.jpg, a 3D render of the
-  // device) and the looping video to absolute URLs
+  // Resolves the Open Graph image (opengraph-image.jpg, a still of the
+  // animated hero) and the looping video to absolute URLs
   metadataBase: new URL("https://satoshipet.com"),
   title: "Satoshi Pet - Make Bitcoin Physical & Fun",
   description: "A cute hardware companion that reacts to your Bitcoin activity. Perfect for making Bitcoin tangible for the whole family.",
@@ -11,11 +17,12 @@ export const metadata: Metadata = {
   // PNG first: iOS (Safari and Chrome) can't use SVG icons
   icons: {
     icon: [
-      { url: "/satoshi-pet/icon-48.png", type: "image/png", sizes: "48x48" },
-      { url: "/satoshi-pet-favicon.svg", type: "image/svg+xml" },
+      // ?v=2: the purple paw replaced the old cat icon at the same paths
+      { url: "/satoshi-pet/icon-48.png?v=2", type: "image/png", sizes: "48x48" },
+      { url: "/satoshi-pet-favicon.svg?v=2", type: "image/svg+xml" },
     ],
-    shortcut: "/satoshi-pet/favicon.ico",
-    apple: "/satoshi-pet/apple-touch-icon.png",
+    shortcut: "/satoshi-pet/favicon.ico?v=2",
+    apple: "/satoshi-pet/apple-touch-icon.png?v=2",
   },
   openGraph: {
     title: "Satoshi Pet - Make Bitcoin Physical & Fun",
@@ -23,9 +30,9 @@ export const metadata: Metadata = {
     url: "https://satoshipet.com",
     siteName: "Satoshi Pet",
     type: "website",
-    // A 5 s loop of the same render; iMessage, Discord and Telegram play it, others show the image
+    // A 12 s loop of the animated hero; iMessage, Discord and Telegram play it, others show the image
     // Absolute: Next resolves og:image against metadataBase but not og:video
-    videos: [{ url: "https://satoshipet.com/satoshi-pet/og-loop.mp4", type: "video/mp4", width: 1200, height: 630 }],
+    videos: [{ url: "https://satoshipet.com/satoshi-pet/og-loop-v2.mp4", type: "video/mp4", width: 1200, height: 630 }],
   },
   twitter: {
     card: "summary_large_image",
@@ -52,10 +59,10 @@ export default function SatoshiPetLayout({
   // "/" (middleware rewrite), so they would render; hide them here instead. As a
   // stylesheet in this layout it applies in the server render too (no flash).
   return (
-    <>
+    <div className={`${baloo.variable} ${nunito.variable} ${arcade.variable}`} style={{ display: "contents" }}>
       <style>{`[data-app-chrome]{display:none!important}main[data-app-main]{padding-top:0!important;background:transparent!important}`}</style>
       {children}
-    </>
+    </div>
   )
 }
 
