@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
 import { isActiveChildOf } from "@/lib/connected-account-access"
+import { createAdminClient } from "@/lib/payouts"
+import { markDevicesUnpaired } from "@/lib/device-unpairs"
 
 // Force dynamic rendering
 export const dynamic = 'force-dynamic'
@@ -57,11 +59,12 @@ export async function POST(request: Request) {
     }
 
     // Delete the device
-    const { error: deleteError } = await supabase
+    const { data: removed, error: deleteError } = await supabase
       .from("devices")
       .delete()
       .eq("id", deviceId)
       .eq("user_id", targetUserId) // Use target user ID (supports connected accounts)
+      .select("id")
 
     if (deleteError) {
       console.error("Error deleting device:", deleteError)
@@ -72,6 +75,17 @@ export async function POST(request: Request) {
         },
         { status: 500 }
       )
+    }
+
+    // Only a row that was really deleted (this account's) is noted: the pet
+    // then hears "unpaired" on its next check-in and shows a new code
+    const removedIds = ((removed as { id: string }[] | null) || []).map((d) => d.id)
+    if (removedIds.length) {
+      try {
+        await markDevicesUnpaired(createAdminClient(), removedIds)
+      } catch (e) {
+        console.warn("Could not note the unpaired device:", e)
+      }
     }
 
     return NextResponse.json({
