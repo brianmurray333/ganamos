@@ -53,6 +53,7 @@ export function ConnectPetSheet({
   replacePetName,
   onConfirmReplace,
   onCancelReplace,
+  startOnCode = false,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -69,6 +70,8 @@ export function ConnectPetSheet({
   replacePetName?: string | null
   onConfirmReplace?: () => void
   onCancelReplace?: () => void
+  /** The opener already saw the pet online: open straight on the code step */
+  startOnCode?: boolean
 }) {
   const [stage, setStage] = useState<Stage>("online")
   const [online, setOnline] = useState(false)
@@ -80,10 +83,11 @@ export function ConnectPetSheet({
   // Fresh start each time the sheet opens
   useEffect(() => {
     if (!open) return
-    setStage("online")
-    setOnline(false)
+    setStage(startOnCode ? "code" : "online")
+    setOnline(startOnCode)
     askedForHelp.current = false
     openedAt.current = Date.now()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once, as it opens
   }, [open])
 
   // Watch for the pet while the sheet is open and not yet on the code step
