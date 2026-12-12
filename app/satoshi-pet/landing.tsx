@@ -123,17 +123,36 @@ export function SatoshiPetLanding({
 
   // Lightbox: Escape closes it, and the page behind it doesn't scroll
   const closePlay = useCallback(() => setGame(""), [])
+  // Focus moves into the game (so Space plays), Tab stays inside the dialog,
+  // and focus returns to the Play button on close
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const isOpen = !!game
   useEffect(() => {
-    if (!game) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closePlay() }
+    if (!isOpen) return
+    const opener = document.activeElement as HTMLElement | null
+    const focusables = () =>
+      Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])') ?? [])
+    requestAnimationFrame(() => (dialogRef.current?.querySelector<HTMLElement>("canvas[tabindex='0']") ?? focusables()[0])?.focus())
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { closePlay(); return }
+      if (e.key !== "Tab") return
+      const els = focusables()
+      if (els.length === 0) return
+      const first = els[0], last = els[els.length - 1]
+      const active = document.activeElement
+      if (!dialogRef.current?.contains(active)) { e.preventDefault(); first.focus() }
+      else if (e.shiftKey && active === first) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
+    }
     window.addEventListener("keydown", onKey)
     const prev = document.body.style.overflow
     document.body.style.overflow = "hidden"
     return () => {
       window.removeEventListener("keydown", onKey)
       document.body.style.overflow = prev
+      opener?.focus?.()
     }
-  }, [game, closePlay])
+  }, [isOpen, closePlay])
 
   const step = (d: number) => setFrame((f) => (((f + d) % 72) + 72) % 72)
   const exploded = view !== "case"
@@ -191,6 +210,7 @@ export function SatoshiPetLanding({
     },
     caseUp: () => { drag.current = null },
     parts: PARTS,
+    dialogRef,
   }
 
   return (
@@ -556,7 +576,7 @@ export function SatoshiPetLanding({
 
       {v.playing && (<>
         <div onClick={v.closePlay} style={{position: "fixed", inset: "0", zIndex: "50", background: "rgba(15, 12, 35, 0.78)", display: "grid", placeItems: "center", padding: "24px"}}>
-          <div role="dialog" aria-modal="true" aria-label={v.playTitle} onClick={v.keepOpen} style={{position: "relative", width: "100%", maxWidth: "980px", background: "#1F1A3D", borderRadius: "36px", padding: "28px", display: "flex", flexWrap: "wrap", gap: "24px", color: "#fff", boxShadow: "0 30px 80px rgba(0, 0, 0, 0.45)"}}>
+          <div ref={v.dialogRef} role="dialog" aria-modal="true" aria-label={v.playTitle} onClick={v.keepOpen} style={{position: "relative", width: "100%", maxWidth: "980px", background: "#1F1A3D", borderRadius: "36px", padding: "28px", display: "flex", flexWrap: "wrap", gap: "24px", color: "#fff", boxShadow: "0 30px 80px rgba(0, 0, 0, 0.45)"}}>
             <button type="button" aria-label="Close" onClick={v.closePlay} style={{position: "absolute", top: "14px", right: "14px", width: "44px", height: "44px", borderRadius: "50%", border: "0", background: "rgba(255, 255, 255, 0.12)", color: "#fff", fontSize: "22px", fontWeight: "800", cursor: "pointer"}}>&#x2715;</button>
             <div style={{flex: "1 1 420px", minWidth: "0", display: "flex", flexDirection: "column", alignItems: "center", gap: "14px"}}>
               <h3 style={{margin: "0", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "30px"}}>{v.playTitle}</h3>
