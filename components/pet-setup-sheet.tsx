@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import { ChevronLeft, Gamepad2, HandCoins, Package, Wifi } from "lucide-react"
+import { ChevronLeft, Gamepad2, HandCoins, Loader2, Package, Wifi } from "lucide-react"
 import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -72,6 +72,13 @@ export function PetSetupSheet({
   const [codeError, setCodeError] = useState<string | null>(null)
   const [replacePetName, setReplacePetName] = useState<string | null>(null)
   const autoOpenedPair = useRef(false)
+  // "Pair my pet" looks for the pet for a moment first (button spinning), so
+  // a pet that's already online opens straight on the code instead of
+  // flashing the Wi-Fi steps; otherwise the Wi-Fi steps show and keep
+  // watching for it as before.
+  const [checkingPet, setCheckingPet] = useState(false)
+  const [petSeen, setPetSeen] = useState(false)
+  const checkRun = useRef(0)
 
   // Start over each time it opens
   useEffect(() => {
@@ -85,12 +92,47 @@ export function PetSetupSheet({
     autoOpenedPair.current = false
   }, [open, fromPet])
 
+  const PET_CHECK_MS = 1500
+  const openPair = async () => {
+    const run = ++checkRun.current
+    setCheckingPet(true)
+    const started = Date.now()
+    let seen = false
+    while (Date.now() - started < PET_CHECK_MS) {
+      try {
+        const res = await fetch("/api/device/nearby", { cache: "no-store" })
+        const data = res.ok ? await res.json() : null
+        if (data?.waiting) {
+          seen = true
+          break
+        }
+      } catch {
+        // offline for a moment: the Wi-Fi steps will keep looking
+      }
+      if (run !== checkRun.current) return
+      await new Promise((r) => setTimeout(r, 400))
+    }
+    if (run !== checkRun.current) return
+    setCheckingPet(false)
+    setPetSeen(seen)
+    setShowPair(true)
+  }
+
+  // Closing the setup sheet drops a check that's still going
+  useEffect(() => {
+    if (!open) {
+      checkRun.current++
+      setCheckingPet(false)
+    }
+  }, [open])
+
   // From the pet: it's online, so go straight to the code once it has a name
   useEffect(() => {
     if (open && fromPet && step === "pair" && !autoOpenedPair.current) {
       autoOpenedPair.current = true
-      setShowPair(true)
+      void openPair()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, fromPet, step])
 
   const connect = async (replace = false) => {
@@ -267,9 +309,13 @@ export function PetSetupSheet({
             <div className="shrink-0 space-y-phi-2 bg-background px-5 pb-phi-2 pt-phi-3">
               {step === "pair" ? (
                 <>
-                  <Button size="xl" className="w-full text-white" onClick={() => setShowPair(true)}>
-                    <Wifi className="mr-2 h-5 w-5" />
-                    Pair my pet
+                  <Button size="xl" className="w-full text-white" onClick={() => void openPair()} disabled={checkingPet}>
+                    {checkingPet ? (
+                      <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                    ) : (
+                      <Wifi className="mr-2 h-5 w-5" />
+                    )}
+                    {checkingPet ? "Looking for your pet..." : "Pair my pet"}
                   </Button>
                   <Button size="xl" variant="outline" className="w-full" onClick={() => window.open(SATOSHI_PET_STORE_URL, "_blank", "noopener,noreferrer")}>
                     <Package className="mr-2 h-5 w-5" />
@@ -308,6 +354,7 @@ export function PetSetupSheet({
         replacePetName={replacePetName}
         onConfirmReplace={() => connect(true)}
         onCancelReplace={() => setReplacePetName(null)}
+        startOnCode={petSeen}
       />
     </>
   )
