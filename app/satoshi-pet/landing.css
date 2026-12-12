@@ -69,13 +69,32 @@ body:has(.spv){background:#FFF7E8}
 .sp-case{background-image:url(/satoshi-pet/v2/case-spin.png);background-size:7200% 100%;background-repeat:no-repeat;cursor:grab;touch-action:none}
 @media (prefers-reduced-motion: reduce){.sp-bob,.sp-bob-a,.sp-bob-b,.sp-coin,.sp-swap,.sp-eye,.sp-face,.sp-alt,.sp-ab,.sp-ba,.sp-ball,.sp-padl,.sp-padr,.sp-chomp,.sp-bite{animation:none}.sp-alt,.sp-ba{opacity:0}.sp-note{animation:none;opacity:1}}
 
+/* Header: the hamburger and its menu show on phones only */
+.spv-menu-btn{display:none;width:46px;height:46px;border-radius:50%;border:3px solid #1F1A3D;background:#fff;color:#1F1A3D;place-items:center;cursor:pointer;padding:0}
+.spv-menu{display:none}
+
 /* Phones and small tablets */
 @media (max-width: 900px){
   .spv-h1{font-size:56px!important}
 }
 @media (max-width: 640px){
-  .spv header{padding:14px 16px!important;gap:12px!important}
-  .spv-nav{order:3;width:100%;justify-content:center;gap:6px 16px!important;font-size:15px}
+  .spv header{padding:14px 16px!important;gap:12px!important;flex-wrap:nowrap!important}
+  .spv-nav{display:none!important}
+  .spv-menu-btn{display:grid}
+  .spv-menu{display:flex;flex-direction:column;position:absolute;z-index:40;top:calc(100% - 4px);left:16px;right:16px;background:#fff;border:3px solid #1F1A3D;border-radius:24px;box-shadow:4px 4px 0 #1F1A3D;padding:8px;font-weight:800;font-size:19px}
+  .spv-menu a{text-decoration:none;color:#1F1A3D;padding:13px 16px;border-radius:16px}
+  .spv-menu a:active,.spv-menu a:hover{background:#FFF4E5}
+  .spv-logo{padding:4px 12px 4px 6px!important;border-width:3px!important;box-shadow:3px 3px 0 #1F1A3D!important;gap:8px!important}
+  .spv-logo>span:first-child{width:32px!important;height:32px!important}
+  .spv-logo>span:first-child img{width:20px!important;height:20px!important}
+  .spv-logo>span:last-child{font-size:21px!important}
+  .spv-hdr-cta{padding:11px 18px!important;white-space:nowrap}
+  /* Hero: the pets come first, cropped to their middle, so they show above the fold */
+  .spv-hero{padding-top:0!important;gap:8px!important}
+  .spv-hero .spv-art{order:-1;zoom:.54;width:600px;max-width:calc((100vw - 32px) / .54);margin:0 auto}
+  .spv-hero .spv-h1{font-size:40px!important;margin-bottom:12px!important}
+  .spv-lede{font-size:18px!important;margin-bottom:18px!important}
+  .spv-hero-ctas a{flex:1 1 0;text-align:center;padding:15px 12px!important;font-size:17px!important;white-space:nowrap}
   .spv-h1{font-size:44px!important}
   .spv-h2{font-size:34px!important}
   .spv section{padding-left:16px!important;padding-right:16px!important}
@@ -83,4 +102,14 @@ body:has(.spv){background:#FFF7E8}
   .spv-play-board{margin-top:0!important}
   .spv [role=dialog]{padding:20px!important;gap:16px!important}
   .spv-story{padding:28px 20px!important;border-radius:32px!important}
+}
+/* Small phones (iPhone SE): the header row still fits */
+@media (max-width: 380px){
+  .spv header{gap:8px!important}
+  .spv-logo{padding:3px 10px 3px 5px!important;gap:6px!important}
+  .spv-logo>span:first-child{width:28px!important;height:28px!important}
+  .spv-logo>span:first-child img{width:18px!important;height:18px!important}
+  .spv-logo>span:last-child{font-size:18px!important}
+  .spv-hdr-cta{padding:10px 13px!important;font-size:15px}
+  .spv-menu-btn{width:42px;height:42px}
 }
