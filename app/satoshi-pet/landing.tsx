@@ -207,6 +207,7 @@ export function SatoshiPetLanding({
     playRows: Array.isArray(playBoard)
       ? playBoard.map((e, i) => ({ rank: RANKS[i], pet: e.petName.toUpperCase(), score: e.score, color: RANK_COLORS[i] }))
       : [],
+    playTop: Array.isArray(playBoard) ? playBoard[0]?.score : undefined,
     playEmpty: !!g && (!Array.isArray(playBoard) || playBoard.length === 0),
     exStage: hov ? "ex-hold" : "",
     exLeave: () => setHov(0),
@@ -610,7 +611,7 @@ export function SatoshiPetLanding({
               <h3 style={{margin: "0", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "30px"}}>{v.playTitle}</h3>
               <div style={{width: "100%", maxWidth: "440px", aspectRatio: "1.6 / 1", background: "#f7931a", border: "6px solid #1F1A3D", boxShadow: "0 0 0 4px #f7931a", borderRadius: "64px", display: "grid", gridTemplateColumns: "1fr 44px", alignItems: "center", padding: "22px 10px 22px 26px"}}>
                 <div style={{background: "#0B0B14", borderRadius: "14px", overflow: "hidden"}}>
-                  <PetScreen key={v.petMode} mode={v.petMode} label={v.playHint} frame="bezel" showHint={false} className="spv-play-screen" />
+                  <PetScreen key={v.petMode} mode={v.petMode} label={v.playHint} frame="bezel" showHint={false} className="spv-play-screen" top={v.playTop} />
                 </div>
                 <div style={{display: "flex", flexDirection: "column", alignItems: "center", gap: "46px"}}>
                   <span style={{width: "22px", height: "22px", borderRadius: "50%", background: "#fff", border: "4px solid #1F1A3D"}}></span>

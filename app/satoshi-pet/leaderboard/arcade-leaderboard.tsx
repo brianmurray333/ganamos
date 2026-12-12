@@ -50,8 +50,7 @@ function useBoard(game: Game): Board | undefined {
   return board
 }
 
-function HighScores({ game, unit }: { game: Game; unit: string }) {
-  const board = useBoard(game)
+function HighScores({ board, unit }: { board: Board | undefined; unit: string }) {
   return (
     <div className="arcade-panel relative mx-auto w-full max-w-md rounded-sm border-4 border-double border-[#F7931A]/70 bg-black px-4 py-5 sm:px-6">
       <p className="text-center text-[11px] text-[#3bd9ff] sm:text-xs">TOP 10 PETS</p>
@@ -113,6 +112,37 @@ const ARCADE_CSS = `
         @media (prefers-reduced-motion: reduce) { .arcade-blink { animation: none; } }
       `
 
+/** One game: its high score table, then the playable screen with the score to beat */
+function GameSection({ g, i, fontClass }: { g: (typeof GAMES)[number]; i: number; fontClass: string }) {
+  const board = useBoard(g.id)
+  return (
+    <section
+      id={g.id}
+      aria-labelledby={`${g.id}-title`}
+      className={`min-w-0 scroll-mt-16 py-14 sm:py-20 lg:py-10 ${i > 0 ? "border-t border-dashed border-white/10 lg:border-t-0" : ""}`}
+    >
+      <div className="mx-auto max-w-3xl lg:max-w-none">
+        <p className={`${fontClass} text-center text-[10px] text-white/40`}>GAME {i + 1}</p>
+        <h2 id={`${g.id}-title`} className={`${fontClass} mt-3 text-center text-xl text-[#3bd9ff] sm:text-2xl lg:text-xl`} style={{ textShadow: "0 0 14px rgba(59,217,255,.5)" }}>
+          {g.name.toUpperCase()}
+        </h2>
+        {/* Same height in each column so the tables line up */}
+        <p className="mt-4 text-center text-sm text-white/60 lg:min-h-[2.5rem]">{g.how}</p>
+        <div className={`${fontClass} mt-6`}>
+          <HighScores board={board} unit={g.unit} />
+        </div>
+        <PetScreen
+          mode={g.id as PetScreenMode}
+          label={g.label}
+          frame="bezel"
+          className="mx-auto mt-8 w-full max-w-xl lg:max-w-[320px]"
+          top={board && board !== "error" ? board.entries[0]?.score : undefined}
+        />
+      </div>
+    </section>
+  )
+}
+
 export function ArcadeLeaderboard({ fontClass, homeHref }: { fontClass: string; homeHref: string }) {
   const home = homeHref
   return (
@@ -154,33 +184,9 @@ export function ArcadeLeaderboard({ fontClass, homeHref }: { fontClass: string; 
 
         {/* Wide screens: the three games side by side, scores first */}
         <div className="mx-auto max-w-6xl px-4 lg:grid lg:grid-cols-3 lg:gap-8 lg:pb-8">
-          {GAMES.map((g, i) => (
-            <section
-              key={g.id}
-              id={g.id}
-              aria-labelledby={`${g.id}-title`}
-              className={`min-w-0 scroll-mt-16 py-14 sm:py-20 lg:py-10 ${i > 0 ? "border-t border-dashed border-white/10 lg:border-t-0" : ""}`}
-            >
-              <div className="mx-auto max-w-3xl lg:max-w-none">
-                <p className={`${fontClass} text-center text-[10px] text-white/40`}>GAME {i + 1}</p>
-                <h2 id={`${g.id}-title`} className={`${fontClass} mt-3 text-center text-xl text-[#3bd9ff] sm:text-2xl lg:text-xl`} style={{ textShadow: "0 0 14px rgba(59,217,255,.5)" }}>
-                  {g.name.toUpperCase()}
-                </h2>
-                {/* Same height in each column so the tables line up */}
-                <p className="mt-4 text-center text-sm text-white/60 lg:min-h-[2.5rem]">{g.how}</p>
-                <div className={`${fontClass} mt-6`}>
-                  <HighScores game={g.id} unit={g.unit} />
-                </div>
-                <PetScreen
-                  mode={g.id as PetScreenMode}
-                  label={g.label}
-                  frame="bezel"
-                  className="mx-auto mt-8 w-full max-w-xl lg:max-w-[320px]"
-                />
-              </div>
-            </section>
-          ))}
+          {GAMES.map((g, i) => <GameSection key={g.id} g={g} i={i} fontClass={fontClass} />)}
         </div>
+
 
         <footer className="border-t border-white/10 px-4 py-10 text-center text-sm text-white/50">
           <Link href={home} className="hover:text-white hover:underline">
