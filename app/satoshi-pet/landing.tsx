@@ -269,7 +269,6 @@ export function SatoshiPetLanding({
           <p className="spv-lede" style={{fontSize: "21px", lineHeight: "1.5", margin: "0 0 28px"}}>Earn sats to feed your pet, play games to keep it happy, and watch your savings grow.</p>
           <div style={{display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 12px", marginBottom: "24px"}}>
             <span style={{display: "inline-flex", alignItems: "center", gap: "8px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px"}}><img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px"}} />{v.price} sats</span>
-            {v.preorder && <span style={{fontSize: "19px", color: "#6B6680", textDecoration: "line-through"}}>{v.listPrice} sats</span>}
             {v.usd && <span style={{fontSize: "17px", fontWeight: "700", color: "#6B6680"}}>≈ ${v.usd}</span>}
             {v.preorder && <span style={{flexBasis: "100%", fontSize: "15px", fontWeight: "700", color: "#a35400"}}>Save {v.savePct}% with pre-order pricing.</span>}
           </div>

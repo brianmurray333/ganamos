@@ -88,12 +88,13 @@ body:has(.spv){background:#FFF7E8}
   .spv-logo>span:first-child{width:32px!important;height:32px!important}
   .spv-logo>span:first-child img{width:20px!important;height:20px!important}
   .spv-logo>span:last-child{font-size:21px!important}
-  .spv-hdr-cta{padding:11px 18px!important;white-space:nowrap}
+  .spv-hdr-cta{display:none!important}
   /* Hero: the pets come first, cropped to their middle, so they show above the fold */
   .spv-hero{padding-top:0!important;gap:8px!important}
   .spv-hero .spv-art{order:-1;zoom:.54;width:600px;max-width:calc((100vw - 32px) / .54);margin:0 auto}
   .spv-hero .spv-h1{font-size:40px!important;margin-bottom:12px!important}
   .spv-lede{font-size:18px!important;margin-bottom:18px!important}
+  .spv-hero-ctas{flex-wrap:nowrap!important;gap:10px!important}
   .spv-hero-ctas a{flex:1 1 0;text-align:center;padding:15px 12px!important;font-size:17px!important;white-space:nowrap}
   .spv-h1{font-size:44px!important}
   .spv-h2{font-size:34px!important}
@@ -103,13 +104,7 @@ body:has(.spv){background:#FFF7E8}
   .spv [role=dialog]{padding:20px!important;gap:16px!important}
   .spv-story{padding:28px 20px!important;border-radius:32px!important}
 }
-/* Small phones (iPhone SE): the header row still fits */
+/* Small phones (iPhone SE): the two hero buttons stay side by side */
 @media (max-width: 380px){
-  .spv header{gap:8px!important}
-  .spv-logo{padding:3px 10px 3px 5px!important;gap:6px!important}
-  .spv-logo>span:first-child{width:28px!important;height:28px!important}
-  .spv-logo>span:first-child img{width:18px!important;height:18px!important}
-  .spv-logo>span:last-child{font-size:18px!important}
-  .spv-hdr-cta{padding:10px 13px!important;font-size:15px}
-  .spv-menu-btn{width:42px;height:42px}
+  .spv-hero-ctas a{font-size:16px!important;padding:14px 8px!important}
 }
