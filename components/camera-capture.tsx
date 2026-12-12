@@ -410,6 +410,40 @@ export function CameraCapture({
     setFacingMode((prev) => (prev === "user" ? "environment" : "user"))
   }
 
+  // Close: back to where the camera was opened from, or home if there's no
+  // page to go back to (opened straight from a link or the home screen).
+  // Shown over the camera and over the "can't access the camera" card alike,
+  // so the camera screen can always be left.
+  const close = () => {
+    if (window.history.length > 1) window.history.back()
+    else window.location.href = "/"
+  }
+  const closeButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="icon"
+      onClick={close}
+      className="absolute left-4 h-14 w-14 [&_svg]:size-7 rounded-full bg-black/40 backdrop-blur-sm border-0 hover:bg-black/50 text-white/90"
+      style={{ top: `calc(var(--app-top-inset, env(safe-area-inset-top, 0px)) + 16px)` }}
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width="28"
+        height="28"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M18 6L6 18M6 6l12 12" />
+      </svg>
+      <span className="sr-only">Close</span>
+    </Button>
+  )
+
   return (
     <div className="fixed inset-0 z-40">
       <style jsx>{`
@@ -456,7 +490,8 @@ export function CameraCapture({
         }
       `}</style>
       {error ? (
-        <div className="flex items-center justify-center min-h-screen p-4 bg-background">
+        <div className="relative flex items-center justify-center min-h-screen p-4 bg-background">
+          {closeButton}
           <Card className="overflow-hidden border dark:border-gray-800 w-full max-w-sm">
             <CardContent className="p-8">
               <div className="flex items-center justify-center text-center">
@@ -477,9 +512,21 @@ export function CameraCapture({
                     <line x1="2" x2="22" y1="2" y2="22" />
                   </svg>
                   <p className="text-muted-foreground">{error}</p>
-                  <Button className="mt-4" onClick={() => window.location.reload()}>
-                    Try Again
-                  </Button>
+                  {/* Always a way out without the camera: a photo from the
+                      library, skipping the photo, or closing */}
+                  <div className="mt-4 flex flex-col gap-2">
+                    <Button onClick={() => window.location.reload()}>Try Again</Button>
+                    {onGalleryClick && (
+                      <Button variant="outline" onClick={onGalleryClick}>
+                        Choose a photo
+                      </Button>
+                    )}
+                    {onSkip && (
+                      <Button variant="ghost" onClick={onSkip}>
+                        Skip photo
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
             </CardContent>
@@ -509,30 +556,7 @@ export function CameraCapture({
               <span className="sr-only">Take Photo</span>
             </Button>
           </div>
-          {/* Close button */}
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            onClick={() => window.history.back()}
-            className="absolute left-4 h-14 w-14 [&_svg]:size-7 rounded-full bg-black/40 backdrop-blur-sm border-0 hover:bg-black/50 text-white/90"
-            style={{ top: `calc(var(--app-top-inset, env(safe-area-inset-top, 0px)) + 16px)` }}
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="28"
-              height="28"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
-            <span className="sr-only">Close</span>
-          </Button>
+          {closeButton}
           {isMobile && (
             <Button
               type="button"
