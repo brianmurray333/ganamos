@@ -108,7 +108,8 @@ export function FamilySection({
                   avatar_url: m.avatarUrl ?? null,
                   // The API only gives a balance the kid may see; none shows nothing
                   balance: typeof m.balance === "number" ? m.balance : -1,
-                }) as Profile,
+                  isParent: m.role === "parent",
+                }) as Profile & { isParent?: boolean },
             ),
         )
       })
@@ -218,9 +219,17 @@ export function FamilySection({
     return Array.from(accountMap.values())
   }
 
-  // Sort accounts by balance (high to low)
+  // Parents first (a kid sees mum and dad before their siblings), A-Z; then
+  // everyone else by balance, high to low
+  const isParentTile = (p: Profile) => !!(p as Profile & { isParent?: boolean }).isParent
   const sortedAccounts = getAccountsToShow()
-    .sort((a, b) => (b.balance || 0) - (a.balance || 0))
+    .sort(
+      (a, b) =>
+        Number(isParentTile(b)) - Number(isParentTile(a)) ||
+        (isParentTile(a) && isParentTile(b)
+          ? (a.name || a.username || "").localeCompare(b.name || b.username || "")
+          : (b.balance || 0) - (a.balance || 0)),
+    )
   // A tile that goes away (a kid removed) fades out instead of vanishing;
   // new tiles already fade in as they mount
   const tiles = useAnimatedList(sortedAccounts, (a) => a.id, 500)
