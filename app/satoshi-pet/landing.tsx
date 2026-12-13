@@ -23,6 +23,15 @@ const RANKS = ["1ST", "2ND", "3RD", "4TH", "5TH"]
 const RANK_COLORS = ["#ff3b3b", "#ff9f1a", "#ffe23b", "#3bff74", "#3bd9ff"]
 const ROW: React.CSSProperties = { display: "grid", gridTemplateColumns: "3.6em 1fr 4em", gap: "0 10px", fontSize: "11px" }
 
+/** Header links: short labels, so they fit one row on desktop */
+const NAV: [string, string][] = [
+  ["#how", "How it works"],
+  ["#scores", "Scores"],
+  ["#diy", "DIY"],
+  ["#story", "Story"],
+  ["#faq", "FAQ"],
+]
+
 const PARTS = [
   { n: "1", name: "Heltec WiFi Kit 32 V3", desc: "ESP32 board with OLED display", price: "~$18", href: "https://www.amazon.com/dp/B07DKD79Y9?th=1", tint: "#FFF4E5", ink: "#a35400" },
   { n: "2", name: "LiPo Battery 3.7V", desc: "1000-2000mAh with JST connector", price: "~$8", href: "https://www.amazon.com/dp/B0FMY3M1YX?th=1", tint: "#DCF5E5", ink: "#15803d" },
@@ -106,6 +115,17 @@ export function SatoshiPetLanding({
   const [game, setGame] = useState<Game | "">("")
   const [frame, setFrame] = useState(0)
   const drag = useRef<{ x: number } | null>(null)
+  // Phone menu (the hamburger): closes on Escape or a tap outside the header
+  const [menuOpen, setMenuOpen] = useState(false)
+  const headerRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false) }
+    const onDown = (e: PointerEvent) => { if (!headerRef.current?.contains(e.target as Node)) setMenuOpen(false) }
+    window.addEventListener("keydown", onKey)
+    window.addEventListener("pointerdown", onDown)
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown) }
+  }, [menuOpen])
 
   const boards: Record<Game, Board> = {
     flappy: useTopFive("flappy"),
@@ -187,6 +207,7 @@ export function SatoshiPetLanding({
     playRows: Array.isArray(playBoard)
       ? playBoard.map((e, i) => ({ rank: RANKS[i], pet: e.petName.toUpperCase(), score: e.score, color: RANK_COLORS[i] }))
       : [],
+    playTop: Array.isArray(playBoard) ? playBoard[0]?.score : undefined,
     playEmpty: !!g && (!Array.isArray(playBoard) || playBoard.length === 0),
     exStage: hov ? "ex-hold" : "",
     exLeave: () => setHov(0),
@@ -217,34 +238,41 @@ export function SatoshiPetLanding({
     <div className="spv">
       <div style={{fontFamily: "var(--spv-nunito), Nunito, system-ui, sans-serif", color: "#1F1A3D", background: "#FFF7E8", width: "100%"}}>
 
-      <header style={{maxWidth: "1200px", margin: "0 auto", padding: "20px 24px", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "16px"}}>
-        <a href="/" aria-label="SatoshiPet home" style={{display: "inline-flex", alignItems: "center", gap: "10px", textDecoration: "none", background: "#fff", border: "4px solid #1F1A3D", borderRadius: "20px", padding: "6px 16px 6px 8px", transform: "rotate(-3deg)", boxShadow: "4px 4px 0 #1F1A3D"}}>
+      <header ref={headerRef} style={{position: "relative", maxWidth: "1200px", margin: "0 auto", padding: "20px 24px", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "16px"}}>
+        <a href="/" aria-label="SatoshiPet home" className="spv-logo" style={{display: "inline-flex", alignItems: "center", gap: "10px", textDecoration: "none", background: "#fff", border: "4px solid #1F1A3D", borderRadius: "20px", padding: "6px 16px 6px 8px", transform: "rotate(-3deg)", boxShadow: "4px 4px 0 #1F1A3D"}}>
           <span style={{width: "40px", height: "40px", borderRadius: "50%", background: "#8b5cf6", display: "grid", placeItems: "center", flex: "none"}}>
             <img src="/satoshi-pet/v2/paw.svg" alt="" width={24} height={24} style={{width: "24px", height: "24px"}} />
           </span>
           <span style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "26px", color: "#1F1A3D"}}>SatoshiPet</span>
         </a>
-        <nav className="spv-nav" style={{display: "flex", flexWrap: "wrap", gap: "8px 26px", fontWeight: "800"}}>
-          <a href="#how" style={{textDecoration: "none"}}>How it works</a>
-          <a href="#scores" style={{textDecoration: "none"}}>High scores</a>
-          <a href="#diy" style={{textDecoration: "none"}}>Build your own</a>
-          <a href="#story" style={{textDecoration: "none"}}>Our story</a>
-          <a href="#faq" style={{textDecoration: "none"}}>FAQ</a>
+        <nav className="spv-nav" aria-label="Sections" style={{display: "flex", flexWrap: "wrap", gap: "8px 26px", fontWeight: "800"}}>
+          {NAV.map(([href, label]) => <a key={href} href={href} style={{textDecoration: "none"}}>{label}</a>)}
         </nav>
-        <a href="#order" onClick={v.order} className="spv-hdr-cta" style={{background: "#f7931a", color: "#fff", textDecoration: "none", fontWeight: "800", padding: "12px 24px", borderRadius: "999px"}}>{v.orderWord}</a>
+        <div style={{display: "flex", alignItems: "center", gap: "10px"}}>
+          <a href="#order" onClick={v.order} className="spv-hdr-cta" style={{background: "#f7931a", color: "#fff", textDecoration: "none", fontWeight: "800", padding: "12px 24px", borderRadius: "999px"}}>{v.orderWord}</a>
+          <button type="button" className="spv-menu-btn" aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} aria-controls="spv-menu" onClick={() => setMenuOpen((o) => !o)}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" aria-hidden="true">
+              {menuOpen ? <path d="M6 6l12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+            </svg>
+          </button>
+        </div>
+        {menuOpen && (
+          <nav id="spv-menu" className="spv-menu" aria-label="Sections">
+            {NAV.map(([href, label]) => <a key={href} href={href} onClick={() => setMenuOpen(false)}>{label}</a>)}
+          </nav>
+        )}
       </header>
 
-      <section style={{maxWidth: "1200px", margin: "0 auto", padding: "28px 24px 24px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "32px"}}>
+      <section className="spv-hero" style={{maxWidth: "1200px", margin: "0 auto", padding: "28px 24px 24px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "32px"}}>
         <div style={{flex: "1 1 460px", minWidth: "0", maxWidth: "560px"}}>
           <h1 className="spv-h1" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "72px", lineHeight: "0.98", margin: "0 0 18px"}}>A pocket pet that lives <span style={{color: "#f7931a"}}>on Bitcoin.</span></h1>
-          <p style={{fontSize: "21px", lineHeight: "1.5", margin: "0 0 28px"}}>Earn sats to feed your pet, play games to keep it happy, and watch your savings grow.</p>
+          <p className="spv-lede" style={{fontSize: "21px", lineHeight: "1.5", margin: "0 0 28px"}}>Earn sats to feed your pet, play games to keep it happy, and watch your savings grow.</p>
           <div style={{display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 12px", marginBottom: "24px"}}>
             <span style={{display: "inline-flex", alignItems: "center", gap: "8px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px"}}><img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px"}} />{v.price} sats</span>
-            {v.preorder && <span style={{fontSize: "19px", color: "#6B6680", textDecoration: "line-through"}}>{v.listPrice} sats</span>}
             {v.usd && <span style={{fontSize: "17px", fontWeight: "700", color: "#6B6680"}}>≈ ${v.usd}</span>}
             {v.preorder && <span style={{flexBasis: "100%", fontSize: "15px", fontWeight: "700", color: "#a35400"}}>Save {v.savePct}% with pre-order pricing.</span>}
           </div>
-          <div style={{display: "flex", flexWrap: "wrap", gap: "12px"}}>
+          <div className="spv-hero-ctas" style={{display: "flex", flexWrap: "wrap", gap: "12px"}}>
             <a href="#order" onClick={v.order} style={{background: "#f7931a", color: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px"}}>{v.orderWord} now</a>
             <a href="#diy" style={{background: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px", boxShadow: "inset 0 0 0 3px #1F1A3D"}}>Build your own</a>
           </div>
@@ -582,7 +610,7 @@ export function SatoshiPetLanding({
               <h3 style={{margin: "0", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "30px"}}>{v.playTitle}</h3>
               <div style={{width: "100%", maxWidth: "440px", aspectRatio: "1.6 / 1", background: "#f7931a", border: "6px solid #1F1A3D", boxShadow: "0 0 0 4px #f7931a", borderRadius: "64px", display: "grid", gridTemplateColumns: "1fr 44px", alignItems: "center", padding: "22px 10px 22px 26px"}}>
                 <div style={{background: "#0B0B14", borderRadius: "14px", overflow: "hidden"}}>
-                  <PetScreen key={v.petMode} mode={v.petMode} label={v.playHint} frame="bezel" showHint={false} className="spv-play-screen" />
+                  <PetScreen key={v.petMode} mode={v.petMode} label={v.playHint} frame="bezel" showHint={false} className="spv-play-screen" top={v.playTop} />
                 </div>
                 <div style={{display: "flex", flexDirection: "column", alignItems: "center", gap: "46px"}}>
                   <span style={{width: "22px", height: "22px", borderRadius: "50%", background: "#fff", border: "4px solid #1F1A3D"}}></span>

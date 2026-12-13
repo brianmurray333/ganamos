@@ -185,30 +185,28 @@ function feedScene(): Scene {
   }
 }
 
-function readBest(key: string): number {
-  try {
-    return Number(localStorage.getItem(key)) || 0
-  } catch {
-    return 0
-  }
-}
-function saveBest(key: string, v: number) {
-  try {
-    localStorage.setItem(key, String(v))
-  } catch {
-    /* private mode */
-  }
+/**
+ * The game's record: the #1 pet's score on the live leaderboard, read each
+ * frame (it loads after the game starts). Visitors on the website are
+ * anonymous and their scores aren't posted, so the screen shows the score to
+ * beat rather than a personal best.
+ */
+type GetTop = () => number | undefined
+
+/** The line under a finished game's score: the record, or that they beat it */
+function topLine(score: number, top: number | undefined): string {
+  if (!top) return ""
+  return score > top ? "  Beat #1!" : `   Top: ${top}`
 }
 
 /** Flappy Pet, ported from handleLightningGame/flappyRun in pet_blob.cpp */
-function flappyScene(): Scene {
+function flappyScene(getTop: GetTop): Scene {
   const PET_X = 25, PET_H = 16, PET_W = 16
   const GRAVITY = 0.25, FLAP = -3.5, MAX_FALL = 5
   const WALL_W = 8, SPACING = 120, SPEED0 = 0.9, SPEED_UP = 0.025
   type Wall = { x: number; h: number; top: number; passed: boolean }
   let state: "ready" | "play" | "over" = "ready"
   let y = 32, v = 0, score = 0, speed = SPEED0, last = 0, overAt = 0
-  let best = readBest("sp-flappy-best")
   let walls: Wall[] = []
   const rnd = (lo: number, hi: number) => lo + Math.floor(Math.random() * (hi - lo))
   const reset = () => {
@@ -233,7 +231,8 @@ function flappyScene(): Scene {
       if (state === "ready") {
         o.text("Flappy Pet", 64, 12, 16, "center")
         o.text("Tap to flap!", 64, 36, 10, "center")
-        if (best) o.text(`Best: ${best}`, 64, 50, 10, "center")
+        const top = getTop()
+        if (top) o.text(`Top: ${top}`, 64, 50, 10, "center")
         o.sprite(GAME_CHARACTER, 8, 40 + Math.round(Math.sin(now / 250) * 3))
         return
       }
@@ -266,7 +265,6 @@ function flappyScene(): Scene {
           const wl = Math.floor(w.x), wr = wl + WALL_W
           if (pr > wl && pl < wr && ((w.h > 0 && pb > 64 - w.h) || (w.top > 0 && pt < w.top))) {
             state = "over"; overAt = now
-            if (score > best) { best = score; saveBest("sp-flappy-best", best) }
           }
         }
       }
@@ -285,20 +283,19 @@ function flappyScene(): Scene {
         o.rect(14, 14, 100, 38)
         o.ctx.fillStyle = "#fff"
         o.text("Game Over!", 64, 16, 16, "center")
-        o.text(`Score: ${score}   Best: ${best}`, 64, 36, 10, "center")
+        o.text(`Score: ${score}${topLine(score, getTop())}`, 64, 36, 10, "center")
       }
     },
   }
 }
 
 /** Sat Catcher, ported from satCatcherRun in pet_blob.cpp (30 ms frames) */
-function satCatcherScene(): Scene {
+function satCatcherScene(getTop: GetTop): Scene {
   const GROUND = 62, PET_W = 16, PET_H = 16, PET_Y = GROUND - PET_H, ITEM = 8, FRAME = 30
   type Item = { x: number; y: number; on: boolean; rock: boolean }
   let state: "ready" | "play" | "over" = "ready"
   let items: Item[] = []
   let x = 56, dir = 1, score = 0, lives = 3, hurt = 0, nextSpawn = 0, acc = 0, last = 0, clock = 0, overAt = 0
-  let best = readBest("sp-satcatcher-best")
   const reset = (now: number) => {
     items = Array.from({ length: 6 }, () => ({ x: 0, y: 0, on: false, rock: false }))
     x = 56; dir = 1; score = 0; lives = 3; hurt = 0; clock = 0; nextSpawn = 600; acc = 0; last = now
@@ -346,7 +343,7 @@ function satCatcherScene(): Scene {
       if (state === "ready") {
         o.text("Sat Catcher", 64, 4, 16, "center")
         o.text("Tap to turn around", 64, 26, 10, "center")
-        o.text(best ? `Best: ${best}` : "Catch sats, dodge rocks", 64, 39, 10, "center")
+        o.text(getTop() ? `Top: ${getTop()}` : "Catch sats, dodge rocks", 64, 39, 10, "center")
         o.sprite(COIN_FRAMES[Math.floor(now / 120) % 4], 60, 53)
         return
       }
@@ -356,7 +353,6 @@ function satCatcherScene(): Scene {
         while (acc >= FRAME && lives > 0) { step(); acc -= FRAME }
         if (lives <= 0) {
           state = "over"; overAt = now
-          if (score > best) { best = score; saveBest("sp-satcatcher-best", best) }
         }
       }
       o.sprite(COIN_FRAMES[0], 0, 1)
@@ -375,7 +371,7 @@ function satCatcherScene(): Scene {
         o.rect(14, 14, 100, 38)
         o.ctx.fillStyle = "#fff"
         o.text("Game Over!", 64, 16, 16, "center")
-        o.text(`${score} sats   Best: ${best}`, 64, 36, 10, "center")
+        o.text(`${score} sats${topLine(score, getTop())}`, 64, 36, 10, "center")
       }
     },
   }
@@ -387,7 +383,7 @@ function satCatcherScene(): Scene {
  * bottom zone tap twice, inside a window that shrinks as the rally grows.
  * Too few or too many taps ends the rally. Score = returns in a row.
  */
-function pickleballScene(): Scene {
+function pickleballScene(getTop: GetTop): Scene {
   const COURT_X = 4, COURT_Y = 12, COURT_W = 120, COURT_H = 48, NET_X = 64, MID_Y = COURT_Y + COURT_H / 2
   const TRAVEL = 350, REACT_START = 900, REACT_STEP = 50, REACT_MIN = 320, CONFIRM = 250
   type Phase = "fly" | "cpu" | "react"
@@ -395,7 +391,6 @@ function pickleballScene(): Scene {
   let phase: Phase = "fly"
   let phaseAt = 0, streak = 0, toPlayer = true, zone = 0, presses = 0, confirmAt = 0, overAt = 0
   let missLabel = "MISSED"
-  let best = readBest("sp-pickleball-best")
   const launch = (now: number, towardPlayer: boolean) => {
     toPlayer = towardPlayer
     zone = Math.random() < 0.5 ? 0 : 1
@@ -406,7 +401,6 @@ function pickleballScene(): Scene {
     state = "over"
     overAt = now
     missLabel = label
-    if (streak > best) { best = streak; saveBest("sp-pickleball-best", best) }
   }
   const ball = (o: Oled, x: number, y: number) => {
     o.rect(x - 1, y - 2, 3, 5)
@@ -445,7 +439,7 @@ function pickleballScene(): Scene {
         o.text("Rally!", 64, 2, 16, "center")
         o.text("Top zone: tap once", 64, 24, 10, "center")
         o.text("Bottom: tap twice", 64, 36, 10, "center")
-        o.text(best ? `Best: ${best}` : "Don't miss!", 64, 50, 10, "center")
+        o.text(getTop() ? `Top: ${getTop()}` : "Don't miss!", 64, 50, 10, "center")
         return
       }
       court(o)
@@ -457,7 +451,7 @@ function pickleballScene(): Scene {
         o.rect(14, 14, 100, 34)
         o.ctx.fillStyle = "#fff"
         o.text("Game Over!", 64, 15, 16, "center")
-        o.text(`Rally ${streak}   Best: ${best}`, 64, 34, 10, "center")
+        o.text(`Rally ${streak}${topLine(streak, getTop())}`, 64, 34, 10, "center")
         return
       }
       if (phase === "fly") {
@@ -494,12 +488,12 @@ function pickleballScene(): Scene {
   }
 }
 
-function makeScene(mode: PetScreenMode): Scene {
+function makeScene(mode: PetScreenMode, getTop: GetTop): Scene {
   switch (mode) {
     case "feed": return feedScene()
-    case "flappy": return flappyScene()
-    case "satcatcher": return satCatcherScene()
-    case "pickleball": return pickleballScene()
+    case "flappy": return flappyScene(getTop)
+    case "satcatcher": return satCatcherScene(getTop)
+    case "pickleball": return pickleballScene(getTop)
     default: return homeScene()
   }
 }
@@ -522,9 +516,12 @@ export function PetScreen({
   className = "",
   showHint = true,
   frame = "device",
+  top,
 }: {
   mode: PetScreenMode
   label: string
+  /** For games: the #1 score on the leaderboard, shown as the score to beat */
+  top?: number
   className?: string
   /** The "Tap the pet to play" line under the device */
   showHint?: boolean
@@ -533,6 +530,8 @@ export function PetScreen({
   const screenRef = useRef<HTMLCanvasElement>(null)
   const sceneRef = useRef<Scene | null>(null)
   const [focused, setFocused] = useState(false)
+  const topRef = useRef(top)
+  topRef.current = top
 
   useEffect(() => {
     const screen = screenRef.current
@@ -542,7 +541,7 @@ export function PetScreen({
     off.height = H
     const oled = new Oled(off)
     const out = screen.getContext("2d")!
-    const scene = makeScene(mode)
+    const scene = makeScene(mode, () => topRef.current)
     sceneRef.current = scene
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
