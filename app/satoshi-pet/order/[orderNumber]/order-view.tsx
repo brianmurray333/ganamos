@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Cat, CheckCircle2, Clock, Package, Mail, ArrowRight, Loader2, Copy, Check, Wallet } from "lucide-react"
+import { CheckCircle2, Clock, Package, Mail, ArrowRight, Loader2, Copy, Check, Wallet } from "lucide-react"
 import { toast } from "@/components/ui/toast"
 import QRCode from "@/components/qr-code"
 import {
@@ -30,7 +30,9 @@ function formatCountdown(ms: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`
 }
 
-const cardClass = "bg-gray-800 border-gray-700 text-white shadow-lg"
+const cardClass = "rounded-[36px] border-0 bg-white text-[#1F1A3D] shadow-[0_10px_0_#F1E6D2]"
+// Sunny playroom page shell (matches satoshipet.com); fonts come from the satoshi-pet layout
+const pageClass = "spv min-h-screen bg-[#FFF7E8] text-[#1F1A3D] [font-family:var(--spv-nunito),Nunito,system-ui,sans-serif]"
 
 export default function OrderView({ orderNumber, accessToken }: { orderNumber: string; accessToken: string | null }) {
   const [order, setOrder] = useState<OrderData | null>(null)
@@ -61,10 +63,10 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
+      <div className={`${pageClass} flex items-center justify-center`}>
         <div className="text-center" role="status">
-          <Loader2 className="h-8 w-8 animate-spin text-purple-400 mx-auto mb-4" aria-hidden="true" />
-          <p className="text-gray-300">Loading order details...</p>
+          <Loader2 className="h-8 w-8 animate-spin text-[#8b5cf6] mx-auto mb-4" aria-hidden="true" />
+          <p className="text-[#3d3760]">Loading order details...</p>
         </div>
       </div>
     )
@@ -72,14 +74,14 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
 
   if (error || !order) {
     return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center px-4">
+      <div className={`${pageClass} flex items-center justify-center px-4`}>
         <Card className={`max-w-md w-full ${cardClass}`}>
           <CardContent className="p-8 text-center">
-            <div className="w-16 h-16 bg-red-900/40 rounded-full flex items-center justify-center mx-auto mb-4">
-              <Package className="h-8 w-8 text-red-400" aria-hidden="true" />
+            <div className="w-16 h-16 bg-[#FFE4E6] rounded-full flex items-center justify-center mx-auto mb-4">
+              <Package className="h-8 w-8 text-[#e11d48]" aria-hidden="true" />
             </div>
-            <h1 className="text-xl font-bold mb-2">Order Not Found</h1>
-            <p className="text-gray-300 mb-6">{error || "We couldn't find this order."}</p>
+            <h1 className="text-[26px] font-extrabold mb-2 [font-family:var(--spv-baloo),sans-serif]">Order Not Found</h1>
+            <p className="text-[#3d3760] mb-6">{error || "We couldn't find this order."}</p>
             <Button asChild>
               <a href="/">Return to Satoshi Pet</a>
             </Button>
@@ -104,33 +106,35 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
     : "Not paid"
 
   return (
-    <div className="min-h-screen bg-gray-900 text-white">
-      <header className="bg-gray-900 border-b border-gray-800">
-        <div className="max-w-4xl mx-auto px-4 h-16 flex items-center">
-          <a href="/" className="flex items-center gap-2">
-            <span className="w-8 h-8 bg-gradient-to-br from-purple-400 to-blue-500 rounded-full flex items-center justify-center" aria-hidden="true">
-              <Cat size={18} color="white" strokeWidth={2} />
-            </span>
-            <span className="font-bold text-lg">Satoshi Pet</span>
-          </a>
-        </div>
+    <div className={pageClass}>
+      <header className="mx-auto flex max-w-4xl items-center px-4 pt-5">
+        <a
+          href="/"
+          aria-label="SatoshiPet home"
+          className="inline-flex -rotate-3 items-center gap-2.5 rounded-[20px] border-4 border-[#1F1A3D] bg-white py-1.5 pl-2 pr-4 no-underline shadow-[4px_4px_0_#1F1A3D]"
+        >
+          <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-[#8b5cf6]">
+            <img src="/satoshi-pet/v2/paw.svg" alt="" width={24} height={24} className="h-6 w-6" />
+          </span>
+          <span className="text-[26px] font-extrabold text-[#1F1A3D] [font-family:var(--spv-baloo),sans-serif]">SatoshiPet</span>
+        </a>
       </header>
 
       <main className="max-w-2xl mx-auto px-4 py-10">
         <div className="text-center mb-8">
           {isPaid ? (
-            <div className="w-20 h-20 bg-green-900/40 rounded-full flex items-center justify-center mx-auto mb-4">
-              <CheckCircle2 className="h-10 w-10 text-green-400" aria-hidden="true" />
+            <div className="w-20 h-20 bg-[#DCF5E5] rounded-full flex items-center justify-center mx-auto mb-4">
+              <CheckCircle2 className="h-10 w-10 text-[#16a34a]" aria-hidden="true" />
             </div>
           ) : (
-            <div className="w-20 h-20 bg-amber-900/30 rounded-full flex items-center justify-center mx-auto mb-4">
-              <Clock className="h-10 w-10 text-amber-400" aria-hidden="true" />
+            <div className="w-20 h-20 bg-[#FFE9CC] rounded-full flex items-center justify-center mx-auto mb-4">
+              <Clock className="h-10 w-10 text-[#c26a00]" aria-hidden="true" />
             </div>
           )}
-          <h1 className="text-3xl font-bold mb-2">
+          <h1 className="text-[40px] leading-tight font-extrabold mb-2 [font-family:var(--spv-baloo),sans-serif]">
             {isPaid ? "Order Confirmed!" : canPay ? "Complete Your Payment" : statusLabel}
           </h1>
-          <p className="text-gray-300">
+          <p className="text-[#3d3760]">
             {isPaid
               ? order.isPreorder
                 ? "Thank you for your pre-order! We're excited to ship your Satoshi Pet."
@@ -157,54 +161,54 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
 
         <Card className={`${cardClass} mb-8`}>
           <CardContent className="p-6 sm:p-8">
-            <div className="text-center pb-6 border-b border-gray-700">
-              <p className="text-sm text-gray-400 mb-1">Order Number</p>
-              <p className="text-2xl font-mono font-bold text-green-400">{order.orderNumber}</p>
+            <div className="text-center pb-6 border-b border-[#F1ECE4]">
+              <p className="text-sm text-[#6B6680] mb-1">Order Number</p>
+              <p className="text-2xl font-mono font-bold text-[#a35400]">{order.orderNumber}</p>
             </div>
 
-            <dl className="grid sm:grid-cols-2 gap-6 py-6 border-b border-gray-700">
+            <dl className="grid sm:grid-cols-2 gap-6 py-6 border-b border-[#F1ECE4]">
               <div>
-                <dt className="text-sm text-gray-400 mb-1">Status</dt>
+                <dt className="text-sm text-[#6B6680] mb-1">Status</dt>
                 <dd>
                   <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                    isPaid ? "bg-green-900/50 text-green-300" : "bg-amber-900/50 text-amber-300"
+                    isPaid ? "bg-[#DCF5E5] text-[#15803d]" : "bg-[#FFE9CC] text-[#a35400]"
                   }`}>
                     {statusLabel}
                   </span>
                 </dd>
               </div>
               <div>
-                <dt className="text-sm text-gray-400 mb-1">Total</dt>
+                <dt className="text-sm text-[#6B6680] mb-1">Total</dt>
                 <dd className="font-semibold">{order.totalPriceSats.toLocaleString()} sats</dd>
               </div>
               <div>
-                <dt className="text-sm text-gray-400 mb-1">Ordered</dt>
+                <dt className="text-sm text-[#6B6680] mb-1">Ordered</dt>
                 <dd className="font-semibold">{new Date(order.createdAt).toLocaleDateString()}</dd>
               </div>
               <div>
-                <dt className="text-sm text-gray-400 mb-1">Email</dt>
+                <dt className="text-sm text-[#6B6680] mb-1">Email</dt>
                 <dd className="font-semibold break-all">{full ? full.email : order.maskedEmail}</dd>
               </div>
               {order.isPreorder && (
                 <div className="sm:col-span-2">
-                  <dt className="text-sm text-gray-400 mb-1">Shipping date</dt>
+                  <dt className="text-sm text-[#6B6680] mb-1">Shipping date</dt>
                   <dd className="font-semibold">{preorderShipEstimateText()}</dd>
                 </div>
               )}
               {full?.trackingNumber && (
                 <div className="sm:col-span-2">
-                  <dt className="text-sm text-gray-400 mb-1">Tracking number</dt>
+                  <dt className="text-sm text-[#6B6680] mb-1">Tracking number</dt>
                   <dd className="font-semibold font-mono">{full.trackingNumber}</dd>
                 </div>
               )}
             </dl>
 
             <div className="py-6">
-              <p className="text-sm text-gray-400 mb-2">Shipping To</p>
-              <div className="bg-gray-900/60 rounded-lg p-4 text-gray-200">
+              <p className="text-sm text-[#6B6680] mb-2">Shipping To</p>
+              <div className="bg-[#FFF7E8] rounded-2xl p-4 text-[#1F1A3D]">
                 {full ? (
                   <>
-                    <p className="font-medium text-white">{full.fullName}</p>
+                    <p className="font-bold text-[#1F1A3D]">{full.fullName}</p>
                     <p>{full.shippingAddress.line1}</p>
                     {full.shippingAddress.line2 && <p>{full.shippingAddress.line2}</p>}
                     <p>
@@ -215,7 +219,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
                 ) : (
                   <>
                     <p>{order.city}, {order.state}</p>
-                    <p className="text-sm text-gray-400 mt-2">
+                    <p className="text-sm text-[#6B6680] mt-2">
                       To see full order details, open the link from your checkout page or confirmation email.
                     </p>
                   </>
@@ -224,11 +228,11 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
             </div>
 
             {isPaid && full && (
-              <div className="flex items-start gap-3 bg-blue-900/30 rounded-lg p-4">
-                <Mail className="h-5 w-5 text-blue-300 flex-shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="flex items-start gap-3 bg-[#EDE6FF] rounded-2xl p-4">
+                <Mail className="h-5 w-5 text-[#6d28d9] flex-shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
-                  <p className="font-medium text-blue-200">Confirmation email sent</p>
-                  <p className="text-sm text-blue-300">
+                  <p className="font-medium text-[#5b21b6]">Confirmation email sent</p>
+                  <p className="text-sm text-[#6d28d9]">
                     We've sent order details to {full.email}. Check your inbox!
                   </p>
                 </div>
@@ -248,12 +252,12 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
                   ["Connect & enjoy!", "Plug it in, put it on your Wi‑Fi, then open Connect Pet in Ganamos."],
                 ].map(([title, text], i) => (
                   <li key={title} className="flex gap-4">
-                    <span className="w-8 h-8 bg-gray-700 rounded-full flex items-center justify-center flex-shrink-0 font-bold text-sm text-green-300" aria-hidden="true">
+                    <span className="w-8 h-8 bg-[#EDE6FF] rounded-full flex items-center justify-center flex-shrink-0 font-bold text-sm text-[#15803d]" aria-hidden="true">
                       {i + 1}
                     </span>
                     <div>
                       <p className="font-medium">{title}</p>
-                      <p className="text-sm text-gray-400">{text}</p>
+                      <p className="text-sm text-[#6B6680]">{text}</p>
                     </div>
                   </li>
                 ))}
@@ -264,23 +268,23 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
 
         <div className="flex flex-col sm:flex-row gap-4">
           {isPaid && (
-            <Button asChild size="lg" className="sm:flex-1 h-14 bg-green-600 hover:bg-green-700 text-white">
+            <Button asChild size="lg" className="sm:flex-1 h-14 rounded-full bg-[#f7931a] text-lg font-extrabold text-white hover:bg-[#e8850f]">
               <a href={GANAMOS_SIGNUP_FOR_PET_URL}>
                 Create Account
                 <ArrowRight className="ml-2 h-5 w-5" aria-hidden="true" />
               </a>
             </Button>
           )}
-          <Button asChild variant="outline" size="lg" className="sm:flex-1 h-14 bg-gray-800 border-gray-600 text-white hover:bg-gray-700">
+          <Button asChild variant="outline" size="lg" className="sm:flex-1 h-14 rounded-full border-2 border-[#1F1A3D] bg-white font-extrabold text-[#1F1A3D] hover:bg-[#FFF4E5]">
             <a href="/satoshi-pet/setup">View Setup Guide</a>
           </Button>
-          <Button asChild variant="outline" size="lg" className="sm:flex-1 h-14 bg-gray-800 border-gray-600 text-white hover:bg-gray-700">
+          <Button asChild variant="outline" size="lg" className="sm:flex-1 h-14 rounded-full border-2 border-[#1F1A3D] bg-white font-extrabold text-[#1F1A3D] hover:bg-[#FFF4E5]">
             <a href="/">Return to Satoshi Pet</a>
           </Button>
         </div>
 
-        <p className="text-center text-sm text-gray-400 mt-8">
-          Questions? Contact us at <a href={`mailto:${SUPPORT_EMAIL}`} className="text-blue-300 hover:underline">{SUPPORT_EMAIL}</a>
+        <p className="text-center text-sm text-[#6B6680] mt-8">
+          Questions? Contact us at <a href={`mailto:${SUPPORT_EMAIL}`} className="text-[#6d28d9] hover:underline">{SUPPORT_EMAIL}</a>
         </p>
       </main>
     </div>
@@ -409,16 +413,16 @@ function PaymentPanel(props: {
   return (
     <Card className={`${cardClass} mb-8`}>
       <CardContent className="p-6 sm:p-8 text-center">
-        <p className="text-gray-300 mb-1">Order #{orderNumber}</p>
-        <p className="text-2xl font-bold mb-6">{totalSats.toLocaleString()} sats</p>
+        <p className="text-[#3d3760] mb-1">Order #{orderNumber}</p>
+        <p className="text-[28px] font-extrabold mb-6 [font-family:var(--spv-baloo),sans-serif]">{totalSats.toLocaleString()} sats</p>
 
         {expired ? (
           <div className="mb-2">
-            <p className="text-amber-300 font-medium mb-2">This invoice has expired.</p>
-            <p className="text-sm text-gray-300 mb-6">
+            <p className="text-[#a35400] font-medium mb-2">This invoice has expired.</p>
+            <p className="text-sm text-[#3d3760] mb-6">
               No payment was received for it. You can get a new invoice for the same order and amount.
             </p>
-            <Button className="w-full h-12 bg-green-600 hover:bg-green-700 text-white" onClick={renew} disabled={renewing}>
+            <Button className="w-full h-12 rounded-full bg-[#f7931a] text-lg font-extrabold text-white hover:bg-[#e8850f]" onClick={renew} disabled={renewing}>
               {renewing ? <Loader2 className="h-4 w-4 animate-spin mr-2" aria-hidden="true" /> : null}
               Create new invoice
             </Button>
@@ -429,36 +433,36 @@ function PaymentPanel(props: {
               <QRCode data={paymentRequest} size={240} />
             </a>
 
-            <div className="flex items-center justify-center gap-2 text-amber-300 mb-1" role="status">
+            <div className="flex items-center justify-center gap-2 text-[#a35400] mb-1" role="status">
               <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               <span className="text-sm">Waiting for payment...</span>
             </div>
-            <p className="text-sm text-gray-300 mb-6">
+            <p className="text-sm text-[#3d3760] mb-6">
               Invoice expires in <span className="font-mono">{formatCountdown(expiresAt - now)}</span>
             </p>
 
-            <Button asChild className="w-full h-12 mb-3 bg-green-600 hover:bg-green-700 text-white">
+            <Button asChild className="w-full h-12 mb-3 rounded-full bg-[#f7931a] text-lg font-extrabold text-white hover:bg-[#e8850f]">
               <a href={lightningUri}>
                 <Wallet className="h-4 w-4 mr-2" aria-hidden="true" />
                 Open in wallet
               </a>
             </Button>
-            <Button variant="outline" className="w-full mb-4 bg-gray-800 border-gray-600 text-white hover:bg-gray-700" onClick={copyInvoice}>
+            <Button variant="outline" className="w-full mb-4 rounded-full border-2 border-[#1F1A3D] bg-white font-extrabold text-[#1F1A3D] hover:bg-[#FFF4E5]" onClick={copyInvoice}>
               {copied ? <Check className="h-4 w-4 mr-2" aria-hidden="true" /> : <Copy className="h-4 w-4 mr-2" aria-hidden="true" />}
               {copied ? "Copied!" : "Copy Invoice"}
             </Button>
 
-            <label htmlFor="invoice" className="block text-left text-xs text-gray-400 mb-1">Lightning invoice</label>
+            <label htmlFor="invoice" className="block text-left text-xs text-[#6B6680] mb-1">Lightning invoice</label>
             <textarea
               id="invoice"
               readOnly
               value={paymentRequest}
               rows={4}
               onFocus={e => e.currentTarget.select()}
-              className="w-full mb-4 rounded-lg bg-gray-900 border border-gray-700 p-3 text-xs font-mono text-gray-300 break-all resize-none"
+              className="w-full mb-4 rounded-2xl bg-[#FFF7E8] border-2 border-[#EADFCB] p-3 text-xs font-mono text-[#3d3760] break-all resize-none"
             />
 
-            <p className="text-sm text-gray-300">
+            <p className="text-sm text-[#3d3760]">
               You can close this page after paying. We'll email {email} when the payment is confirmed.
               Keep this page's link to check your order later.
             </p>
