@@ -272,6 +272,36 @@ describe('GET /api/device/config', () => {
       expect(data.config.newJobs.map((j: any) => j.title)).toEqual(['Morning job'])
     })
 
+    it('morning summary: leaves out jobs the pet already showed in the night', async () => {
+      const { id: userId } = await seedUser()
+      const { id: deviceId } = await seedDevice(userId, { status: 'paired' })
+      const admin = getServiceClient()
+      const nightStart = Date.now() + 1000
+      const insert = (title: string, reward: number, at: number) =>
+        admin.from('posts').insert({ title, description: title, reward, user_id: userId, assigned_to: userId, created_at: new Date(at).toISOString() })
+      await insert('Seen at night', 2000, nightStart + 1000)
+      const nightEnd = nightStart + 10_000
+
+      // In the night the pet gets the job with its posting time and shows it
+      const night = await (await GET(createConfigRequest({ deviceId }))).json()
+      expect(night.config.newJobs.map((j: any) => j.title)).toEqual(['Seen at night'])
+      const seenAt = night.config.newJobs[0].at
+      expect(typeof seenAt).toBe('string')
+
+      await insert('Posted later', 3000, nightStart + 2000)
+      const morning = (seen: string) =>
+        new NextRequest(`http://localhost:3000/api/device/config?deviceId=${deviceId}`, {
+          method: 'GET',
+          headers: { 'X-Overnight': `${Math.floor(nightStart / 1000)}-${Math.ceil(nightEnd / 1000)}`, 'X-Night-Seen': seen },
+        })
+      const data = await (await GET(morning(seenAt))).json()
+      expect(data.config.overnightJobs).toEqual({ count: 1, sats: 3000 })
+
+      // Something that isn't a timestamp is ignored: both are counted
+      const junk = await (await GET(morning("2026-01-01' or 1=1"))).json()
+      expect(junk.config.overnightJobs).toEqual({ count: 2, sats: 5000 })
+    })
+
     it('ignores a nonsense overnight window', async () => {
       const { id: userId } = await seedUser()
       const { id: deviceId } = await seedDevice(userId, { status: 'paired' })
