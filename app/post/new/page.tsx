@@ -2,6 +2,7 @@
 
 import type React from "react"
 import { useState, useEffect, useRef } from "react"
+import { notifyPostsChanged } from "@/lib/feed-events"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
 import { Button } from "@/components/ui/button"
@@ -317,6 +318,7 @@ export default function NewPostPage() {
 
             const creationResult = await createFundedAnonymousPostAction(postDetails)
             if (creationResult.success && creationResult.postId) {
+              notifyPostsChanged()
               setLastCreatedPostId(creationResult.postId)
               toast.success("🎉 Anonymous Post Created!", {
                 description: "Your issue has been posted successfully.",

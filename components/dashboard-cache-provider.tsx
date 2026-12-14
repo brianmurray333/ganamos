@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect } from "react"
 import type { Post } from "@/lib/types"
+import { POSTS_CHANGED_EVENT } from "@/lib/feed-events"
 
 interface ActiveFilters {
   count: number
@@ -65,6 +66,14 @@ export function DashboardCacheProvider({ children }: { children: React.ReactNode
     }
   }, [])
 
+  // A post was created: the cached feed is out of date (Home refetches on its
+  // next mount, or right away if it's mounted)
+  useEffect(() => {
+    const markStale = () => setCache((c) => (c.lastFetched ? { ...c, lastFetched: null } : c))
+    window.addEventListener(POSTS_CHANGED_EVENT, markStale)
+    return () => window.removeEventListener(POSTS_CHANGED_EVENT, markStale)
+  }, [])
+
   // Save to localStorage whenever cache changes (not the empty initial state,
   // which would wipe the stored feed before it's read)
   useEffect(() => {
@@ -77,14 +86,16 @@ export function DashboardCacheProvider({ children }: { children: React.ReactNode
   }, [cache])
 
   const setCachedPosts = (posts: Post[], page: number, hasMore: boolean, filters: ActiveFilters | null, ownerId: string | null) => {
-    setCache({
+    // lastFetched is when page 1 (the newest posts) was fetched. Loading more
+    // pages keeps it: otherwise scrolling kept a stale first page "fresh".
+    setCache((prev) => ({
       posts,
       currentPage: page,
       hasMore,
       activeFilters: filters,
-      lastFetched: Date.now(),
+      lastFetched: page === 1 ? Date.now() : prev.ownerId === ownerId ? prev.lastFetched : null,
       ownerId,
-    })
+    }))
   }
 
   const clearCache = () => {
