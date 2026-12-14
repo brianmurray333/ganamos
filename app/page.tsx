@@ -491,11 +491,13 @@ export default function DashboardPage() {
             query = query.gte("created_at", weekAgo.toISOString())
           }
 
-          if (filters.rewardRange[0] > 0) {
-            query = query.gte("reward", filters.rewardRange[0])
+          // Default (and the slider's top position) is every reward amount
+          const [minReward, maxReward] = Array.isArray(filters.rewardRange) ? filters.rewardRange : [0, 10000]
+          if (minReward > 0) {
+            query = query.gte("reward", minReward)
           }
-          if (filters.rewardRange[1] < 10000) {
-            query = query.lte("reward", filters.rewardRange[1])
+          if (maxReward < 10000) {
+            query = query.lte("reward", maxReward)
           }
         }
 
