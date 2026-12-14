@@ -21,13 +21,14 @@ import { formatSatsValue } from "@/lib/utils"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import Image from "next/image"
 import { AmountInputModal } from "@/components/amount-input-modal"
+import { PaymentReceived } from "@/components/payment-received"
 
 export type ReceiveSatsProps = {
   /** "page" has its own header; "sheet" sits in a sheet that has one */
   variant: "page" | "sheet"
   /** Back / close */
   onClose: () => void
-  /** Paid: e.g. close the sheet, or go to the profile (a few seconds after "Payment received") */
+  /** Paid: e.g. close the sheet, or go to the profile (after "Payment received", or on Done) */
   onReceived: () => void
 }
 
@@ -247,7 +248,8 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
           // Refresh profile to get updated balance from server
           await refreshProfile()
 
-          doneTimeoutRef.current = setTimeout(() => onReceived(), 3000)
+          // Long enough for the "Payment received" animation (or tap Done)
+          doneTimeoutRef.current = setTimeout(() => onReceived(), 5000)
         } catch (error) {
           console.error("Error refreshing profile:", error)
         }
@@ -326,18 +328,17 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
               <LoadingSpinner />
             </div>
           ) : settled ? (
-            <div className="text-center p-8 bg-green-50 dark:bg-green-900/20 rounded-lg">
-              <div className="w-16 h-16 bg-green-500 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Check className="h-8 w-8 text-white" />
-              </div>
-              <h3 className="text-lg font-medium text-green-700 dark:text-green-300">Payment Received!</h3>
-              <p className="text-green-600 dark:text-green-400 mt-2">
-                {receivedAmount ? `${formatSatsValue(receivedAmount)}` : "Sats"} added to your balance
-              </p>
-              {variant === "page" && (
-                <p className="text-sm text-green-500 dark:text-green-400 mt-1">Redirecting to your profile...</p>
-              )}
-            </div>
+            <PaymentReceived
+              amount={receivedAmount ?? 0}
+              newBalance={receivedAmount != null ? profile?.balance ?? null : null}
+              onDone={() => {
+                if (doneTimeoutRef.current) {
+                  clearTimeout(doneTimeoutRef.current)
+                  doneTimeoutRef.current = null
+                }
+                onReceived()
+              }}
+            />
           ) : invoice ? (
             <>
               {/* User Info - Receiving to */}
