@@ -54,6 +54,10 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
   // "Payment received", then done a few seconds later; cancelled if the flow
   // closes first, so it can't close a Receive opened again in the meantime
   const doneTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  // Balance when the payment was seen: "New balance" shows only once the
+  // refreshed profile has moved past it (a slow or failed refresh would
+  // otherwise show the old balance as the new one)
+  const balanceAtPaymentRef = useRef<number | null>(null)
 
   // Check if user is authenticated
   useEffect(() => {
@@ -242,6 +246,7 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
         // - Activity creation
         // Just refresh profile to get the latest data
         const satsAmount = parseInt(result.amount) || 1000
+        balanceAtPaymentRef.current = profile.balance ?? null
         setReceivedAmount(satsAmount)
 
         try {
@@ -330,7 +335,11 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
           ) : settled ? (
             <PaymentReceived
               amount={receivedAmount ?? 0}
-              newBalance={receivedAmount != null ? profile?.balance ?? null : null}
+              newBalance={
+                receivedAmount != null && profile?.balance != null && profile.balance !== balanceAtPaymentRef.current
+                  ? profile.balance
+                  : null
+              }
               onDone={() => {
                 if (doneTimeoutRef.current) {
                   clearTimeout(doneTimeoutRef.current)
