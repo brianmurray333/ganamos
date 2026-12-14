@@ -3,6 +3,7 @@ import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { GAME_BONUS_MINUTES, GAME_LIMIT_CHOICES, isUsableGameDay } from "@/lib/game-time"
+import { isValidQuietHours } from "@/lib/quiet-hours"
 
 export const dynamic = "force-dynamic"
 
@@ -10,6 +11,8 @@ export const dynamic = "force-dynamic"
  * A parent sets the family's game time:
  * - { familyId, action: "limit", minutes: 15 | 30 | 45 | 60 | 90 | null }
  * - { familyId, action: "bonus", kidId, day }: +15 minutes for that kid that day
+ * - { familyId, action: "quiet", startHour, endHour }: the pets' quiet hours
+ *   (0-23 each; equal means no quiet hours)
  * Only an approved parent (admin) of that family can.
  */
 export async function POST(request: Request) {
@@ -26,7 +29,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: "Invalid request" }, { status: 400 })
   }
   const { familyId, action } = body || {}
-  if (typeof familyId !== "string" || !["limit", "bonus"].includes(action)) {
+  if (typeof familyId !== "string" || !["limit", "bonus", "quiet"].includes(action)) {
     return NextResponse.json({ success: false, error: "Invalid request" }, { status: 400 })
   }
 
@@ -42,7 +45,24 @@ export async function POST(request: Request) {
     .eq("user_id", user.id)
     .maybeSingle()
   if (!me || me.status !== "approved" || me.role !== "admin") {
-    return NextResponse.json({ success: false, error: "Only a parent can change game time" }, { status: 403 })
+    return NextResponse.json({ success: false, error: "Only a parent can change these settings" }, { status: 403 })
+  }
+
+  if (action === "quiet") {
+    const startHour = Number(body.startHour)
+    const endHour = Number(body.endHour)
+    if (!isValidQuietHours(startHour, endHour)) {
+      return NextResponse.json({ success: false, error: "Pick hours between 0 and 23" }, { status: 400 })
+    }
+    const { error } = await admin
+      .from("groups")
+      .update({ quiet_start_hour: startHour, quiet_end_hour: endHour } as any)
+      .eq("id", familyId)
+    if (error) {
+      console.error("[family/game-time] quiet hours failed:", error)
+      return NextResponse.json({ success: false, error: "Couldn't save quiet hours" }, { status: 500 })
+    }
+    return NextResponse.json({ success: true, quietHours: { startHour, endHour } })
   }
 
   if (action === "limit") {

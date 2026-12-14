@@ -22,6 +22,8 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
+import { Switch } from "@/components/ui/switch"
+import { QUIET_DEFAULT, hourLabel } from "@/lib/quiet-hours"
 import { ActivityIcon } from "@/components/activity-feed"
 import { cn, formatSatsValue, formatShortAgo } from "@/lib/utils"
 import { SheetHeader } from "./sheet-header"
@@ -48,6 +50,8 @@ type Family = {
   pending: { requestId: string; name: string | null; avatarUrl: string | null }[]
   activity: { id: string; type: string; who: string | null; verb: string; title: string | null; reward: number | null; postId: string | null; at: string }[]
   gameTime: { limitMinutes: number | null; day: string | null; kids: Record<string, { seconds: number; bonusMinutes: number }> }
+  /** When the pets stay silent; start = end means off */
+  quietHours?: { startHour: number; endHour: number }
 }
 
 const GAME_CHOICES: { minutes: number | null; label: string }[] = [
@@ -199,6 +203,27 @@ export function FamilySheet({
     }
   }
 
+  const setQuietHours = async (startHour: number, endHour: number) => {
+    if (!family) return
+    const before = family.quietHours
+    setFamily((f) => (f ? { ...f, quietHours: { startHour, endHour } } : f))
+    setBusy(true)
+    try {
+      const res = await fetch("/api/family/game-time", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ familyId: family.id, action: "quiet", startHour, endHour }),
+      })
+      const data = await res.json()
+      if (!data.success) throw new Error(data.error)
+    } catch (e: any) {
+      setFamily((f) => (f ? { ...f, quietHours: before } : f))
+      toast.error("Couldn't save quiet hours", { description: e?.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const addGameBonus = async (kid: Member) => {
     if (!family) return
     setBusy(true)
@@ -331,6 +356,8 @@ export function FamilySheet({
   )
 
   const limit = family?.gameTime.limitMinutes ?? null
+  const quiet = family?.quietHours ?? { ...QUIET_DEFAULT }
+  const quietOff = quiet.startHour === quiet.endHour
   const settingsTab = family && (
     <>
       <section className="space-y-phi-2">
@@ -410,6 +437,54 @@ export function FamilySheet({
           )}
         </>
       )}
+      </section>
+
+      <section className="space-y-phi-2">
+        <SectionTitle title="Quiet hours" />
+        <p className="text-phi-sm text-muted-foreground">
+          The family&apos;s pets make no beeps or alerts during these hours. Games still play their sounds.
+        </p>
+        {family.isAdmin ? (
+          <>
+            <div className="flex items-center justify-between rounded-[13px] border-2 border-border px-4 py-3">
+              <span className="font-medium">Quiet hours</span>
+              <Switch
+                checked={!quietOff}
+                disabled={busy}
+                onCheckedChange={(on) => (on ? setQuietHours(QUIET_DEFAULT.startHour, QUIET_DEFAULT.endHour) : setQuietHours(quiet.startHour, quiet.startHour))}
+                className="h-6 w-11 [&>span]:h-5 [&>span]:w-5"
+              />
+            </div>
+            {!quietOff && (
+              <div className="grid grid-cols-2 gap-2">
+                {(["startHour", "endHour"] as const).map((k) => (
+                  <label key={k} className="block">
+                    <span className="mb-1 block text-phi-sm text-muted-foreground">{k === "startHour" ? "From" : "Until"}</span>
+                    <select
+                      value={quiet[k]}
+                      disabled={busy}
+                      onChange={(e) => {
+                        const h = Number(e.target.value)
+                        const next = { ...quiet, [k]: h }
+                        if (next.startHour === next.endHour) return // that would turn them off; use the switch
+                        setQuietHours(next.startHour, next.endHour)
+                      }}
+                      className="h-12 w-full rounded-[13px] border-2 border-border bg-background px-3 text-sm font-semibold"
+                    >
+                      {Array.from({ length: 24 }, (_, h) => (
+                        <option key={h} value={h} disabled={h === (k === "startHour" ? quiet.endHour : quiet.startHour)}>
+                          {hourLabel(h)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="font-medium">{quietOff ? "Off" : `${hourLabel(quiet.startHour)} to ${hourLabel(quiet.endHour)}`}</p>
+        )}
       </section>
 
       {family.isAdmin && (

@@ -1,5 +1,6 @@
 import { claimGameSecret, consumedPairingCode } from "@/lib/game-rooms"
 import { familyGameLimitFor, gameDayFor, isUsableGameDay } from "@/lib/game-time"
+import { quietHoursFor } from "@/lib/quiet-hours"
 import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter"
@@ -483,8 +484,10 @@ export async function GET(request: NextRequest) {
     // Game time: the family's daily limit and this kid's total for the pet's
     // local day (X-Game-Day). Sent only when the family has a limit, so a pet
     // without one (or older firmware) behaves as before.
+    let kidFamily: Awaited<ReturnType<typeof familyGameLimitFor>> | undefined
     try {
       const limit = await familyGameLimitFor(supabase, device.user_id)
+      kidFamily = limit
       if (limit?.minutes) {
         const gameDay = request.headers.get("x-game-day")
         const today = isUsableGameDay(gameDay) ? await gameDayFor(supabase, device.user_id, gameDay) : null
@@ -497,6 +500,12 @@ export async function GET(request: NextRequest) {
     } catch (e) {
       console.error("[Device Config] game time lookup failed:", e)
     }
+
+    // Quiet hours: when the pet stays silent (its local time). Always sent;
+    // the family's choice, or 8pm-8am. Older firmware ignores it.
+    const quiet = await quietHoursFor(supabase, device.user_id, kidFamily)
+    config.quietStartHour = quiet.startHour
+    config.quietEndHour = quiet.endHour
 
     // Return device configuration and user data with explicit no-cache headers
     const response = NextResponse.json({

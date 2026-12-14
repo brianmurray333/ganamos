@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { isUsableGameDay } from "@/lib/game-time"
+import { quietHoursFromRow } from "@/lib/quiet-hours"
 import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
 import { createServerSupabaseClient } from "@/lib/supabase"
@@ -89,6 +90,8 @@ export async function GET(request: Request) {
   if (!family) {
     return NextResponse.json({ success: false, error: "Family not found" }, { status: 404 })
   }
+  // Read on its own so the page still loads before the quiet-hours migration
+  const { data: quietRow } = await admin.from("groups").select("quiet_start_hour, quiet_end_hour").eq("id", familyId).maybeSingle()
 
   const { data: memberRows } = await admin
     .from("group_members")
@@ -210,6 +213,7 @@ export async function GET(request: Request) {
       inviteCode: isAdmin ? family.invite_code : null,
       members,
       gameTime: { limitMinutes: (family as any).game_minutes_per_day ?? null, day: isUsableGameDay(day) ? day : null, kids: gameToday },
+      quietHours: quietHoursFromRow(quietRow),
       // Parents waiting to join, for a parent to approve or decline
       pending: isAdmin
         ? (memberRows || [])
