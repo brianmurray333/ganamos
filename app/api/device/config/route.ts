@@ -343,6 +343,10 @@ export async function GET(request: NextRequest) {
     // are still open, for its "Good morning" announcement. Those aren't
     // announced again one by one.
     const MAX_NEW_JOBS = 5
+    // The cursor is a timestamp: a batch never stops inside a run of jobs
+    // posted at the same instant (it runs to the end of the run instead), so
+    // the next sync's "after this time" can't skip the rest of that run
+    const TIE_SLACK = 20
     let hasNewJob = false
     let newJobTitle: string | null = null
     let newJobReward: number | null = null
@@ -395,7 +399,8 @@ export async function GET(request: NextRequest) {
         openJobs(q)
           .gt("created_at", lastJobsSeen)
           .order("created_at", { ascending: true })
-          .limit(MAX_NEW_JOBS)
+          .order("id", { ascending: true })
+          .limit(MAX_NEW_JOBS + TIE_SLACK)
 
       const [groupRes, assignedRes] = await Promise.all([
         groupIds.length > 0 ? openJobsSince(supabase.from("posts")).in("group_id", groupIds) : Promise.resolve({ data: [] }),
@@ -403,9 +408,12 @@ export async function GET(request: NextRequest) {
       ])
       const byId = new Map<string, { id: string; title: string; reward: number; created_at: string }>()
       for (const j of [...(groupRes.data || []), ...(assignedRes.data || [])]) byId.set(j.id, j)
-      const batch = [...byId.values()]
-        .sort((x, y) => new Date(x.created_at).getTime() - new Date(y.created_at).getTime())
-        .slice(0, MAX_NEW_JOBS)
+      const sorted = [...byId.values()].sort(
+        (x, y) => new Date(x.created_at).getTime() - new Date(y.created_at).getTime() || x.id.localeCompare(y.id),
+      )
+      let cut = Math.min(MAX_NEW_JOBS, sorted.length)
+      while (cut < sorted.length && sorted[cut].created_at === sorted[cut - 1].created_at) cut++
+      const batch = sorted.slice(0, cut)
       // The overnight ones are in the morning summary instead
       const jobs = batch.filter((j) => !inOvernight(j.created_at))
 

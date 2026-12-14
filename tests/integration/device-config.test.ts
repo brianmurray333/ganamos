@@ -283,6 +283,22 @@ describe('GET /api/device/config', () => {
       expect(data.config.overnightJobs).toBeUndefined()
     })
 
+    it('never splits jobs posted at the same instant across syncs', async () => {
+      const { id: userId } = await seedUser()
+      const { id: deviceId } = await seedDevice(userId, { status: 'paired' })
+      const at = new Date(Date.now() + 1000).toISOString()
+      const rows = Array.from({ length: 7 }, (_, i) => ({
+        title: `Same-time job ${i}`, description: 'x', reward: 100 + i, user_id: userId, assigned_to: userId, created_at: at,
+      }))
+      const { error } = await getServiceClient().from('posts').insert(rows)
+      if (error) throw error
+
+      const first = await (await GET(createConfigRequest({ deviceId }))).json()
+      const second = await (await GET(createConfigRequest({ deviceId }))).json()
+      expect(first.config.newJobs.length + second.config.newJobs.length).toBe(7)
+      expect(first.config.newJobs.length).toBe(7)
+    })
+
     it('skips jobs that are done before the pet hears about them', async () => {
       const { id: userId } = await seedUser()
       const { id: deviceId } = await seedDevice(userId, { status: 'paired' })
