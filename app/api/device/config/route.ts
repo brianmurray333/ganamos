@@ -330,73 +330,58 @@ export async function GET(request: NextRequest) {
       console.warn("[Device Config] Error fetching group memberships:", error)
     }
 
-    // Check for new jobs in user's groups OR assigned directly to user (for notification)
+    // New jobs to announce: open jobs in the owner's groups or assigned to
+    // them, posted after the last one this pet announced. All of them, oldest
+    // first (up to MAX_NEW_JOBS per sync; the rest come next sync), so three
+    // jobs posted together are announced one after another. A pet that has
+    // never announced any counts from when it was paired. While the pet is in
+    // quiet hours (X-Quiet-Hours: 1) nothing is handed over or marked
+    // announced: the jobs wait for the first sync after quiet hours, and a pet
+    // that was off gets the still-open ones when it comes back.
+    const MAX_NEW_JOBS = 5
     let hasNewJob = false
     let newJobTitle: string | null = null
     let newJobReward: number | null = null
-    
-    try {
-      let newestJob: { id: string; title: string; reward: number; created_at: string } | null = null
-      
-      // Check for newest group job (if user has any groups)
-      if (groupIds.length > 0) {
-        const { data: newestGroupJob } = await supabase
-          .from("posts")
+    let newJobs: { title: string; reward: number }[] = []
+    const shortTitle = (t: string) => (t.length > 25 ? t.substring(0, 23) + ".." : t)
+
+    const petInQuietHours = request.headers.get("x-quiet-hours") === "1"
+    if (!petInQuietHours) try {
+      const lastJobsSeen: string = device.last_jobs_seen_at ?? device.created_at
+      const openJobsSince = (q: any) =>
+        q
           .select("id, title, reward, created_at")
-          .in("group_id", groupIds)
           .eq("fixed", false)
           .eq("claimed", false)
           .is("deleted_at", null)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .single()
-        
-        if (newestGroupJob) {
-          newestJob = newestGroupJob
-        }
-      }
-      
-      // Check for newest job assigned directly to this user
-      const { data: newestAssignedJob } = await supabase
-        .from("posts")
-        .select("id, title, reward, created_at")
-        .eq("assigned_to", device.user_id)
-        .eq("fixed", false)
-        .eq("claimed", false)
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .single()
-      
-      // Use the more recent of the two (group job or assigned job)
-      if (newestAssignedJob) {
-        if (!newestJob || new Date(newestAssignedJob.created_at) > new Date(newestJob.created_at)) {
-          newestJob = newestAssignedJob
-        }
-      }
-      
-      if (newestJob) {
-        // Check if this job is newer than what device has seen. A pet that
-        // has never seen any counts from when it was paired, so a newly paired
-        // pet isn't told about a job posted weeks ago as if it were new.
-        const lastJobsSeen = device.last_jobs_seen_at ?? device.created_at
-        const jobCreatedAt = new Date(newestJob.created_at)
-        
-        if (!lastJobsSeen || jobCreatedAt > new Date(lastJobsSeen)) {
-          hasNewJob = true
-          // Truncate title to 25 chars for device display
-          newJobTitle = newestJob.title.length > 25 
-            ? newestJob.title.substring(0, 23) + ".."
-            : newestJob.title
-          newJobReward = newestJob.reward
-          console.log(`[Device Config] New job detected for device ${maskDeviceId(device.id)}: "${newJobTitle}" (${newJobReward} sats)`)
-          
-          // Mark this job as "seen" so we don't notify again on next poll
-          await supabase
-            .from("devices")
-            .update({ last_jobs_seen_at: newestJob.created_at })
-            .eq("id", device.id)
-        }
+          .gt("created_at", lastJobsSeen)
+          .order("created_at", { ascending: true })
+          .limit(MAX_NEW_JOBS)
+
+      const [groupRes, assignedRes] = await Promise.all([
+        groupIds.length > 0 ? openJobsSince(supabase.from("posts")).in("group_id", groupIds) : Promise.resolve({ data: [] }),
+        openJobsSince(supabase.from("posts")).eq("assigned_to", device.user_id),
+      ])
+      const byId = new Map<string, { id: string; title: string; reward: number; created_at: string }>()
+      for (const j of [...(groupRes.data || []), ...(assignedRes.data || [])]) byId.set(j.id, j)
+      const jobs = [...byId.values()]
+        .sort((x, y) => new Date(x.created_at).getTime() - new Date(y.created_at).getTime())
+        .slice(0, MAX_NEW_JOBS)
+
+      if (jobs.length > 0) {
+        newJobs = jobs.map((j) => ({ title: shortTitle(j.title), reward: j.reward }))
+        // Older firmware reads only these: the newest of the batch
+        const newest = jobs[jobs.length - 1]
+        hasNewJob = true
+        newJobTitle = shortTitle(newest.title)
+        newJobReward = newest.reward
+        console.log(`[Device Config] ${jobs.length} new job(s) for device ${maskDeviceId(device.id)}`)
+
+        // Announced up to the last one handed over
+        await supabase
+          .from("devices")
+          .update({ last_jobs_seen_at: newest.created_at })
+          .eq("id", device.id)
       }
     } catch (error) {
       console.warn("[Device Config] Error checking for new jobs:", error)
@@ -463,6 +448,7 @@ export async function GET(request: NextRequest) {
       hasNewJob: hasNewJob,
       newJobTitle: newJobTitle,
       newJobReward: newJobReward,
+      newJobs,
       openRooms,
     }
     

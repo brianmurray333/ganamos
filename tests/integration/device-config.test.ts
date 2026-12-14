@@ -217,6 +217,70 @@ describe('GET /api/device/config', () => {
     })
   })
 
+  describe('New job announcements', () => {
+    // Jobs assigned to the pet's owner, posted after the pet was paired
+    async function seedJobs(userId: string, titles: string[]) {
+      const admin = getServiceClient()
+      const base = Date.now() + 1000
+      for (let i = 0; i < titles.length; i++) {
+        const { error } = await admin.from('posts').insert({
+          title: titles[i],
+          description: titles[i],
+          reward: 1000 + i,
+          user_id: userId,
+          assigned_to: userId,
+          created_at: new Date(base + i * 1000).toISOString(),
+        })
+        if (error) throw error
+      }
+    }
+    function quietRequest(deviceId: string) {
+      return new NextRequest(`http://localhost:3000/api/device/config?deviceId=${deviceId}`, {
+        method: 'GET',
+        headers: { 'X-Quiet-Hours': '1' },
+      })
+    }
+
+    it('hands over every unannounced job, oldest first, once', async () => {
+      const { id: userId } = await seedUser()
+      const { id: deviceId } = await seedDevice(userId, { status: 'paired' })
+      await seedJobs(userId, ['First job', 'Second job', 'Third job'])
+
+      const data = await (await GET(createConfigRequest({ deviceId }))).json()
+      expect(data.config.newJobs.map((j: any) => j.title)).toEqual(['First job', 'Second job', 'Third job'])
+      expect(data.config.hasNewJob).toBe(true)
+      expect(data.config.newJobTitle).toBe('Third job')
+
+      const again = await (await GET(createConfigRequest({ deviceId }))).json()
+      expect(again.config.newJobs).toEqual([])
+      expect(again.config.hasNewJob).toBe(false)
+    })
+
+    it('holds jobs back while the pet is in quiet hours', async () => {
+      const { id: userId } = await seedUser()
+      const { id: deviceId } = await seedDevice(userId, { status: 'paired' })
+      await seedJobs(userId, ['Early job', 'Another early job'])
+
+      const quiet = await (await GET(quietRequest(deviceId))).json()
+      expect(quiet.config.newJobs).toEqual([])
+      expect(quiet.config.hasNewJob).toBe(false)
+
+      // after quiet hours both are still there to announce
+      const after = await (await GET(createConfigRequest({ deviceId }))).json()
+      expect(after.config.newJobs.map((j: any) => j.title)).toEqual(['Early job', 'Another early job'])
+    })
+
+    it('skips jobs that are done before the pet hears about them', async () => {
+      const { id: userId } = await seedUser()
+      const { id: deviceId } = await seedDevice(userId, { status: 'paired' })
+      await seedJobs(userId, ['Still open', 'Already fixed'])
+      await getServiceClient().from('posts').update({ fixed: true }).eq('title', 'Already fixed').eq('user_id', userId)
+
+      const data = await (await GET(createConfigRequest({ deviceId }))).json()
+      expect(data.config.newJobs.map((j: any) => j.title)).toEqual(['Still open'])
+    })
+  })
+
   describe('Balance and Coins Data', () => {
     it('should return sats and authoritative pet coins as separate balances', async () => {
       const { id: userId } = await seedUser({ balance: 12345, petCoins: 678 })
