@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { seedUser, seedDevice, seedConnectedAccount, queryOne } from './helpers/test-isolation'
-import { getAuthenticatedClient } from './helpers/db-client'
+import { getAuthenticatedClient, getServiceClient } from './helpers/db-client'
 
 const authState = vi.hoisted(() => ({ userId: null as string | null }))
 vi.mock('@supabase/auth-helpers-nextjs', async () => {
@@ -24,6 +24,7 @@ vi.mock('next/headers', () => ({ cookies: vi.fn(() => ({})) }))
 
 import { POST as reportGameTime } from '@/app/api/device/game-time/route'
 import { POST as setGameTime } from '@/app/api/family/game-time/route'
+import { quietHoursFor } from '@/lib/quiet-hours'
 
 const today = new Date().toISOString().slice(0, 10)
 
@@ -102,5 +103,29 @@ describe('game time', () => {
     expect(error).not.toBeNull()
     const { error: rpcError } = await client.rpc('ganamos_add_game_bonus' as any, { p_user_id: kid.id, p_day: today, p_minutes: 600 })
     expect(rpcError).not.toBeNull()
+  })
+
+  it('quiet hours default to 8pm-8am; a parent changes them for every pet in the family', async () => {
+    const { parent, kid, familyId } = await familyWithPet()
+    const admin = getServiceClient()
+    expect(await quietHoursFor(admin, kid.id)).toEqual({ startHour: 20, endHour: 8 })
+
+    authState.userId = parent.id
+    expect((await setTime({ familyId, action: 'quiet', startHour: 21, endHour: 7 })).status).toBe(200)
+    expect(await quietHoursFor(admin, kid.id)).toEqual({ startHour: 21, endHour: 7 })
+    expect(await quietHoursFor(admin, parent.id)).toEqual({ startHour: 21, endHour: 7 })
+
+    // equal hours turn them off
+    expect((await setTime({ familyId, action: 'quiet', startHour: 9, endHour: 9 })).status).toBe(200)
+    expect(await quietHoursFor(admin, kid.id)).toEqual({ startHour: 9, endHour: 9 })
+  })
+
+  it('a kid cannot change quiet hours, and hours must be 0-23', async () => {
+    const { parent, kid, familyId } = await familyWithPet()
+    authState.userId = kid.id
+    expect((await setTime({ familyId, action: 'quiet', startHour: 0, endHour: 23 })).status).toBe(403)
+    authState.userId = parent.id
+    expect((await setTime({ familyId, action: 'quiet', startHour: 24, endHour: 8 })).status).toBe(400)
+    expect((await setTime({ familyId, action: 'quiet', startHour: 20.5, endHour: 8 })).status).toBe(400)
   })
 })
