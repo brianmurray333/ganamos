@@ -90,6 +90,11 @@ interface ActiveFilters {
  * A pending fix shows its Review button; once approved the post is fixed and
  * leaves the feed; once sent back it's an open job again.
  */
+// Home fetched page 1 since the app (re)launched. The saved feed can be shown
+// at once, but a fresh launch always refreshes it: the cache only spares
+// refetching when switching back to Home within the same launch.
+let fetchedSinceLaunch = false
+
 function withLiveReviewState(
   post: Post,
   pending: Map<string, PendingReview>,
@@ -178,7 +183,7 @@ export default function DashboardPage() {
       clearCache()
       return
     }
-    if (isCacheFresh()) {
+    if (isCacheFresh() && fetchedSinceLaunch) {
       console.log("Using fresh cached data - skipping initial fetch")
       setPosts(cache.posts)
       setCurrentPage(cache.currentPage)
@@ -297,7 +302,7 @@ export default function DashboardPage() {
   const skipMountFetch = useRef<boolean | null>(null)
   if (skipMountFetch.current === null) {
     skipMountFetch.current =
-      cacheIsMine() && cache.posts.length > 0 && isCacheFresh() && storedFiltersKey() === filtersKey(cache.activeFilters)
+      fetchedSinceLaunch && cacheIsMine() && cache.posts.length > 0 && isCacheFresh() && storedFiltersKey() === filtersKey(cache.activeFilters)
   }
 
   useEffect(() => {
@@ -539,6 +544,7 @@ export default function DashboardPage() {
           setIsLoading(false)
           
           setCachedPosts(finalPosts, page, hasMorePages, filters, cacheOwner)
+          if (page === 1) fetchedSinceLaunch = true
           return
         }
       }

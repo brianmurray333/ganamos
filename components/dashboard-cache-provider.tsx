@@ -86,14 +86,16 @@ export function DashboardCacheProvider({ children }: { children: React.ReactNode
   }, [cache])
 
   const setCachedPosts = (posts: Post[], page: number, hasMore: boolean, filters: ActiveFilters | null, ownerId: string | null) => {
-    setCache({
+    // lastFetched is when page 1 (the newest posts) was fetched. Loading more
+    // pages keeps it: otherwise scrolling kept a stale first page "fresh".
+    setCache((prev) => ({
       posts,
       currentPage: page,
       hasMore,
       activeFilters: filters,
-      lastFetched: Date.now(),
+      lastFetched: page === 1 ? Date.now() : prev.ownerId === ownerId ? prev.lastFetched : null,
       ownerId,
-    })
+    }))
   }
 
   const clearCache = () => {
