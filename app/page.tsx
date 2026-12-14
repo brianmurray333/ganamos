@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation"
 import Image from "next/image"
 import { useAuth } from "@/components/auth-provider"
 import { useDashboardCache } from "@/components/dashboard-cache-provider"
+import { PullToRefresh } from "@/components/pull-to-refresh"
+import { POSTS_CHANGED_EVENT } from "@/lib/feed-events"
 import { Button } from "@/components/ui/button"
 import { PendingReviewsButton, usePendingReviews, type PendingReview } from "@/components/pending-reviews"
 import { PostCard } from "@/components/post-card"
@@ -117,6 +119,7 @@ export default function DashboardPage() {
     mainAccountProfile,
     activeUserId,
     accountResolved,
+    refreshProfile,
   } = useAuth()
   const switchMenu = useAccountSwitchMenu()
   const router = useRouter()
@@ -570,6 +573,35 @@ export default function DashboardPage() {
     fetchPosts(1, activeFilters, true)
   }, [viewerReady, cacheOwner, activeFilters, fetchPosts])
 
+  // Latest posts, for "N new jobs" after a pull to refresh
+  const postsRef = useRef(posts)
+  useEffect(() => {
+    postsRef.current = posts
+  }, [posts])
+
+  // Pull to refresh: page 1 again (and the balance), then say what's new
+  const handleRefresh = useCallback(async () => {
+    const before = new Set(postsRef.current.map((p) => p.id))
+    lastFetchedPage.current = 1
+    await Promise.all([fetchPosts(1, activeFilters, true), refreshProfile?.().catch(() => {})])
+    // let the new posts render before counting them
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const added = postsRef.current.filter((p) => !before.has(p.id)).length
+    return added > 0 ? `${added} new job${added === 1 ? "" : "s"}` : undefined
+  }, [fetchPosts, activeFilters, refreshProfile])
+
+  // A post was just created (here or on another screen): show it without
+  // waiting out the cache
+  useEffect(() => {
+    const onPostsChanged = () => {
+      if (!viewerReady || !initialDataLoaded.current) return
+      lastFetchedPage.current = 1
+      fetchPosts(1, activeFilters, true)
+    }
+    window.addEventListener(POSTS_CHANGED_EVENT, onPostsChanged)
+    return () => window.removeEventListener(POSTS_CHANGED_EVENT, onPostsChanged)
+  }, [viewerReady, activeFilters, fetchPosts])
+
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (!document.hidden && posts.length === 0 && !isLoading && user && initialDataLoaded.current) {
@@ -640,6 +672,7 @@ export default function DashboardPage() {
 
   return (
     <>
+      <PullToRefresh onRefresh={handleRefresh} disabled={isDesktop}>
       {/* Desktop: Side-by-side layout */}
       <div 
         data-testid="dashboard-loaded"
@@ -962,6 +995,7 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+      </PullToRefresh>
       
       {/* Donation Modal */}
       <DonationModal

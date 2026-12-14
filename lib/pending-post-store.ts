@@ -9,6 +9,7 @@
  */
 
 import { useSyncExternalStore } from "react"
+import { notifyPostsChanged } from "@/lib/feed-events"
 
 export interface PostDraftPerson {
   id: string
@@ -131,6 +132,7 @@ export function startPendingPost(
         if (!result.success) draftToRestore = draft
         emit()
       }
+      if (result.success) notifyPostsChanged()
       return result
     })
 
