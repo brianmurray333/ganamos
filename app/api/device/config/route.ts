@@ -341,7 +341,9 @@ export async function GET(request: NextRequest) {
     // After quiet hours the pet asks once for last night (X-Overnight:
     // start-end, unix seconds): overnightJobs counts the jobs posted then that
     // are still open, for its "Good morning" announcement. Those aren't
-    // announced again one by one.
+    // announced again one by one. X-Night-Seen is the posting time of the
+    // newest job the pet has already put on screen (an announcement, or the
+    // Jobs list); jobs up to then aren't counted again in the morning.
     const MAX_NEW_JOBS = 5
     // The cursor is a timestamp: a batch never stops inside a run of jobs
     // posted at the same instant (it runs to the end of the run instead), so
@@ -350,7 +352,7 @@ export async function GET(request: NextRequest) {
     let hasNewJob = false
     let newJobTitle: string | null = null
     let newJobReward: number | null = null
-    let newJobs: { title: string; reward: number }[] = []
+    let newJobs: { title: string; reward: number; at: string }[] = []
     const shortTitle = (t: string) => (t.length > 25 ? t.substring(0, 23) + ".." : t)
 
     // Last night's window, from the pet: sane and in the past few days only
@@ -364,6 +366,12 @@ export async function GET(request: NextRequest) {
         overnight = { start: new Date(start), end: new Date(end) }
       }
     }
+    // A posting time the pet got from us earlier: a plain ISO timestamp only
+    const seenHeader = request.headers.get("x-night-seen") ?? ""
+    const seenMs = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(seenHeader)
+      ? new Date(seenHeader).getTime()
+      : NaN
+    const nightSeen = overnight && Number.isFinite(seenMs) && seenMs >= overnight.start.getTime() ? seenHeader : null
     let overnightJobs: { count: number; sats: number } | undefined
     const inOvernight = (createdAt: string) => {
       if (!overnight) return false
@@ -381,11 +389,16 @@ export async function GET(request: NextRequest) {
           .is("deleted_at", null)
 
       if (overnight) {
+        // Posted during the night, after the newest one the pet already showed
+        const night = (q: any) => {
+          const fromStart = nightSeen ? q.gt("created_at", nightSeen) : q.gte("created_at", overnight!.start.toISOString())
+          return fromStart.lt("created_at", overnight!.end.toISOString())
+        }
         const [g, a] = await Promise.all([
           groupIds.length > 0
-            ? openJobs(supabase.from("posts")).in("group_id", groupIds).gte("created_at", overnight.start.toISOString()).lt("created_at", overnight.end.toISOString())
+            ? night(openJobs(supabase.from("posts")).in("group_id", groupIds))
             : Promise.resolve({ data: [] }),
-          openJobs(supabase.from("posts")).eq("assigned_to", device.user_id).gte("created_at", overnight.start.toISOString()).lt("created_at", overnight.end.toISOString()),
+          night(openJobs(supabase.from("posts")).eq("assigned_to", device.user_id)),
         ])
         const nightById = new Map<string, { reward: number }>()
         for (const j of [...(g.data || []), ...(a.data || [])]) nightById.set(j.id, j)
@@ -430,7 +443,7 @@ export async function GET(request: NextRequest) {
       }
 
       if (jobs.length > 0) {
-        newJobs = jobs.map((j) => ({ title: shortTitle(j.title), reward: j.reward }))
+        newJobs = jobs.map((j) => ({ title: shortTitle(j.title), reward: j.reward, at: j.created_at }))
         // Older firmware reads only these: the newest of the batch
         const newest = jobs[jobs.length - 1]
         hasNewJob = true
