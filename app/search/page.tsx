@@ -135,7 +135,8 @@ export default function SearchPage() {
             />
             <div className="flex justify-between text-xs text-muted-foreground mt-1">
               <span>{formatSatsValue(rewardRange[0])}</span>
-              <span>{formatSatsValue(rewardRange[1])}</span>
+              {/* The top of the slider is no upper limit: every reward amount */}
+              <span>{rewardRange[1] >= 10000 ? "Any amount" : `Up to ${formatSatsValue(rewardRange[1])}`}</span>
             </div>
           </div>
         </div>
