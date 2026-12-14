@@ -302,6 +302,42 @@ describe('GET /api/device/config', () => {
       expect(junk.config.overnightJobs).toEqual({ count: 2, sats: 5000 })
     })
 
+    it('sends each payment that arrived since the pet last looked, with its own reason', async () => {
+      const { id: userId } = await seedUser()
+      const { id: deviceId } = await seedDevice(userId, { status: 'paired' })
+      const admin = getServiceClient()
+      const pay = (memo: string, amount: number, at: number, extra: Record<string, unknown> = {}) =>
+        admin.from('transactions').insert({ user_id: userId, type: 'internal', status: 'completed', amount, memo, created_at: new Date(at).toISOString(), ...extra })
+      const t0 = Date.now() - 60_000
+      await pay('Fix reward earned: Old job', 1000, t0)
+
+      // First time: only where to start from, nothing to celebrate
+      const first = await (await GET(createConfigRequest({ deviceId }))).json()
+      expect(first.config.credits).toEqual([])
+      expect(typeof first.config.creditsCursor).toBe('string')
+
+      await pay('Fix reward earned: Clean up plate', 1500, t0 + 1000)
+      await pay('Transfer from Dad', 200, t0 + 2000)
+      await pay('Won Pickleball', 20, t0 + 3000)
+      await pay('Deposit to Ganamos!', 106683, t0 + 4000, { type: 'deposit' })
+      await pay('Fix reward earned: Pending', 900, t0 + 5000, { status: 'pending' })
+
+      const since = (cursor: string) =>
+        new NextRequest(`http://localhost:3000/api/device/config?deviceId=${deviceId}`, {
+          method: 'GET',
+          headers: { 'X-Credits-Since': cursor },
+        })
+      const next = await (await GET(since(first.config.creditsCursor))).json()
+      expect(next.config.credits.map((c: any) => [c.kind, c.title, c.amount])).toEqual([
+        ['fix', 'Clean up plate', 1500],
+        ['transfer', 'Dad', 200],
+        ['game', 'Won Pickleball', 20],
+      ])
+      // Each one only once
+      const again = await (await GET(since(next.config.creditsCursor))).json()
+      expect(again.config.credits).toEqual([])
+    })
+
     it('ignores a nonsense overnight window', async () => {
       const { id: userId } = await seedUser()
       const { id: deviceId } = await seedDevice(userId, { status: 'paired' })
