@@ -408,11 +408,15 @@ export async function GET(request: NextRequest) {
       ])
       const byId = new Map<string, { id: string; title: string; reward: number; created_at: string }>()
       for (const j of [...(groupRes.data || []), ...(assignedRes.data || [])]) byId.set(j.id, j)
+      // Postgres keeps microseconds but Date only milliseconds: keep the extra
+      // digits so jobs a few microseconds apart still sort in posting order
+      const timeKey = (ts: string) =>
+        new Date(ts).getTime() * 1000 + Number((ts.match(/\.\d{3}(\d{1,3})/)?.[1] ?? "").padEnd(3, "0"))
       const sorted = [...byId.values()].sort(
-        (x, y) => new Date(x.created_at).getTime() - new Date(y.created_at).getTime() || x.id.localeCompare(y.id),
+        (x, y) => timeKey(x.created_at) - timeKey(y.created_at) || x.id.localeCompare(y.id),
       )
       let cut = Math.min(MAX_NEW_JOBS, sorted.length)
-      while (cut < sorted.length && sorted[cut].created_at === sorted[cut - 1].created_at) cut++
+      while (cut < sorted.length && timeKey(sorted[cut].created_at) === timeKey(sorted[cut - 1].created_at)) cut++
       const batch = sorted.slice(0, cut)
       // The overnight ones are in the morning summary instead
       const jobs = batch.filter((j) => !inOvernight(j.created_at))
