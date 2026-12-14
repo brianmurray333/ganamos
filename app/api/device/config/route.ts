@@ -260,6 +260,67 @@ export async function GET(request: NextRequest) {
       console.warn("Could not fetch last transaction message:", error)
     }
     
+    // Sats that arrived, one entry per payment, so the pet can show each with
+    // its own amount and reason (rather than guessing from a balance change).
+    // The pet sends the posting time of the newest one it has (X-Credits-Since);
+    // without it (first time) it gets only the cursor, nothing to celebrate.
+    // Only recent ones: a pet that was off for weeks doesn't replay them all.
+    const MAX_CREDITS = 5
+    const CREDIT_MAX_AGE_MS = 3 * 24 * 3600 * 1000
+    let credits: { amount: number; kind: string; title: string; at: string }[] = []
+    let creditsCursor: string | null = null
+    try {
+      const sinceHeader = request.headers.get("x-credits-since") ?? ""
+      const since = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(sinceHeader)
+        ? sinceHeader
+        : null
+      const incoming = () =>
+        supabase
+          .from("transactions")
+          .select("id, amount, memo, created_at")
+          .eq("user_id", device.user_id)
+          .eq("type", "internal")
+          .eq("status", "completed")
+          .gt("amount", 0)
+      if (!since) {
+        const { data } = await incoming().order("created_at", { ascending: false }).limit(1)
+        creditsCursor = data?.[0]?.created_at ?? new Date().toISOString()
+      } else {
+        const floor = new Date(Date.now() - CREDIT_MAX_AGE_MS).toISOString()
+        const from = new Date(since).getTime() > Date.now() - CREDIT_MAX_AGE_MS ? since : floor
+        const { data } = await incoming()
+          .gt("created_at", from)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .limit(MAX_CREDITS + 20)
+        const rows = data || []
+        // Never stop inside a run of payments made at the same instant
+        let cut = Math.min(MAX_CREDITS, rows.length)
+        while (cut < rows.length && rows[cut].created_at === rows[cut - 1].created_at) cut++
+        const batch = rows.slice(0, cut)
+        creditsCursor = batch.length ? batch[batch.length - 1].created_at : since
+        credits = batch.map((t) => {
+          const memo = String(t.memo ?? "").trim()
+          let kind = "other"
+          let title = memo
+          if (memo.startsWith("Fix reward earned")) {
+            kind = "fix"
+            title = memo.replace(/^Fix reward earned(:| \(agent-approved\))?/, "").trim()
+          } else if (memo.startsWith("Transfer from")) {
+            kind = "transfer"
+            title = memo.replace("Transfer from", "").trim()
+          } else if (/^(Won |Bet returned|Pickleball wager)/.test(memo)) {
+            kind = "game" // the game already showed it
+          } else if (memo.startsWith("Refund for")) {
+            kind = "refund"
+          }
+          return { amount: Number(t.amount) || 0, kind, title: title.slice(0, 40), at: t.created_at }
+        })
+      }
+    } catch (error) {
+      console.warn("[Device Config] Could not fetch incoming payments:", error)
+    }
+
     // Parse rejection post title from rejection_message if present
     // Rejection messages are formatted like: '"[post title]" was rejected'
     let rejectionPostTitle = ""
@@ -518,6 +579,7 @@ export async function GET(request: NextRequest) {
       newJobReward: newJobReward,
       newJobs,
       ...(overnightJobs ? { overnightJobs } : {}),
+      ...(creditsCursor ? { credits, creditsCursor } : {}),
       openRooms,
     }
     
