@@ -343,6 +343,10 @@ export async function GET(request: NextRequest) {
     // are still open, for its "Good morning" announcement. Those aren't
     // announced again one by one.
     const MAX_NEW_JOBS = 5
+    // The cursor is a timestamp: a batch never stops inside a run of jobs
+    // posted at the same instant (it runs to the end of the run instead), so
+    // the next sync's "after this time" can't skip the rest of that run
+    const TIE_SLACK = 20
     let hasNewJob = false
     let newJobTitle: string | null = null
     let newJobReward: number | null = null
@@ -395,7 +399,8 @@ export async function GET(request: NextRequest) {
         openJobs(q)
           .gt("created_at", lastJobsSeen)
           .order("created_at", { ascending: true })
-          .limit(MAX_NEW_JOBS)
+          .order("id", { ascending: true })
+          .limit(MAX_NEW_JOBS + TIE_SLACK)
 
       const [groupRes, assignedRes] = await Promise.all([
         groupIds.length > 0 ? openJobsSince(supabase.from("posts")).in("group_id", groupIds) : Promise.resolve({ data: [] }),
@@ -403,9 +408,16 @@ export async function GET(request: NextRequest) {
       ])
       const byId = new Map<string, { id: string; title: string; reward: number; created_at: string }>()
       for (const j of [...(groupRes.data || []), ...(assignedRes.data || [])]) byId.set(j.id, j)
-      const batch = [...byId.values()]
-        .sort((x, y) => new Date(x.created_at).getTime() - new Date(y.created_at).getTime())
-        .slice(0, MAX_NEW_JOBS)
+      // Postgres keeps microseconds but Date only milliseconds: keep the extra
+      // digits so jobs a few microseconds apart still sort in posting order
+      const timeKey = (ts: string) =>
+        new Date(ts).getTime() * 1000 + Number((ts.match(/\.\d{3}(\d{1,3})/)?.[1] ?? "").padEnd(3, "0"))
+      const sorted = [...byId.values()].sort(
+        (x, y) => timeKey(x.created_at) - timeKey(y.created_at) || x.id.localeCompare(y.id),
+      )
+      let cut = Math.min(MAX_NEW_JOBS, sorted.length)
+      while (cut < sorted.length && timeKey(sorted[cut].created_at) === timeKey(sorted[cut - 1].created_at)) cut++
+      const batch = sorted.slice(0, cut)
       // The overnight ones are in the morning summary instead
       const jobs = batch.filter((j) => !inOvernight(j.created_at))
 
