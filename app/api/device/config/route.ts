@@ -334,10 +334,14 @@ export async function GET(request: NextRequest) {
     // them, posted after the last one this pet announced. All of them, oldest
     // first (up to MAX_NEW_JOBS per sync; the rest come next sync), so three
     // jobs posted together are announced one after another. A pet that has
-    // never announced any counts from when it was paired. While the pet is in
-    // quiet hours (X-Quiet-Hours: 1) nothing is handed over or marked
-    // announced: the jobs wait for the first sync after quiet hours, and a pet
-    // that was off gets the still-open ones when it comes back.
+    // never announced any counts from when it was paired. During quiet hours
+    // they're handed over too: the pet shows them silently if someone is
+    // looking, and doesn't wake its screen otherwise.
+    //
+    // After quiet hours the pet asks once for last night (X-Overnight:
+    // start-end, unix seconds): overnightJobs counts the jobs posted then that
+    // are still open, for its "Good morning" announcement. Those aren't
+    // announced again one by one.
     const MAX_NEW_JOBS = 5
     let hasNewJob = false
     let newJobTitle: string | null = null
@@ -345,15 +349,50 @@ export async function GET(request: NextRequest) {
     let newJobs: { title: string; reward: number }[] = []
     const shortTitle = (t: string) => (t.length > 25 ? t.substring(0, 23) + ".." : t)
 
-    const petInQuietHours = request.headers.get("x-quiet-hours") === "1"
-    if (!petInQuietHours) try {
+    // Last night's window, from the pet: sane and in the past few days only
+    let overnight: { start: Date; end: Date } | null = null
+    const overnightHeader = request.headers.get("x-overnight")?.match(/^(\d{9,11})-(\d{9,11})$/)
+    if (overnightHeader) {
+      const start = Number(overnightHeader[1]) * 1000
+      const end = Number(overnightHeader[2]) * 1000
+      const nowMs = Date.now()
+      if (start < end && end - start <= 24 * 3600 * 1000 && end <= nowMs + 5 * 60 * 1000 && end >= nowMs - 3 * 24 * 3600 * 1000) {
+        overnight = { start: new Date(start), end: new Date(end) }
+      }
+    }
+    let overnightJobs: { count: number; sats: number } | undefined
+    const inOvernight = (createdAt: string) => {
+      if (!overnight) return false
+      const t = new Date(createdAt).getTime()
+      return t >= overnight.start.getTime() && t < overnight.end.getTime()
+    }
+
+    try {
       const lastJobsSeen: string = device.last_jobs_seen_at ?? device.created_at
-      const openJobsSince = (q: any) =>
+      const openJobs = (q: any) =>
         q
           .select("id, title, reward, created_at")
           .eq("fixed", false)
           .eq("claimed", false)
           .is("deleted_at", null)
+
+      if (overnight) {
+        const [g, a] = await Promise.all([
+          groupIds.length > 0
+            ? openJobs(supabase.from("posts")).in("group_id", groupIds).gte("created_at", overnight.start.toISOString()).lt("created_at", overnight.end.toISOString())
+            : Promise.resolve({ data: [] }),
+          openJobs(supabase.from("posts")).eq("assigned_to", device.user_id).gte("created_at", overnight.start.toISOString()).lt("created_at", overnight.end.toISOString()),
+        ])
+        const nightById = new Map<string, { reward: number }>()
+        for (const j of [...(g.data || []), ...(a.data || [])]) nightById.set(j.id, j)
+        overnightJobs = {
+          count: nightById.size,
+          sats: [...nightById.values()].reduce((sum, j) => sum + (Number(j.reward) || 0), 0),
+        }
+      }
+
+      const openJobsSince = (q: any) =>
+        openJobs(q)
           .gt("created_at", lastJobsSeen)
           .order("created_at", { ascending: true })
           .limit(MAX_NEW_JOBS)
@@ -364,9 +403,19 @@ export async function GET(request: NextRequest) {
       ])
       const byId = new Map<string, { id: string; title: string; reward: number; created_at: string }>()
       for (const j of [...(groupRes.data || []), ...(assignedRes.data || [])]) byId.set(j.id, j)
-      const jobs = [...byId.values()]
+      const batch = [...byId.values()]
         .sort((x, y) => new Date(x.created_at).getTime() - new Date(y.created_at).getTime())
         .slice(0, MAX_NEW_JOBS)
+      // The overnight ones are in the morning summary instead
+      const jobs = batch.filter((j) => !inOvernight(j.created_at))
+
+      if (batch.length > 0) {
+        // Announced up to the last one looked at (overnight ones included)
+        await supabase
+          .from("devices")
+          .update({ last_jobs_seen_at: batch[batch.length - 1].created_at })
+          .eq("id", device.id)
+      }
 
       if (jobs.length > 0) {
         newJobs = jobs.map((j) => ({ title: shortTitle(j.title), reward: j.reward }))
@@ -376,12 +425,6 @@ export async function GET(request: NextRequest) {
         newJobTitle = shortTitle(newest.title)
         newJobReward = newest.reward
         console.log(`[Device Config] ${jobs.length} new job(s) for device ${maskDeviceId(device.id)}`)
-
-        // Announced up to the last one handed over
-        await supabase
-          .from("devices")
-          .update({ last_jobs_seen_at: newest.created_at })
-          .eq("id", device.id)
       }
     } catch (error) {
       console.warn("[Device Config] Error checking for new jobs:", error)
@@ -449,6 +492,7 @@ export async function GET(request: NextRequest) {
       newJobTitle: newJobTitle,
       newJobReward: newJobReward,
       newJobs,
+      ...(overnightJobs ? { overnightJobs } : {}),
       openRooms,
     }
     

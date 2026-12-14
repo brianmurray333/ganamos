@@ -234,12 +234,6 @@ describe('GET /api/device/config', () => {
         if (error) throw error
       }
     }
-    function quietRequest(deviceId: string) {
-      return new NextRequest(`http://localhost:3000/api/device/config?deviceId=${deviceId}`, {
-        method: 'GET',
-        headers: { 'X-Quiet-Hours': '1' },
-      })
-    }
 
     it('hands over every unannounced job, oldest first, once', async () => {
       const { id: userId } = await seedUser()
@@ -256,18 +250,37 @@ describe('GET /api/device/config', () => {
       expect(again.config.hasNewJob).toBe(false)
     })
 
-    it('holds jobs back while the pet is in quiet hours', async () => {
+    it('morning summary: counts overnight jobs still open, and doesn\'t repeat them one by one', async () => {
       const { id: userId } = await seedUser()
       const { id: deviceId } = await seedDevice(userId, { status: 'paired' })
-      await seedJobs(userId, ['Early job', 'Another early job'])
+      const admin = getServiceClient()
+      const nightStart = Date.now() + 1000
+      const insert = (title: string, reward: number, at: number, extra: Record<string, unknown> = {}) =>
+        admin.from('posts').insert({ title, description: title, reward, user_id: userId, assigned_to: userId, created_at: new Date(at).toISOString(), ...extra })
+      await insert('Night job A', 2000, nightStart + 1000)
+      await insert('Night job B', 3000, nightStart + 2000)
+      await insert('Night job fixed', 9000, nightStart + 3000, { fixed: true })
+      const nightEnd = nightStart + 10_000
+      await insert('Morning job', 500, nightEnd + 1000)
 
-      const quiet = await (await GET(quietRequest(deviceId))).json()
-      expect(quiet.config.newJobs).toEqual([])
-      expect(quiet.config.hasNewJob).toBe(false)
+      const request = new NextRequest(`http://localhost:3000/api/device/config?deviceId=${deviceId}`, {
+        method: 'GET',
+        headers: { 'X-Overnight': `${Math.floor(nightStart / 1000)}-${Math.ceil(nightEnd / 1000)}` },
+      })
+      const data = await (await GET(request)).json()
+      expect(data.config.overnightJobs).toEqual({ count: 2, sats: 5000 })
+      expect(data.config.newJobs.map((j: any) => j.title)).toEqual(['Morning job'])
+    })
 
-      // after quiet hours both are still there to announce
-      const after = await (await GET(createConfigRequest({ deviceId }))).json()
-      expect(after.config.newJobs.map((j: any) => j.title)).toEqual(['Early job', 'Another early job'])
+    it('ignores a nonsense overnight window', async () => {
+      const { id: userId } = await seedUser()
+      const { id: deviceId } = await seedDevice(userId, { status: 'paired' })
+      const request = new NextRequest(`http://localhost:3000/api/device/config?deviceId=${deviceId}`, {
+        method: 'GET',
+        headers: { 'X-Overnight': '2000000000-1000000000' },
+      })
+      const data = await (await GET(request)).json()
+      expect(data.config.overnightJobs).toBeUndefined()
     })
 
     it('skips jobs that are done before the pet hears about them', async () => {
