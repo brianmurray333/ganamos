@@ -23,7 +23,7 @@ import { reverseGeocode } from "@/lib/geocoding"
 import { uploadImage, generateImagePath, isBase64Image } from "@/lib/storage"
 // Add the new server actions to imports
 import { markPostFixedAnonymouslyAction, submitAnonymousFixForReviewAction, submitLoggedInFixForReviewAction, closeIssueAction, deletePostAction, recordDeviceRejectionAction } from "@/app/actions/post-actions"
-import { Clock, MoreHorizontal, PawPrint, Share, User, X } from "lucide-react"
+import { Clock, Lock, MoreHorizontal, PawPrint, Share, User, X } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { POSTS_CHANGED_EVENT, markFixWithdrawnHere, refreshPendingReviews } from "@/components/pending-reviews"
 import { LightningInvoiceModal } from "@/components/lightning-invoice-modal"
@@ -1453,6 +1453,15 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   // Deadlines only matter while a post is open
   const canEditDeadline = !!isOriginalPoster && !!post && !post.fixed && !post.deleted_at
 
+  // On the photo: which group a group's job belongs to (only its members see it)
+  const groupName: string | null = (post as any)?.group?.name ?? null
+  const groupPill = groupName ? (
+    <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[75%] items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-sm">
+      <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span className="truncate">{groupName}</span>
+    </div>
+  ) : null
+
   // Header "⋯" menu: Share, plus rarely used actions like the deadline. When
   // Share is the only action (anyone but the poster), it's just a Share button.
   const renderMoreMenu = (buttonClassName: string) =>
@@ -2286,6 +2295,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                     className="object-cover"
                   />
                 )}
+                {groupPill}
               </div>
               <div className="p-3 bg-green-50 dark:bg-green-950/20 rounded-lg border border-green-200 dark:border-green-800">
                 <p className="text-sm font-medium mb-1">Proof of completion:</p>
@@ -2320,6 +2330,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                   <div className="absolute top-2 left-2">
                     <span className="bg-black/50 text-white text-xs px-2 py-1 rounded">Before</span>
                   </div>
+                  {groupPill}
                 </div>
               </div>
               <div>
@@ -2417,6 +2428,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                 fill
                 className="object-cover"
               />
+              {groupPill}
               {/* Action buttons overlaid on top-right */}
               <div className="absolute top-2 right-2 flex gap-2">
                 {renderMoreMenu("bg-black/50 hover:bg-black/70 text-white border-0 p-2")}
