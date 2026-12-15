@@ -238,11 +238,30 @@ export function PendingReviewsProvider({ children }: { children: React.ReactNode
       if (!reviewError && toReview) {
         // A group admin can't review a fix they submitted on someone else's
         // post (the server blocks it), so don't list it as theirs to review
-        const list = (toReview as PendingReview[]).filter(
+        let list = (toReview as PendingReview[]).filter(
           (r) => r.submitted_fix_by_id !== viewerId || r.user_id === viewerId
         )
+        // Only fixes this account could actually approve (the server's own
+        // rule: e.g. an admin can't pay their own kid on someone else's job).
+        // If the check fails, the list stays as it was; the server still
+        // decides on approval.
+        if (list.length) {
+          const actingFor = user?.id && viewerId !== user.id ? viewerId : null
+          const { data: approvable, error: approvableError } = await supabase.rpc("ganamos_reviewable_posts" as any, {
+            p_post_ids: list.map((r) => r.id),
+            p_acting_for: actingFor,
+          })
+          if (stale()) return
+          if (!approvableError && Array.isArray(approvable)) {
+            const ok = new Set((approvable as unknown[]).map((x: any) => (typeof x === "string" ? x : x?.ganamos_reviewable_posts ?? x?.id)))
+            list = list.filter((r) => ok.has(r.id))
+          }
+        }
         const listIds = new Set(list.map((r) => r.id))
-        const left = [...lastReviewIds.current].filter((id) => !listIds.has(id))
+        // "Left review" means no longer awaiting review at all, not just
+        // hidden from this account
+        const stillPending = new Set((toReview as PendingReview[]).map((r) => r.id))
+        const left = [...lastReviewIds.current].filter((id) => !listIds.has(id) && !stillPending.has(id))
         lastReviewIds.current = listIds
         if (left.length) {
           const { data: outcomes } = await supabase.from("posts").select("id, fixed").in("id", left)
@@ -347,7 +366,7 @@ export function PendingReviewsProvider({ children }: { children: React.ReactNode
     } finally {
       if (inFlight.current === viewerId) inFlight.current = null
     }
-  }, [viewerId, supabase, router])
+  }, [viewerId, user?.id, supabase, router])
 
   useEffect(() => {
     if (!viewerId) return

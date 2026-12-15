@@ -643,7 +643,7 @@ describe('self-dealing approvals are blocked', () => {
       const service = getServiceClient() as any
       const access = await authorizePostReview(service, reviewerId, { user_id: ownerId, group_id: groupId }, actingForId)
       expect(access.allowed).toBe(true)
-      expect(await isSelfDealingReview(service, reviewerId, access, fixerId)).toBe(c.blocked)
+      expect(await isSelfDealingReview(service, reviewerId, access, fixerId, ownerId)).toBe(c.blocked)
     })
   }
 
