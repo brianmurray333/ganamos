@@ -141,14 +141,16 @@ export default function DashboardPage() {
   const viewerReady = sessionLoaded && accountResolved
   const cacheIsMine = () => viewerReady && cache.ownerId !== undefined && cache.ownerId === cacheOwner
   const [currentLocation, setCurrentLocation] = useState(getCurrentLocation())
-  const [posts, setPosts] = useState<Post[]>(() => (cacheIsMine() ? cache.posts : []))
+  // Back on Home within the app: the cached feed straight away. On a fresh
+  // launch it waits for the live feed instead (see showingSavedFeed).
+  const [posts, setPosts] = useState<Post[]>(() => (fetchedSinceLaunch && cacheIsMine() ? cache.posts : []))
   // Viewer the shown (or loading) page-1 feed belongs to; undefined = none yet
   const fetchedViewer = useRef<string | null | undefined>(cacheIsMine() ? cacheOwner : undefined)
   // Each fetch takes a token; only the latest one may apply its results
   const fetchToken = useRef(0)
   // Returning to Home with fresh cached posts: render them immediately (no
   // skeleton, and the header doesn't drop back to its placeholder pill).
-  const [isLoading, setIsLoading] = useState(() => !(cacheIsMine() && cache.posts.length > 0 && isCacheFresh()))
+  const [isLoading, setIsLoading] = useState(() => !(fetchedSinceLaunch && cacheIsMine() && cache.posts.length > 0 && isCacheFresh()))
   const supabase = createBrowserSupabaseClient()
 
   const [currentPage, setCurrentPage] = useState(cache.currentPage)
@@ -174,6 +176,29 @@ export default function DashboardPage() {
   
   const fetchingPosts = useRef(false)
 
+  // Launch with a feed saved last time: it's held back while the live feed
+  // loads behind the launch splash, and shown only if that takes too long.
+  // If the saved one was shown, the live one cross-fades in (only when it
+  // differs) and jobs that weren't there before slide in.
+  const showingSavedFeed = useRef(false)
+  const livePage1Applied = useRef(false)
+  const savedFeedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Latest posts (for the swap above and "N new jobs" after a pull to refresh)
+  const postsRef = useRef<Post[]>(posts)
+  useEffect(() => {
+    postsRef.current = posts
+  }, [posts])
+  const cacheOwnerNow = useRef(cacheOwner)
+  cacheOwnerNow.current = cacheOwner
+  // "hidden": the live feed was just swapped in, invisible for a frame;
+  // "in": fading up. Swapping at once (no delay) leaves no window in which
+  // the next page could start loading before page 1 is applied.
+  const [feedFade, setFeedFade] = useState<"none" | "hidden" | "in">("none")
+  const [arrivedIds, setArrivedIds] = useState<Set<string>>(() => new Set())
+  useEffect(() => () => {
+    if (savedFeedTimer.current) clearTimeout(savedFeedTimer.current)
+  }, [])
+
   // Initialize from cache on mount
   useEffect(() => {
     if (cacheInitialized.current || cache.posts.length === 0 || !viewerReady) return
@@ -195,14 +220,24 @@ export default function DashboardPage() {
       cacheInitialized.current = true
       return
     }
-    // Older feed saved from a previous launch: show it right away (no
-    // skeleton) while the normal fetch refreshes it, as long as it was fetched
-    // with the same filters and nothing newer has arrived yet.
+    // Older feed saved from a previous launch (same filters): the normal
+    // fetch refreshes it. Wait for that behind the launch splash, and show the
+    // saved one only if it's still coming about 1.6 s into the launch (the
+    // splash gives up at 2.5 s), so the first thing seen is the live feed.
     cacheInitialized.current = true
     if (storedFiltersKey() === filtersKey(cache.activeFilters)) {
-      setPosts(prev => (prev.length > 0 ? prev : cache.posts))
-      setHasMore(cache.hasMore)
-      setIsLoading(false)
+      const saved = cache
+      const savedFor = cacheOwner
+      const wait = Math.max(0, 1600 - (typeof performance !== "undefined" ? performance.now() : 0))
+      savedFeedTimer.current = setTimeout(() => {
+        savedFeedTimer.current = null
+        // Never another account's feed: the viewer may have switched meanwhile
+        if (livePage1Applied.current || savedFor !== cacheOwnerNow.current || saved.ownerId !== savedFor) return
+        showingSavedFeed.current = true
+        setPosts(prev => (prev.length > 0 ? prev : saved.posts))
+        setHasMore(saved.hasMore)
+        setIsLoading(false)
+      }, wait)
     }
   }, [cache, isCacheFresh, viewerReady, cacheOwner])
 
@@ -526,7 +561,29 @@ export default function DashboardPage() {
           
           let finalPosts: typeof data = data
 
-          setPosts(prev => {
+          if (page === 1) {
+            livePage1Applied.current = true
+            if (savedFeedTimer.current) {
+              clearTimeout(savedFeedTimer.current)
+              savedFeedTimer.current = null
+            }
+          }
+          if (page === 1 && showingSavedFeed.current) {
+            // The saved feed is on screen: swap to the live one gently, and
+            // not at all when it's the same list
+            showingSavedFeed.current = false
+            const before = postsRef.current
+            const same = before.length === data.length && before.every((p, i) => p.id === data[i].id)
+            if (same) {
+              setPosts(data)
+            } else {
+              const known = new Set(before.map(p => p.id))
+              setArrivedIds(new Set(data.filter(p => !known.has(p.id)).map(p => p.id)))
+              setPosts(data)
+              setFeedFade("hidden")
+              requestAnimationFrame(() => requestAnimationFrame(() => setFeedFade("in")))
+            }
+          } else setPosts(prev => {
             if (page === 1) {
               finalPosts = data
               console.log('Setting posts to new data (page 1)')
@@ -574,6 +631,11 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!viewerReady || !activeFilters || !initialDataLoaded.current) return
     if (fetchedViewer.current === cacheOwner) return
+    if (savedFeedTimer.current) {
+      clearTimeout(savedFeedTimer.current)
+      savedFeedTimer.current = null
+    }
+    showingSavedFeed.current = false
     setPosts([])
     setCurrentPage(1)
     setHasMore(true)
@@ -581,11 +643,6 @@ export default function DashboardPage() {
     fetchPosts(1, activeFilters, true)
   }, [viewerReady, cacheOwner, activeFilters, fetchPosts])
 
-  // Latest posts, for "N new jobs" after a pull to refresh
-  const postsRef = useRef(posts)
-  useEffect(() => {
-    postsRef.current = posts
-  }, [posts])
 
   // Pull to refresh: page 1 again (and the balance), then say what's new
   const handleRefresh = useCallback(async () => {
@@ -861,7 +918,12 @@ export default function DashboardPage() {
           <div className="hidden lg:block pt-4"></div>
 
           <div className="w-full flex justify-center lg:block">
-            <div className="relative w-full max-w-md lg:max-w-none pb-20 lg:pb-8 px-4" data-launch-feed>
+            <div
+              className={`relative w-full max-w-md lg:max-w-none pb-20 lg:pb-8 px-4 ${
+                feedFade === "hidden" ? "opacity-0" : feedFade === "in" ? "opacity-100 transition-opacity duration-200" : ""
+              }`}
+              data-launch-feed
+            >
               {/* Feed content */}
           {posts.length === 0 && isLoading ? (
             <div className="space-y-phi-4">
@@ -913,11 +975,15 @@ export default function DashboardPage() {
                     const shown = withLiveReviewState(post, pendingReviewById, resolvedReviews, pendingReviewsLoaded)
                     if (!shown) return null
                     return (
-                      <PostCard
+                      <div
                         key={post.id}
-                        post={shown}
-                        reviewable={!!(activeUserId || user?.id) && (post.user_id || post.userId) === (activeUserId || user?.id)}
-                      />
+                        className={arrivedIds.has(post.id) ? "animate-in fade-in slide-in-from-top-2 duration-300" : undefined}
+                      >
+                        <PostCard
+                          post={shown}
+                          reviewable={!!(activeUserId || user?.id) && (post.user_id || post.userId) === (activeUserId || user?.id)}
+                        />
+                      </div>
                     )
                   })}
                   {/* Infinite scroll sentinel */}
