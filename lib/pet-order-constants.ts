@@ -1,6 +1,6 @@
 // Satoshi Pet pricing constants (in sats)
-export const PET_DEVICE_LIST_PRICE_SATS = 49000
-export const PET_DEVICE_PREORDER_PRICE_SATS = 40000
+export const PET_DEVICE_LIST_PRICE_SATS = 120000
+export const PET_DEVICE_PREORDER_PRICE_SATS = 100000
 
 // Whether new orders are pre-orders (and get pre-order pricing). Decided on the
 // server only: createPetOrder reads this, the client never sends it.
@@ -25,8 +25,8 @@ export function preorderShipEstimateText(): string {
 
 // Flat US shipping, in sats. These are not pegged to USD: their dollar value
 // moves with the BTC price.
-export const SHIPPING_BASE_SATS = 5000
-export const SHIPPING_AK_HI_SATS = 8000 // Alaska/Hawaii
+export const SHIPPING_BASE_SATS = 12000
+export const SHIPPING_AK_HI_SATS = 22000 // Alaska/Hawaii
 
 // Lightning invoice lifetime. Must match the expiry createInvoice() sets in lib/lightning.ts.
 export const PET_INVOICE_EXPIRY_SECONDS = 3600
