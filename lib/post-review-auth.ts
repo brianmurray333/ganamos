@@ -112,7 +112,9 @@ export function logParentReview(
  * group (directly, or while switched to an admin child) must not pay a post
  * owner's reward to themselves or to one of their own children. Owners (and
  * parents switched to the owning child) are spending their own family's
- * reward, so they may approve anyone. An anonymous fix (no fixer account) counts as a conflict
+ * reward, so they may approve anyone. Paying the owner's own child isn't
+ * self-dealing either (the owner's money to the owner's kid): co-parents,
+ * who share their kids, may approve each other's jobs for them. An anonymous fix (no fixer account) counts as a conflict
  * for admin-derived reviewers, since they could have submitted it logged out.
  * Mirrored in SQL by public.ganamos_review_is_self_dealing.
  *
@@ -124,13 +126,15 @@ export async function isSelfDealingReview(
   admin: SupabaseClient,
   sessionUserId: string,
   access: PostReviewAccess,
-  fixerId: string | null | undefined
+  fixerId: string | null | undefined,
+  ownerId?: string | null
 ): Promise<boolean> {
   if (!access.allowed) return true
   if (access.via === "owner" || access.via === "parent_of_owner") return false
   // An anonymous fix could have been submitted by the reviewer logged out
   if (!fixerId) return true
   if (fixerId === sessionUserId) return true
+  if (access.actingForUserId && fixerId === access.actingForUserId) return true
   const { data, error } = await admin
     .from("connected_accounts")
     .select("connected_user_id")
@@ -138,5 +142,15 @@ export async function isSelfDealingReview(
     .eq("connected_user_id", fixerId)
     .limit(1)
   if (error) return true
-  return !!data?.length
+  if (!data?.length) return false
+  // The reviewer's own kid: fine only if it's the owner's kid too
+  if (!ownerId) return true
+  const { data: ownerKid, error: ownerError } = await admin
+    .from("connected_accounts")
+    .select("connected_user_id")
+    .eq("primary_user_id", ownerId)
+    .eq("connected_user_id", fixerId)
+    .limit(1)
+  if (ownerError) return true
+  return !ownerKid?.length
 }

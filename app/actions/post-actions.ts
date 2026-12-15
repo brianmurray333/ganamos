@@ -2038,7 +2038,7 @@ export async function createFixRewardAction(params: {
       }
       // SECURITY: an admin (or admin's parent) can't approve a fix by
       // themselves or their own child on someone else's post
-      if (await isSelfDealingReview(admin, user.id, reviewAccess, designatedFixer)) {
+      if (await isSelfDealingReview(admin, user.id, reviewAccess, designatedFixer, post.user_id)) {
         console.error('SECURITY ALERT: Self-dealing fix approval blocked', { postId, reviewerId: user.id, fixerId: designatedFixer, via: reviewAccess.allowed ? reviewAccess.via : null })
         return { success: false, error: await selfDealingMessage(admin, user.id, post.user_id) }
       }
@@ -2294,7 +2294,7 @@ export async function closeIssueAction(
 
     // SECURITY: an admin (or admin's parent) can't name themselves or their own
     // child as the fixer to collect the reward on someone else's post
-    if (fixerProfile && (await isSelfDealingReview(createAdminClient(), user.id, closeAccess, fixerProfile.id))) {
+    if (fixerProfile && (await isSelfDealingReview(createAdminClient(), user.id, closeAccess, fixerProfile.id, post.user_id))) {
       console.error('SECURITY ALERT: Self-dealing issue close blocked', { postId, reviewerId: user.id, fixerId: fixerProfile.id, via: closeAccess.allowed ? closeAccess.via : null })
       return { success: false, error: await selfDealingMessage(createAdminClient(), user.id, post.user_id) }
     }
