@@ -165,7 +165,14 @@ AS $function$
   WHERE p.id = ANY(p_post_ids)
     AND p.under_review AND NOT p.fixed AND p.deleted_at IS NULL
     AND public.ganamos_can_review_post(p.user_id, p.group_id, p_acting_for)
-    AND NOT public.ganamos_review_is_self_dealing(p.user_id, p.submitted_fix_by_id, p_acting_for)
+    -- submitted_fix_by_id is text; anything that isn't a uuid counts as no
+    -- fixer (an anonymous fix), which the check treats as self-dealing: hidden
+    AND NOT public.ganamos_review_is_self_dealing(
+      p.user_id,
+      CASE WHEN p.submitted_fix_by_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+           THEN p.submitted_fix_by_id::uuid END,
+      p_acting_for
+    )
 $function$;
 
 REVOKE ALL ON FUNCTION public.ganamos_reviewable_posts(uuid[], uuid) FROM PUBLIC, anon;
