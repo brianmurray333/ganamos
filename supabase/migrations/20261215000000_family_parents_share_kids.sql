@@ -28,12 +28,18 @@ CREATE INDEX IF NOT EXISTS idx_connected_accounts_via_family
 CREATE OR REPLACE FUNCTION public.ganamos_sync_family_links(p_family UUID)
 RETURNS VOID
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = public
 AS $$
 DECLARE
   v_now TIMESTAMPTZ := NOW();
 BEGIN
+  -- Runs with the caller's rights (the trigger function below is the definer).
+  -- Never for a user session, whatever the grants say.
+  IF current_user IN ('anon', 'authenticated') THEN
+    RAISE EXCEPTION 'not allowed' USING ERRCODE = '42501';
+  END IF;
+
   IF NOT EXISTS (SELECT 1 FROM groups WHERE id = p_family AND kind = 'family') THEN
     RETURN;
   END IF;
