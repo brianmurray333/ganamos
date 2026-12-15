@@ -40,11 +40,8 @@ export async function getPublicPostPreview(
     if (error || !data) return null
     const p = data as unknown as Record<string, unknown>
     const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null)
-    // A place name only, like the post cards show (first part of the location,
-    // never a street address or coordinates)
-    const loc = str(p.location)
-    const firstPart = loc && !/^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/.test(loc) ? loc.split(",")[0].trim() : null
-    const place = str(p.locality) ?? (firstPart && firstPart.length <= 40 ? firstPart : null)
+    // The town or city only (never a street address or coordinates)
+    const place = str(p.locality) ?? cityFromAddress(str(p.location))
     return {
       title: str(p.title) ?? "Community job",
       reward: typeof p.reward === "number" ? p.reward : Number(p.reward) || 0,
@@ -62,3 +59,30 @@ export async function getPublicPostPreview(
 /** Link-preview crawlers (they get post details; people navigating don't wait on the lookup) */
 export const PREVIEW_BOT_UA =
   /facebookexternalhit|facebot|twitterbot|slackbot|slack-imgproxy|discordbot|telegrambot|whatsapp|linkedinbot|skypeuripreview|pinterest|redditbot|embedly|iframely|applebot|googlebot|bingbot|signal|mastodon|bluesky|vkshare|w3c_validator|quora link preview|nuzzel|outbrain|tumblr|bitlybot|ia_archiver|petalbot|yandex|duckduckbot/i
+
+const COUNTRIES = new Set([
+  "usa", "us", "united states", "united states of america", "canada", "mexico", "uk", "united kingdom",
+  "japan", "france", "germany", "spain", "italy", "australia", "new zealand", "ireland", "netherlands",
+  "portugal", "brazil", "argentina", "india", "china", "south korea", "el salvador", "guatemala",
+])
+const US_STATE = /^[A-Z]{2}(\s+\d{5}(-\d{4})?)?$/
+
+/**
+ * The town or city in a geocoded address, e.g. "Oakland" from
+ * "Chimpanzees, Golf Links Road, Oakland, CA, USA" or "Hakone" from
+ * "Togendai Boathouse, Hakone, Kanagawa". Addresses end in
+ * [..., city, state or region, country]: drop the country, then the city is
+ * the part before the state or region. Null for coordinates or nothing usable.
+ */
+export function cityFromAddress(address: string | null): string | null {
+  if (!address || /^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/.test(address.trim())) return null
+  const parts = address.split(",").map((s) => s.trim()).filter(Boolean)
+  if (parts.length > 1 && COUNTRIES.has(parts[parts.length - 1].toLowerCase())) parts.pop()
+  let city: string | undefined
+  if (parts.length >= 3) city = parts[parts.length - 2]
+  else if (parts.length === 2) city = US_STATE.test(parts[1]) ? parts[0] : parts[1]
+  else city = parts[0]
+  // Not a street number, a postcode or something long
+  if (!city || /^\d/.test(city) || city.length > 40) return null
+  return city
+}
