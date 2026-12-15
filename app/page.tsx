@@ -188,7 +188,12 @@ export default function DashboardPage() {
   useEffect(() => {
     postsRef.current = posts
   }, [posts])
-  const [feedFading, setFeedFading] = useState(false)
+  const cacheOwnerNow = useRef(cacheOwner)
+  cacheOwnerNow.current = cacheOwner
+  // "hidden": the live feed was just swapped in, invisible for a frame;
+  // "in": fading up. Swapping at once (no delay) leaves no window in which
+  // the next page could start loading before page 1 is applied.
+  const [feedFade, setFeedFade] = useState<"none" | "hidden" | "in">("none")
   const [arrivedIds, setArrivedIds] = useState<Set<string>>(() => new Set())
   useEffect(() => () => {
     if (savedFeedTimer.current) clearTimeout(savedFeedTimer.current)
@@ -222,10 +227,12 @@ export default function DashboardPage() {
     cacheInitialized.current = true
     if (storedFiltersKey() === filtersKey(cache.activeFilters)) {
       const saved = cache
+      const savedFor = cacheOwner
       const wait = Math.max(0, 1600 - (typeof performance !== "undefined" ? performance.now() : 0))
       savedFeedTimer.current = setTimeout(() => {
         savedFeedTimer.current = null
-        if (livePage1Applied.current) return
+        // Never another account's feed: the viewer may have switched meanwhile
+        if (livePage1Applied.current || savedFor !== cacheOwnerNow.current || saved.ownerId !== savedFor) return
         showingSavedFeed.current = true
         setPosts(prev => (prev.length > 0 ? prev : saved.posts))
         setHasMore(saved.hasMore)
@@ -571,14 +578,10 @@ export default function DashboardPage() {
               setPosts(data)
             } else {
               const known = new Set(before.map(p => p.id))
-              setFeedFading(true)
-              setTimeout(() => {
-                if (isLatest()) {
-                  setArrivedIds(new Set(data.filter(p => !known.has(p.id)).map(p => p.id)))
-                  setPosts(data)
-                }
-                setFeedFading(false)
-              }, 160)
+              setArrivedIds(new Set(data.filter(p => !known.has(p.id)).map(p => p.id)))
+              setPosts(data)
+              setFeedFade("hidden")
+              requestAnimationFrame(() => requestAnimationFrame(() => setFeedFade("in")))
             }
           } else setPosts(prev => {
             if (page === 1) {
@@ -628,6 +631,11 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!viewerReady || !activeFilters || !initialDataLoaded.current) return
     if (fetchedViewer.current === cacheOwner) return
+    if (savedFeedTimer.current) {
+      clearTimeout(savedFeedTimer.current)
+      savedFeedTimer.current = null
+    }
+    showingSavedFeed.current = false
     setPosts([])
     setCurrentPage(1)
     setHasMore(true)
@@ -911,7 +919,9 @@ export default function DashboardPage() {
 
           <div className="w-full flex justify-center lg:block">
             <div
-              className={`relative w-full max-w-md lg:max-w-none pb-20 lg:pb-8 px-4 transition-opacity duration-150 ${feedFading ? "opacity-0" : "opacity-100"}`}
+              className={`relative w-full max-w-md lg:max-w-none pb-20 lg:pb-8 px-4 ${
+                feedFade === "hidden" ? "opacity-0" : feedFade === "in" ? "opacity-100 transition-opacity duration-200" : ""
+              }`}
               data-launch-feed
             >
               {/* Feed content */}
