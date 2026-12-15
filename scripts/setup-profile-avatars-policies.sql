@@ -1,46 +1,15 @@
--- Set up RLS policies for profile-avatars bucket
--- Run this in your Supabase SQL editor
+-- SUPERSEDED: do not run.
+--
+-- This script used to create profile-avatars storage policies that let any
+-- signed-in user overwrite or delete any object in the bucket. The current
+-- policies live in
+--   supabase/migrations/20261214010000_profile_avatars_owner_scoped.sql
+-- which limits writes to the caller's own uid prefix or a child account the
+-- caller owns (connected_accounts).
 
--- Drop existing policies if they exist (to avoid conflicts)
-DROP POLICY IF EXISTS "Anyone can view profile avatars" ON storage.objects;
-DROP POLICY IF EXISTS "Authenticated users can upload profile avatars" ON storage.objects;
-DROP POLICY IF EXISTS "Users can update their own profile avatars" ON storage.objects;
-DROP POLICY IF EXISTS "Users can delete their own profile avatars" ON storage.objects;
-
--- Create policies for profile avatars
-CREATE POLICY "Anyone can view profile avatars" ON storage.objects
-  FOR SELECT USING (bucket_id = 'profile-avatars');
-
-CREATE POLICY "Authenticated users can upload profile avatars" ON storage.objects
-  FOR INSERT WITH CHECK (
-    bucket_id = 'profile-avatars' AND
-    auth.uid() IS NOT NULL
-  );
-
-CREATE POLICY "Users can update their own profile avatars" ON storage.objects
-  FOR UPDATE USING (
-    bucket_id = 'profile-avatars' AND
-    auth.uid() IS NOT NULL
-  );
-
-CREATE POLICY "Users can delete their own profile avatars" ON storage.objects
-  FOR DELETE USING (
-    bucket_id = 'profile-avatars' AND
-    auth.uid() IS NOT NULL
-  );
-
--- Verify policies were created
-SELECT 
-  schemaname,
-  tablename,
-  policyname,
-  permissive,
-  roles,
-  cmd,
-  qual,
-  with_check
+-- Check what is live:
+SELECT policyname, cmd, qual, with_check
 FROM pg_policies
-WHERE tablename = 'objects' 
-  AND policyname LIKE '%profile avatars%'
+WHERE schemaname = 'storage' AND tablename = 'objects'
+  AND policyname ILIKE '%profile avatars%'
 ORDER BY policyname;
-
