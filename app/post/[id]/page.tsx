@@ -1454,11 +1454,12 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   const canEditDeadline = !!isOriginalPoster && !!post && !post.fixed && !post.deleted_at
 
   // Right after this viewer approved or sent back this job's fix: the next
-  // fix waiting for their review (the oldest one), if any
+  // fix waiting for their review (the oldest one), if any. The pending list
+  // is the authority: a reviewed fix leaves it, a resubmitted one comes back.
   const { reviews: pendingReviewList, resolved: reviewedThisSession } = usePendingReviews()
   const reviewsLeft =
     post && reviewedThisSession.has(post.id)
-      ? pendingReviewList.filter((r) => r.id !== post.id && !reviewedThisSession.has(r.id))
+      ? pendingReviewList.filter((r) => r.id !== post.id)
       : []
   const nextReview = reviewsLeft.length ? reviewsLeft[reviewsLeft.length - 1] : null
 
