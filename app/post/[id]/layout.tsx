@@ -18,8 +18,8 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   const url = `${baseUrl}/post/${params.id}`
   const image = `${baseUrl}/api/og/post/${encodeURIComponent(params.id)}`
 
-  let title = 'Community Issue'
-  let description = 'Help fix this community issue and earn Bitcoin!'
+  let title = 'Fix issues. Earn bitcoin.'
+  let description = 'Post a job with a reward in sats. Whoever fixes it gets paid.'
   let alt = 'Ganamos - Fix issues, earn Bitcoin'
   const ua = headers().get('user-agent') || ''
   if (PREVIEW_BOT_UA.test(ua)) {
