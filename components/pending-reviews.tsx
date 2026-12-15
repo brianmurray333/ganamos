@@ -7,12 +7,15 @@
  * foreground (the PWA resuming), then:
  *  - shows a toast when a new fix arrives for review, with a View button
  *  - shows a toast to the fixer when their fix is approved or sent back
+ *  - when one check finds several of these at once (e.g. opening an account
+ *    after a while), shows a single "N updates" toast instead of a burst;
+ *    its Show button lists them
  *  - powers the review counter + "To review" list on the home feed
  */
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ClipboardCheck, PawPrint, User } from "lucide-react"
+import { Bell, ChevronRight, CircleCheck, ClipboardCheck, PawPrint, Undo2, User } from "lucide-react"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { useAuth } from "@/components/auth-provider"
 import { toast } from "@/components/ui/toast"
@@ -53,6 +56,27 @@ export type WaitingFix = {
   submitted_fix_at: string | null
   review_reminder_count: number | null
   review_reminder_last_at: string | null
+}
+
+/** One thing a check found to tell the viewer about */
+type UpdateItem = {
+  key: string
+  kind: "review" | "reminder" | "approved" | "returned"
+  title: string
+  detail?: string
+  postId: string
+}
+
+/** "2 fixes to review · 1 approved" for the collapsed toast */
+export function summarizeUpdates(items: Pick<UpdateItem, "kind">[]): string {
+  const n = (kind: UpdateItem["kind"]) => items.filter((i) => i.kind === kind).length
+  const parts: string[] = []
+  const reviews = n("review"), approved = n("approved"), returned = n("returned"), reminders = n("reminder")
+  if (reviews) parts.push(reviews === 1 ? "1 fix to review" : `${reviews} fixes to review`)
+  if (approved) parts.push(`${approved} approved`)
+  if (returned) parts.push(`${returned} sent back`)
+  if (reminders) parts.push(reminders === 1 ? "1 reminder" : `${reminders} reminders`)
+  return parts.join(" · ")
 }
 
 type PendingReviewsContextValue = {
@@ -174,6 +198,8 @@ export function PendingReviewsProvider({ children }: { children: React.ReactNode
   const lastReviewIds = useRef<Set<string>>(new Set())
   const lastSeenForPages = useRef<Set<string>>(new Set())
   const [listOpen, setListOpen] = useState(false)
+  const [updates, setUpdates] = useState<UpdateItem[]>([])
+  const [updatesOpen, setUpdatesOpen] = useState(false)
   // Group ids are cached per viewer; results from a viewer we've since
   // switched away from are dropped (see `stale` below)
   const adminGroupIds = useRef<{ viewer: string; ids: string[] } | null>(null)
@@ -188,14 +214,52 @@ export function PendingReviewsProvider({ children }: { children: React.ReactNode
     setWaiting([])
     setLoaded(false)
     setResolved(new Map())
+    setUpdates([])
+    setUpdatesOpen(false)
     lastReviewIds.current = new Set()
   }, [viewerId])
+
+  // One update: its own toast, as before. Several at once (e.g. opening an
+  // account after a while): one "N updates" toast whose Show lists them,
+  // instead of a burst of toasts.
+  const announce = useCallback(
+    (items: UpdateItem[]) => {
+      if (!items.length) return
+      if (items.length === 1) {
+        const u = items[0]
+        const open = { label: u.kind === "review" || u.kind === "reminder" ? "Review" : "View", onClick: () => router.push(`/post/${u.postId}`) }
+        const opts = { id: u.key, duration: 8000, action: open }
+        if (u.kind === "review" || u.kind === "approved") toast.success(u.title, opts)
+        else toast(u.title, { ...opts, description: u.kind === "reminder" ? u.detail : undefined })
+        return
+      }
+      // Only new fixes to review: the review list already shows them all
+      if (items.every((u) => u.kind === "review")) {
+        toast.success(`${items.length} fixes to review`, {
+          id: "reviews-batch",
+          duration: 8000,
+          action: { label: "View", onClick: () => setListOpen(true) },
+        })
+        return
+      }
+      setUpdates(items)
+      toast(`${items.length} updates`, {
+        id: "updates-digest",
+        description: summarizeUpdates(items),
+        duration: 10000,
+        action: { label: "Show", onClick: () => setUpdatesOpen(true) },
+      })
+    },
+    [router]
+  )
 
   const check = useCallback(async () => {
     if (!viewerId || inFlight.current === viewerId) return
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return
     inFlight.current = viewerId
     const stale = () => currentViewer.current !== viewerId
+    // Everything this check has to tell the viewer, announced together at the end
+    const found: UpdateItem[] = []
     try {
       if (adminGroupIds.current?.viewer !== viewerId) {
         const { data } = await supabase
@@ -299,27 +363,22 @@ export function PendingReviewsProvider({ children }: { children: React.ReactNode
         const reminded = seenReminders
           ? list.filter((r) => r.review_reminder_last_at && seenReminders[r.id] !== r.review_reminder_last_at && !freshIds.has(r.id))
           : []
-        for (const r of reminded.slice(0, 3)) {
-          toast(`${firstName(r.submitted_fix_by_name)} sent a reminder`, {
-            id: `reminder-${r.id}-${r.review_reminder_last_at}`,
-            description: r.title || undefined,
-            duration: 8000,
-            action: { label: "Review", onClick: () => router.push(`/post/${r.id}`) },
+        for (const r of reminded) {
+          found.push({
+            key: `reminder-${r.id}-${r.review_reminder_last_at}`,
+            kind: "reminder",
+            title: `${firstName(r.submitted_fix_by_name)} sent a reminder`,
+            detail: r.title || undefined,
+            postId: r.id,
           })
         }
-
-        if (fresh.length === 1) {
-          const r = fresh[0]
-          toast.success(`${firstName(r.submitted_fix_by_name)} submitted a fix`, {
-            id: `review-${r.id}`,
-            duration: 8000,
-            action: { label: "View", onClick: () => router.push(`/post/${r.id}`) },
-          })
-        } else if (fresh.length > 1) {
-          toast.success(`${fresh.length} fixes to review`, {
-            id: "reviews-batch",
-            duration: 8000,
-            action: { label: "View", onClick: () => setListOpen(true) },
+        for (const r of fresh) {
+          found.push({
+            key: `review-${r.id}`,
+            kind: "review",
+            title: `${firstName(r.submitted_fix_by_name)} submitted a fix`,
+            detail: [r.title, formatSatsValue(r.reward || 0)].filter(Boolean).join(" · "),
+            postId: r.id,
           })
         }
       }
@@ -346,27 +405,31 @@ export function PendingReviewsProvider({ children }: { children: React.ReactNode
             if (p.user_id === viewerId) continue
             if (withdrawnHere.delete(p.id)) continue
             if (p.fixed && p.fixed_by === viewerId) {
-              toast.success(`Fix approved · +${formatSatsValue(p.reward || 0)}`, {
-                id: `approved-${p.id}`,
-                duration: 8000,
-                action: { label: "View", onClick: () => router.push(`/post/${p.id}`) },
+              found.push({
+                key: `approved-${p.id}`,
+                kind: "approved",
+                title: `Fix approved · +${formatSatsValue(p.reward || 0)}`,
+                detail: p.title || undefined,
+                postId: p.id,
               })
             } else if (!p.fixed) {
-              toast(`Fix sent back: ${p.title || "your fix"}`, {
-                id: `rejected-${p.id}`,
-                duration: 8000,
-                action: { label: "View", onClick: () => router.push(`/post/${p.id}`) },
+              found.push({
+                key: `rejected-${p.id}`,
+                kind: "returned",
+                title: `Fix sent back: ${p.title || "your fix"}`,
+                postId: p.id,
               })
             }
           }
         }
       }
+      if (!stale()) announce(found)
     } catch (error) {
       console.error("[PendingReviews] check failed:", error)
     } finally {
       if (inFlight.current === viewerId) inFlight.current = null
     }
-  }, [viewerId, user?.id, supabase, router])
+  }, [viewerId, user?.id, supabase, router, announce])
 
   useEffect(() => {
     if (!viewerId) return
@@ -429,6 +492,15 @@ export function PendingReviewsProvider({ children }: { children: React.ReactNode
         onRemind={remind}
         onOpenPost={(id) => {
           setListOpen(false)
+          router.push(`/post/${id}`)
+        }}
+      />
+      <UpdatesSheet
+        open={updatesOpen}
+        onOpenChange={setUpdatesOpen}
+        updates={updates}
+        onOpenPost={(id) => {
+          setUpdatesOpen(false)
           router.push(`/post/${id}`)
         }}
       />
@@ -593,6 +665,71 @@ export function ReviewsSheet({
           </div>
         </BottomSheetContent>
       </BottomSheet>
+  )
+}
+
+const UPDATE_ICONS: Record<UpdateItem["kind"], { icon: typeof Bell; className: string }> = {
+  review: { icon: ClipboardCheck, className: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300" },
+  reminder: { icon: Bell, className: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300" },
+  approved: { icon: CircleCheck, className: "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300" },
+  returned: { icon: Undo2, className: "bg-muted text-muted-foreground" },
+}
+
+/** The list behind the "N updates" toast */
+export function UpdatesSheet({
+  open,
+  onOpenChange,
+  updates,
+  onOpenPost,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  updates: UpdateItem[]
+  onOpenPost: (postId: string) => void
+}) {
+  return (
+    <BottomSheet open={open} onOpenChange={onOpenChange}>
+      <BottomSheetContent
+        onDismiss={() => onOpenChange(false)}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault()
+          ;(e.currentTarget as HTMLElement | null)?.focus()
+        }}
+        aria-describedby={undefined}
+        header={
+          <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
+            <BottomSheetTitle className="pr-10 text-xl font-bold">Updates</BottomSheetTitle>
+            <p className="text-sm text-muted-foreground">{summarizeUpdates(updates)}</p>
+          </div>
+        }
+      >
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-3">
+          <ul className="space-y-2">
+            {updates.map((u) => {
+              const { icon: Icon, className } = UPDATE_ICONS[u.kind]
+              return (
+                <li key={u.key}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenPost(u.postId)}
+                    className="flex w-full min-w-0 items-center gap-3 rounded-xl border p-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted"
+                  >
+                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${className}`}>
+                      <Icon className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-semibold">{u.title}</span>
+                      {u.detail && <span className="block truncate text-[13px] text-muted-foreground">{u.detail}</span>}
+                    </span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      </BottomSheetContent>
+    </BottomSheet>
   )
 }
 
