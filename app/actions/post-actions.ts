@@ -11,6 +11,35 @@ import { authorizePostReview, isSelfDealingReview, logParentReview } from "@/lib
 import { isActiveChildOf } from "@/lib/connected-account-access"
 import { AUTO_APPROVE_CONFIDENCE, createAdminClient, notifyRewardOnHold, generateClaimToken, isPostFundingInvoiceMemo, isPostRewardFunded, payAnonymousRewardViaLightning, payFixReward, resolvePayoutInvoice, verifyClaimToken, verifyFixForPost } from "@/lib/payouts"
 
+/**
+ * Why a review was refused as self-dealing, and what to do instead: approve
+ * from the job owner's account. A group admin can't pay themselves or their
+ * own child, but the owner can pay anyone.
+ */
+async function selfDealingMessage(
+  admin: ReturnType<typeof createAdminClient>,
+  sessionUserId: string,
+  ownerId: string | null
+): Promise<string> {
+  const fallback = "Group admins can't pay themselves or their own kids for someone else's job. The job's owner needs to approve it."
+  if (!ownerId) return fallback
+  const { data: owner } = await admin.from("profiles").select("name").eq("id", ownerId).maybeSingle()
+  const name = (owner?.name as string | undefined)?.trim() || "the job's owner"
+  if (ownerId === sessionUserId) {
+    return `This is your own job. Switch back to your account (${name}) to approve it.`
+  }
+  const { data: link } = await admin
+    .from("connected_accounts")
+    .select("connected_user_id")
+    .eq("primary_user_id", sessionUserId)
+    .eq("connected_user_id", ownerId)
+    .limit(1)
+  if (link?.length) {
+    return `${name} posted this job. Switch to ${name}'s account to approve it.`
+  }
+  return `${name} posted this job, and group admins can't pay their own family for it. Ask ${name} to approve it.`
+}
+
 async function getCookieStore() {
   const { cookies } = await import("next/headers")
   return cookies()
@@ -2011,7 +2040,7 @@ export async function createFixRewardAction(params: {
       // themselves or their own child on someone else's post
       if (await isSelfDealingReview(admin, user.id, reviewAccess, designatedFixer)) {
         console.error('SECURITY ALERT: Self-dealing fix approval blocked', { postId, reviewerId: user.id, fixerId: designatedFixer, via: reviewAccess.allowed ? reviewAccess.via : null })
-        return { success: false, error: "You can't approve your own fix (or your child's) on someone else's post. The post owner or another admin needs to review it." }
+        return { success: false, error: await selfDealingMessage(admin, user.id, post.user_id) }
       }
 
       if (!(await isPostRewardFunded(admin, post))) {
@@ -2267,7 +2296,7 @@ export async function closeIssueAction(
     // child as the fixer to collect the reward on someone else's post
     if (fixerProfile && (await isSelfDealingReview(createAdminClient(), user.id, closeAccess, fixerProfile.id))) {
       console.error('SECURITY ALERT: Self-dealing issue close blocked', { postId, reviewerId: user.id, fixerId: fixerProfile.id, via: closeAccess.allowed ? closeAccess.via : null })
-      return { success: false, error: "You can't close someone else's post with yourself (or your child) as the fixer. The post owner or another admin needs to do it." }
+      return { success: false, error: await selfDealingMessage(createAdminClient(), user.id, post.user_id) }
     }
 
     if (fixerError || !fixerProfile) {
