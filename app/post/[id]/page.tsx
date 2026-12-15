@@ -25,7 +25,7 @@ import { uploadImage, generateImagePath, isBase64Image } from "@/lib/storage"
 import { markPostFixedAnonymouslyAction, submitAnonymousFixForReviewAction, submitLoggedInFixForReviewAction, closeIssueAction, deletePostAction, recordDeviceRejectionAction } from "@/app/actions/post-actions"
 import { Clock, Lock, MoreHorizontal, PawPrint, Share, User, X } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { POSTS_CHANGED_EVENT, markFixWithdrawnHere, refreshPendingReviews } from "@/components/pending-reviews"
+import { POSTS_CHANGED_EVENT, markFixWithdrawnHere, refreshPendingReviews, usePendingReviews } from "@/components/pending-reviews"
 import { LightningInvoiceModal } from "@/components/lightning-invoice-modal"
 import { saveClaimToken } from "@/lib/anonymous-claim"
 import { AnonymousFixSubmissionModal } from "@/components/anonymous-fix-submission-modal"
@@ -1453,6 +1453,15 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   // Deadlines only matter while a post is open
   const canEditDeadline = !!isOriginalPoster && !!post && !post.fixed && !post.deleted_at
 
+  // Right after this viewer approved or sent back this job's fix: the next
+  // fix waiting for their review (the oldest one), if any
+  const { reviews: pendingReviewList, resolved: reviewedThisSession } = usePendingReviews()
+  const reviewsLeft =
+    post && reviewedThisSession.has(post.id)
+      ? pendingReviewList.filter((r) => r.id !== post.id && !reviewedThisSession.has(r.id))
+      : []
+  const nextReview = reviewsLeft.length ? reviewsLeft[reviewsLeft.length - 1] : null
+
   // On the photo: which group a group's job belongs to (only its members see it)
   const groupName: string | null = (post as any)?.group?.name ?? null
   const groupPill = groupName ? (
@@ -2640,6 +2649,21 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
               <h3 className="font-medium mb-2">Fixer's note:</h3>
               <p className="text-sm text-muted-foreground">{post.fixer_note}</p>
             </div>
+          )}
+          {nextReview && (
+            <Button
+              size="xl"
+              variant="outline"
+              className="w-full mb-6"
+              onClick={() => router.push(`/post/${nextReview.id}`)}
+            >
+              <span className="whitespace-nowrap">Review next fix</span>
+              {reviewsLeft.length > 1 && (
+                <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-sm font-semibold text-muted-foreground">
+                  {reviewsLeft.length} left
+                </span>
+              )}
+            </Button>
           )}
           {/* AI Review - only visible to post owner or group admin when a fix is under review */}
           {!post.fixed &&
