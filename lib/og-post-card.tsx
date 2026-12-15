@@ -9,7 +9,6 @@ import type { PostPreview } from "@/lib/post-preview"
 const W = 1200
 const H = 630
 const INK = "#0b0f1a"
-const GREEN = "#3ddc84"
 const ORANGE = "#f7931a"
 // Text on the left, the photo edge to edge on the right
 const LEFT_W = 620
@@ -138,7 +137,11 @@ export async function renderPostCard(
               <div style={{ display: "flex", flexDirection: "column", gap: 26 }}>
                 <div style={{ display: "flex", flexDirection: "column", fontSize: 72, fontWeight: 800, lineHeight: 1.05, letterSpacing: -1.5 }}>
                   <span>Fix issues.</span>
-                  <span style={{ color: GREEN }}>Earn bitcoin.</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+                    <span>Earn</span>
+                    <span style={{ color: ORANGE }}>bitcoin</span>
+                    <img src={btc} alt="" width={68} height={68} />
+                  </div>
                 </div>
                 <div style={{ display: "flex", fontSize: 28, fontWeight: 700, color: "#cbd5e1", lineHeight: 1.35 }}>
                   Post a job with a reward in sats. Whoever fixes it gets paid.
@@ -148,10 +151,10 @@ export async function renderPostCard(
           </div>
 
           {post ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 28, fontWeight: 800 }}>
-              <img src={btc} alt="" width={36} height={36} />
-              <span>Fix issues.</span>
-              <span style={{ color: GREEN }}>Earn bitcoin.</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 28, fontWeight: 800 }}>
+              <span>Fix issues. Earn</span>
+              <span style={{ color: ORANGE }}>bitcoin</span>
+              <img src={btc} alt="" width={34} height={34} />
             </div>
           ) : (
             <div style={{ display: "flex", fontSize: 24, fontWeight: 700, color: "#64748b" }}>ganamos.earth</div>
