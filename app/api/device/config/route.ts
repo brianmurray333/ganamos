@@ -8,7 +8,7 @@ import { getDeviceIdFromRequest, getPairingCodeFromRequest, maskDeviceId } from 
 import { createAdminClient } from "@/lib/payouts"
 import { clientIp, recordPairingCodeSeen, recordPetSighting } from "@/lib/pet-sightings"
 import { wasDeviceUnpaired } from "@/lib/device-unpairs"
-import { firmwareOffer, latestFirmwareRelease } from "@/lib/firmware"
+import { bestFirmwareOffer, firmwareReleasesAbove } from "@/lib/firmware"
 
 // Force dynamic rendering and disable caching
 export const dynamic = 'force-dynamic'
@@ -636,7 +636,8 @@ export async function GET(request: NextRequest) {
     const firmwareCode = Number(request.headers.get("x-firmware-code"))
     if (Number.isInteger(firmwareCode) && firmwareCode > 0) {
       try {
-        const offer = firmwareOffer(await latestFirmwareRelease(createAdminClient()), device.id, firmwareCode)
+        const releases = await firmwareReleasesAbove(createAdminClient(), firmwareCode)
+        const offer = bestFirmwareOffer(releases, device.id, firmwareCode)
         if (offer) config.firmware = offer
       } catch (e) {
         console.error("[Device Config] firmware lookup failed:", e)

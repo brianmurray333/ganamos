@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { generateKeyPairSync, createSign } from 'crypto'
 import {
+  bestFirmwareOffer,
   firmwareManifest,
   firmwareOffer,
   firmwareVersionCode,
@@ -63,6 +64,17 @@ describe('firmware offers', () => {
     expect(firmwareOffer(release, 'dev-1', 200)).toBeNull()
     expect(firmwareOffer(release, 'dev-1', 300)).toBeNull()
     expect(firmwareOffer(null, 'dev-1', 100)).toBeNull()
+  })
+  it('offers the release before a canary to pets outside the canary', () => {
+    const stable = { ...release, version: '0.2.0', version_code: 200, rollout_percent: 100 }
+    const canary = { ...release, version: '0.3.0', version_code: 300, rollout_percent: 10 }
+    const ids = Array.from({ length: 200 }, (_, i) => `pet-${i}`)
+    const outside = ids.find((id) => !inRollout(id, 10))!
+    const inside = ids.find((id) => inRollout(id, 10))!
+    expect(bestFirmwareOffer([canary, stable], outside, 100)?.version).toBe('0.2.0')
+    expect(bestFirmwareOffer([stable, canary], inside, 100)?.version).toBe('0.3.0')
+    // already on the stable one and outside the canary: nothing
+    expect(bestFirmwareOffer([canary, stable], outside, 200)).toBeNull()
   })
   it('rolls out to a steady share of pets', () => {
     const ids = Array.from({ length: 2000 }, (_, i) => `device-${i}`)

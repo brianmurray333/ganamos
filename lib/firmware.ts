@@ -95,13 +95,29 @@ export function firmwareOffer(release: FirmwareRelease | null, deviceId: string,
   }
 }
 
+/**
+ * The offer for this pet: the newest release above its version whose rollout
+ * includes it. A canary (say 0.3.0 at 10%) mustn't keep the other pets from
+ * the release before it (0.2.0 at 100%).
+ */
+export function bestFirmwareOffer(releases: FirmwareRelease[], deviceId: string, currentCode: number): FirmwareOffer | null {
+  const newestFirst = [...releases].sort((a, b) => b.version_code - a.version_code)
+  for (const release of newestFirst) {
+    if (release.version_code <= currentCode) break
+    const offer = firmwareOffer(release, deviceId, currentCode)
+    if (offer) return offer
+  }
+  return null
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function latestFirmwareRelease(supabase: any): Promise<FirmwareRelease | null> {
+export async function firmwareReleasesAbove(supabase: any, currentCode: number): Promise<FirmwareRelease[]> {
   const { data, error } = await supabase
     .from("firmware_releases")
     .select("version, version_code, size, sha256, signature, rollout_percent")
+    .gt("version_code", currentCode)
     .order("version_code", { ascending: false })
-    .limit(1)
-  if (error || !data?.length) return null
-  return data[0] as FirmwareRelease
+    .limit(20)
+  if (error || !data) return []
+  return data as FirmwareRelease[]
 }
