@@ -8,6 +8,7 @@ import { getDeviceIdFromRequest, getPairingCodeFromRequest, maskDeviceId } from 
 import { createAdminClient } from "@/lib/payouts"
 import { clientIp, recordPairingCodeSeen, recordPetSighting } from "@/lib/pet-sightings"
 import { wasDeviceUnpaired } from "@/lib/device-unpairs"
+import { bestFirmwareOffer, firmwareReleasesAbove } from "@/lib/firmware"
 
 // Force dynamic rendering and disable caching
 export const dynamic = 'force-dynamic'
@@ -373,9 +374,15 @@ export async function GET(request: NextRequest) {
     const previousDeviceCoins = Math.max(0, Number(device.coins) || 0)
     const coinsEarnedSinceLastSync = Math.max(0, authoritativeCoins - previousDeviceCoins)
     const deviceCoins = authoritativeCoins
+    // The firmware the pet runs (sent by firmware with over-the-air updates)
+    const reportedFirmware = (request.headers.get("x-firmware-version") || "").trim().slice(0, 16)
     await supabase
       .from("devices")
-      .update({ coins: authoritativeCoins, last_seen_at: syncStartedAt })
+      .update({
+        coins: authoritativeCoins,
+        last_seen_at: syncStartedAt,
+        ...(reportedFirmware && reportedFirmware !== device.firmware_version ? { firmware_version: reportedFirmware } : {}),
+      })
       .eq("id", device.id)
 
     // Get user's group memberships (shared across jobs + pickleball invite checks)
@@ -623,6 +630,19 @@ export async function GET(request: NextRequest) {
     const quiet = await quietHoursFor(supabase, device.user_id, kidFamily)
     config.quietStartHour = quiet.startHour
     config.quietEndHour = quiet.endHour
+
+    // A newer signed firmware release for this pet, if any (only firmware that
+    // can update itself sends X-Firmware-Code)
+    const firmwareCode = Number(request.headers.get("x-firmware-code"))
+    if (Number.isInteger(firmwareCode) && firmwareCode > 0) {
+      try {
+        const releases = await firmwareReleasesAbove(createAdminClient(), firmwareCode)
+        const offer = bestFirmwareOffer(releases, device.id, firmwareCode)
+        if (offer) config.firmware = offer
+      } catch (e) {
+        console.error("[Device Config] firmware lookup failed:", e)
+      }
+    }
 
     // Return device configuration and user data with explicit no-cache headers
     const response = NextResponse.json({
