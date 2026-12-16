@@ -634,6 +634,9 @@ export default function NewPostPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    // Pressing Post settles the amount: a price that loads later mustn't
+    // change it (an anonymous post's invoice is already for this amount)
+    rewardIsDefault.current = false
     // A place picked in the location modal is still resolving its coordinates
     if (pendingPlaceName) return
     // Already submitted (double tap while navigating away)
