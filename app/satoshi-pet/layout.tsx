@@ -1,10 +1,27 @@
 import { Metadata, Viewport } from "next"
-import { Baloo_2, Nunito, Press_Start_2P } from "next/font/google"
+import localFont from "next/font/local"
 
-// Landing page fonts, exposed as CSS variables (landing.tsx / landing.css)
-const baloo = Baloo_2({ weight: ["600", "700", "800"], subsets: ["latin"], display: "swap", variable: "--spv-baloo" })
-const nunito = Nunito({ weight: ["400", "600", "700", "800"], subsets: ["latin"], display: "swap", variable: "--spv-nunito" })
-const arcade = Press_Start_2P({ weight: "400", subsets: ["latin"], display: "swap", variable: "--spv-arcade" })
+// Landing page fonts, exposed as CSS variables (landing.tsx / landing.css).
+// Bundled (./fonts) rather than fetched from Google Fonts at build time: that
+// download failed intermittently and broke builds.
+const baloo = localFont({
+  src: "./fonts/baloo2-latin-var.woff2",
+  weight: "600 800",
+  display: "swap",
+  variable: "--spv-baloo",
+})
+const nunito = localFont({
+  src: "./fonts/nunito-latin-var.woff2",
+  weight: "400 800",
+  display: "swap",
+  variable: "--spv-nunito",
+})
+const arcade = localFont({
+  src: "./fonts/press-start-2p-latin.woff2",
+  weight: "400",
+  display: "swap",
+  variable: "--spv-arcade",
+})
 
 export const metadata: Metadata = {
   // Resolves the Open Graph image (opengraph-image.jpg, a still of the

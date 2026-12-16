@@ -1,9 +1,10 @@
 import type { Metadata } from "next"
 import { headers } from "next/headers"
-import { Press_Start_2P } from "next/font/google"
+import localFont from "next/font/local"
 import { ArcadeLeaderboard } from "./arcade-leaderboard"
 
-const arcade = Press_Start_2P({ weight: "400", subsets: ["latin"], display: "swap" })
+// Bundled, like the layout's fonts (see ../fonts/README.md)
+const arcade = localFont({ src: "../fonts/press-start-2p-latin.woff2", weight: "400", display: "swap" })
 
 export const metadata: Metadata = {
   title: "High Scores - Satoshi Pet",
