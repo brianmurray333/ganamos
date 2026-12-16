@@ -2,6 +2,7 @@
 
 import type React from "react"
 import { useState, useEffect, useRef } from "react"
+import { FALLBACK_JOB_REWARD_SATS, defaultJobRewardSats } from "@/lib/job-reward"
 import { notifyPostsChanged } from "@/lib/feed-events"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
@@ -50,7 +51,10 @@ export default function NewPostPage() {
   // restore it so nothing the user typed is lost.
   const [restoredDraft] = useState<PostDraft | null>(() => peekDraftToRestore())
   const [description, setDescription] = useState(restoredDraft?.description ?? "")
-  const [reward, setReward] = useState(restoredDraft?.reward ?? 2000)
+  const [reward, setReward] = useState(restoredDraft?.reward ?? FALLBACK_JOB_REWARD_SATS)
+  // Until the poster changes it, the reward follows the bitcoin price: about
+  // $2, rounded up to the next 500 sats (see lib/job-reward)
+  const rewardIsDefault = useRef(restoredDraft?.reward == null)
   const [image, setImage] = useState<string | null>(restoredDraft?.image ?? null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [step, setStep] = useState<"photo" | "details">(restoredDraft ? "details" : "photo")
@@ -370,6 +374,9 @@ export default function NewPostPage() {
           const data = await response.json()
           if (data.price && typeof data.price === 'number') {
             setBitcoinPrice(data.price)
+            if (rewardIsDefault.current) {
+              setReward(defaultJobRewardSats(data.price))  // always >= 500, the anonymous minimum
+            }
           } else {
             setBitcoinPrice(null)
           }
@@ -627,6 +634,9 @@ export default function NewPostPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    // Pressing Post settles the amount: a price that loads later mustn't
+    // change it (an anonymous post's invoice is already for this amount)
+    rewardIsDefault.current = false
     // A place picked in the location modal is still resolving its coordinates
     if (pendingPlaceName) return
     // Already submitted (double tap while navigating away)
@@ -1339,6 +1349,7 @@ export default function NewPostPage() {
                           })
                           return
                         }
+                        rewardIsDefault.current = false
                         setReward((prev: number) => Math.max(isAnonymous ? MIN_ANONYMOUS_REWARD : 0, prev - 500))
                       }}
                       disabled={isAnonymous && reward <= MIN_ANONYMOUS_REWARD}
@@ -1382,6 +1393,7 @@ export default function NewPostPage() {
                       type="button"
                       onClick={(e: React.MouseEvent) => {
                         e.preventDefault()
+                        rewardIsDefault.current = false
                         setReward((prev: number) => Math.max(isAnonymous ? MIN_ANONYMOUS_REWARD : 0, prev + 500))
                       }}
                       className="w-12 h-12 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
@@ -1433,6 +1445,7 @@ export default function NewPostPage() {
                           if (isAnonymous) {
                             newAmount = Math.max(newAmount, MIN_ANONYMOUS_REWARD)
                           }
+                          rewardIsDefault.current = false
                           setReward(newAmount)
                         }}
                         placeholder="Enter amount"
