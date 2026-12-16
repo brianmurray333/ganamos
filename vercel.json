@@ -5,6 +5,10 @@
       "schedule": "0 1 * * *"
     },
     {
+      "path": "/api/admin/economy-review",
+      "schedule": "0 15 1 1,7 *"
+    },
+    {
       "path": "/api/cron/update-bitcoin-price",
       "schedule": "*/30 * * * *"
     },

@@ -259,7 +259,7 @@ describe('lib/payouts payFixReward / isPostRewardFunded (real PostgREST)', () =>
 
 // ============================================================================
 describe('credit_deposit', () => {
-  it('completes a pending deposit and credits balance and pet_coins once', async () => {
+  it('completes a pending deposit and credits the balance once, not pet_coins', async () => {
     const user = await seedUser({ balance: 100, petCoins: 50 })
     const txId = await seedDeposit(user.id, 1000)
     const service = getServiceClient()
@@ -269,7 +269,7 @@ describe('credit_deposit', () => {
 
     expect(first).toMatchObject({ data: 1300, error: null })
     expect(second).toMatchObject({ data: null, error: null })
-    expect(await profile(user.id)).toMatchObject({ balance: 1300, pet_coins: 1250 })
+    expect(await profile(user.id)).toMatchObject({ balance: 1300, pet_coins: 50 }) // Deposits don't buy pet coins
     expect(await queryOne('SELECT status, amount FROM transactions WHERE id = $1', [txId])).toEqual({ status: 'completed', amount: 1200 })
   })
 
@@ -297,7 +297,7 @@ describe('credit_deposit', () => {
     )
 
     expect(results.filter(r => r.data !== null)).toEqual([expect.objectContaining({ data: 500 })])
-    expect(await profile(user.id)).toMatchObject({ balance: 500, pet_coins: 500 })
+    expect(await profile(user.id)).toMatchObject({ balance: 500, pet_coins: 0 })
   })
 
   it('rejects a negative amount', async () => {
