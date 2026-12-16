@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/device/config/route'
+import { PET_ECONOMY } from '@/lib/pet-economy'
 import { seedUser, seedDevice } from './helpers/test-isolation'
 import { getServiceClient } from './helpers/db-client'
 
@@ -193,12 +194,14 @@ describe('GET /api/device/config', () => {
       const data = await response.json()
       
       expect(data.config.pollInterval).toBe(30)
-      expect(data.config.petFeedCost).toBe(100)
+      expect(data.config.petFeedCost).toBe(PET_ECONOMY.foodCosts[0])
       expect(data.config.petHealCost).toBe(200)
-      expect(data.config.gameCost).toBe(100)
-      expect(data.config.gameReward).toBe(50)
-      expect(data.config.hungerDecayPer24h).toBe(40.0)
-      expect(data.config.happinessDecayPer24h).toBe(25.0)
+      expect(data.config.foodCosts).toEqual(PET_ECONOMY.foodCosts)
+      expect(data.config.gameCost).toBe(PET_ECONOMY.gameCost)
+      expect(data.config.gameReward).toBe(PET_ECONOMY.gameHappiness)
+      expect(data.config.jobHappiness).toBe(PET_ECONOMY.jobHappiness)
+      expect(data.config.hungerDecayPer24h).toBe(PET_ECONOMY.hungerDecayPer24h)
+      expect(data.config.happinessDecayPer24h).toBe(PET_ECONOMY.happinessDecayPer24h)
     })
 
     it('should include job notification fields (default no new job)', async () => {
