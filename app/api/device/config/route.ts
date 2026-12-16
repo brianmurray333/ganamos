@@ -573,7 +573,8 @@ export async function GET(request: NextRequest) {
       lastPostTitle: lastPostTitle, // Post title for fix rewards
       lastSenderName: lastSenderName, // Sender name for internal transfers
       // Pet care costs (lib/pet-economy.ts). Food prices are per item:
-      // snack / meal / feast. Every game costs gameCost coins.
+      // snack / meal / feast. A solo game costs gameCost coins; multiplayer
+      // games are free.
       petFeedCost: PET_ECONOMY.foodCosts[0],
       petHealCost: 200, // Coins to heal pet (not currently used)
       foodCosts: PET_ECONOMY.foodCosts,

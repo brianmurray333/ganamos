@@ -38,7 +38,7 @@ export function generateEconomyReviewHTML(btcUsd: number, date: Date = new Date(
     ["A month of pet care", `${n(r.monthlyCare)} coins (${n(careCoinsPerDay())} a day)`],
     ["Share of earnings", `<strong>${pct(r.share)}</strong> (aim ${pct(c.targetShare)}; fine from 25% to 50%)`],
     ["Food: snack / meal / feast", `${list(PET_ECONOMY.foodCosts)} coins`],
-    ["Every game", `${n(PET_ECONOMY.gameCost)} coins`],
+    ["Solo game (multiplayer is free)", `${n(PET_ECONOMY.gameCost)} coins`],
   ]
 
   const changed = r.suggestedFactor !== 1
@@ -49,7 +49,7 @@ export function generateEconomyReviewHTML(btcUsd: number, date: Date = new Date(
         html:
           `Suggested prices, back to about ${pct(c.targetShare)} of earnings:<br>` +
           `Food: <strong>${list(r.suggestedFoodCosts)}</strong> coins (now ${list(PET_ECONOMY.foodCosts)})<br>` +
-          `Every game: <strong>${n(r.suggestedGameCost)}</strong> coins (now ${n(PET_ECONOMY.gameCost)})<br><br>` +
+          `Solo game: <strong>${n(r.suggestedGameCost)}</strong> coins (now ${n(PET_ECONOMY.gameCost)})<br><br>` +
           `To apply, change PET_ECONOMY in lib/pet-economy.ts and set ECONOMY_CALIBRATION to today's price. ` +
           `Pets pick up new prices at their next sync, with no firmware update. ` +
           `Or change the $${c.jobUsd} default job reward instead, which keeps prices the same for kids.`,

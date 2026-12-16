@@ -13,7 +13,8 @@ export const PET_ECONOMY = {
   /** Snack, meal, feast: coins for +10, +25, +100 fullness */
   foodCosts: [200, 500, 1800] as [number, number, number],
   foodFullness: [10, 25, 100] as [number, number, number],
-  /** Every game, solo or multiplayer (a bet is real sats on top) */
+  /** Every solo game. Multiplayer is free, to encourage playing together
+   *  (a bet room stakes real sats, settled by the server). */
   gameCost: 150,
   /** Happiness per game played (a best score adds 20 more) */
   gameHappiness: 10,
@@ -37,7 +38,8 @@ export const ECONOMY_CALIBRATION = {
 
 const WEEKS_PER_MONTH = 30 / 7
 
-/** Coins a day to keep the pet full and happy (cheapest way: meals and games) */
+/** Coins a day to keep the pet full and happy with meals and solo games
+ *  (multiplayer games are free, so a kid who plays with friends spends less) */
 export function careCoinsPerDay(e = PET_ECONOMY): number {
   const coinsPerFullness = e.foodCosts[1] / e.foodFullness[1]
   const food = e.hungerDecayPer24h * coinsPerFullness
