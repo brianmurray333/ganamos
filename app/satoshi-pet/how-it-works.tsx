@@ -119,8 +119,9 @@ export function HowItWorks({ ganamosHref }: { ganamosHref: string }) {
     <section id="how" style={{ background: "#FFFFFF", borderRadius: "56px 56px 0 0", marginTop: "32px", padding: "72px 24px 24px" }}>
       <div style={{ maxWidth: "1200px", margin: "0 auto", textAlign: "center" }}>
         <span style={{ display: "inline-block", background: "#FFE9CC", color: "#a35400", fontWeight: "800", borderRadius: "999px", padding: "6px 16px", marginBottom: "14px" }}>How it works</span>
-        <h2 className="spv-h2" style={{ fontFamily: BALOO, fontWeight: "800", fontSize: "48px", lineHeight: "1.05", margin: "0 auto 14px", maxWidth: "15em" }}>
-          Real chores. Real sats. <span style={{ color: "#f7931a" }}>A pet that needs them.</span>
+        <h2 className="spv-h2 hiw-h2" style={{ fontFamily: BALOO, fontWeight: "800", fontSize: "48px", lineHeight: "1.05", margin: "0 auto 14px" }}>
+          <span style={{ whiteSpace: "nowrap" }}>Real chores. Real bitcoin.</span><br />
+          <span style={{ whiteSpace: "nowrap", color: "#f7931a" }}>A pet that needs them.</span>
         </h2>
         <p className="hiw-intro" style={{ fontSize: "clamp(12px, 3.6vw, 19px)", lineHeight: "1.5", margin: "0 auto", whiteSpace: "nowrap", color: "#4A4566" }}>
           Parents post chores on <strong>Ganamos</strong>. Kids earn bitcoin.
