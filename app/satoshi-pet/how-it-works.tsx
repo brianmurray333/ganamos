@@ -1,32 +1,55 @@
+"use client"
+
 /**
  * "How it works" on satoshipet.com: the Ganamos loop (post a job, do it, earn
- * sats, care for the pet, and round again), shown as a coin travelling a ring
- * of four stops around the pet, then what it teaches. Words kept to a minimum;
- * the motion is CSS and SVG (landing.css, .hiw-*), still under reduced motion.
+ * sats, care for the pet, and round again). The whole ring of four stops is
+ * always there, but one step at a time is in focus: the others fade back, a
+ * ring around the active stop fills up as a countdown, then a coin travels to
+ * the next stop. The pet's screen and the caption under it show that step.
+ * Clicking a stop jumps to it. Under reduced motion it stays on a step until
+ * a stop is clicked.
  */
+import React, { useCallback, useEffect, useRef, useState } from "react"
 
 const BALOO = "var(--spv-baloo), 'Baloo 2', sans-serif"
 const INK = "#1F1A3D"
 
-// The ring: centre 320,320, radius 230. The coin starts at the top and goes
-// clockwise, stopping at each station (see .hiw-* timings in landing.css).
-const RING = "M320 90A230 230 0 0 1 320 550A230 230 0 0 1 320 90"
+// Each step: read time, then the coin's trip to the next stop
+const STEP_MS = 5600
+const MOVE_MS = 700
+const RING_R = 230
+// Stops clockwise from the top
+const STOPS = [
+  { x: 320, y: 90 },
+  { x: 550, y: 320 },
+  { x: 320, y: 550 },
+  { x: 90, y: 320 },
+]
+const COUNTDOWN_R = 64
+const COUNTDOWN_LEN = 2 * Math.PI * COUNTDOWN_R
 
-function Station({ x, y, color, tint, n, label, delay, children }: {
-  x: number; y: number; color: string; tint: string; n: number; label: string; delay: string; children: React.ReactNode
+function Station({ i, active, color, tint, label, onPick, ringRef, children }: {
+  i: number; active: boolean; color: string; tint: string; label: string
+  onPick: (i: number) => void; ringRef: (el: SVGCircleElement | null) => void; children: React.ReactNode
 }) {
+  const { x, y } = STOPS[i]
   return (
     <g transform={`translate(${x} ${y})`}>
-      <g className="hiw-stop" style={{ animationDelay: delay }}>
-        <circle r="64" fill={tint} className="hiw-halo" style={{ animationDelay: delay }} />
+      <g className={`hiw-st${active ? " hiw-st-on" : ""}`} onClick={() => onPick(i)} style={{ cursor: "pointer" }}
+        role="button" aria-label={`Step ${i + 1}: ${label}`} aria-pressed={active}>
+        <circle r="62" fill={tint} />
         <circle r="54" fill="#fff" stroke={color} strokeWidth="6" />
         {children}
-      </g>
-      <g transform="translate(0 86)">
-        <rect x="-62" y="-20" width="124" height="40" rx="20" fill={color} />
-        <circle cx="-40" cy="0" r="13" fill="#fff" />
-        <text x="-40" y="6" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="18" fill={color}>{n}</text>
-        <text x="12" y="8" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="24" fill="#fff">{label}</text>
+        {/* the countdown to the next step, filling clockwise from the top */}
+        <circle ref={ringRef} r={COUNTDOWN_R} fill="none" stroke={color} strokeWidth="7" strokeLinecap="round"
+          transform="rotate(-90)" strokeDasharray={COUNTDOWN_LEN} strokeDashoffset={COUNTDOWN_LEN}
+          style={{ opacity: active ? 1 : 0 }} />
+        <g transform="translate(0 88)">
+          <rect x="-62" y="-20" width="124" height="40" rx="20" fill={color} />
+          <circle cx="-40" cy="0" r="13" fill="#fff" />
+          <text x="-40" y="6" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="18" fill={color}>{i + 1}</text>
+          <text x="12" y="8" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="24" fill="#fff">{label}</text>
+        </g>
       </g>
     </g>
   )
@@ -34,7 +57,7 @@ function Station({ x, y, color, tint, n, label, delay, children }: {
 
 // What each stop means, shown under the pet while the coin is there
 const STEPS: { title: string; lines: [string, string]; color: string }[] = [
-  { title: "Post a job", lines: ["Parents add a chore", "and a sats reward"], color: "#15803d" },
+  { title: "Post a job", lines: ["Parents add a chore", "and a bitcoin reward"], color: "#15803d" },
   { title: "Do it", lines: ["Kids do the chore", "and snap a photo"], color: "#7c3aed" },
   { title: "Earn sats", lines: ["Once it's approved, sats", "land right on the pet"], color: "#c26a00" },
   { title: "Care for it", lines: ["Spend coins on food", "and games"], color: "#be185d" },
@@ -106,105 +129,7 @@ export function HowItWorks({ ganamosHref }: { ganamosHref: string }) {
           With Ganamos (Spanish for “we earn”), kids learn Bitcoin by using it.
         </p>
 
-        <div className="hiw-loop" style={{ maxWidth: "620px", margin: "28px auto 0" }}>
-          <svg viewBox="0 0 640 660" width="100%" role="img"
-            aria-label="The Ganamos loop. 1 Post a job: parents add a chore and a sats reward. 2 Do it: kids do the chore and snap a photo. 3 Earn sats: once it is approved, sats land right on the pet. 4 Care for it: spend coins on food and games. Then round it goes again.">
-            {/* the ring, its dashes running clockwise */}
-            <circle cx="320" cy="320" r="230" fill="none" stroke="#FFE9C7" strokeWidth="26" />
-            <path className="hiw-track" d={RING} fill="none" stroke="#f7931a" strokeWidth="5" strokeDasharray="2 18" strokeLinecap="round" />
-            {/* arrowheads between stops */}
-            {[45, 135, 225, 315].map((a) => (
-              <g key={a} transform={`rotate(${a} 320 320) translate(320 90)`}>
-                <path d="M-8-9 6 0-8 9" fill="none" stroke="#f7931a" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
-              </g>
-            ))}
-
-            {/* 1 Post: a phone with a new job on it */}
-            <Station x={320} y={90} color="#16a34a" tint="#DCF5E5" n={1} label="Post" delay="7.36s">
-              <rect x="-20" y="-32" width="40" height="64" rx="9" fill={INK} />
-              <rect x="-15" y="-24" width="30" height="44" rx="4" fill="#fff" />
-              <g className="hiw-card"><rect x="-12" y="-18" width="24" height="16" rx="3" fill="#DCF5E5" /><path d="M-7-10h14" stroke="#16a34a" strokeWidth="3" strokeLinecap="round" /></g>
-              <circle cx="18" cy="-26" r="11" fill="#16a34a" />
-              <path d="M18-31v10M13-26h10" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
-            </Station>
-
-            {/* 2 Do: a chore checked off */}
-            <Station x={550} y={320} color="#8b5cf6" tint="#EDE6FF" n={2} label="Do" delay="1.36s">
-              {/* a broom */}
-              <g className="hiw-sweep">
-                <path d="M-4-34 -14 8" stroke="#a16207" strokeWidth="6" strokeLinecap="round" />
-                <path d="M-24 4h22l4 24h-32z" fill="#FFC56B" stroke={INK} strokeWidth="3" strokeLinejoin="round" />
-                <path d="M-18 12l-2 14M-12 12v14M-6 12l2 14" stroke={INK} strokeWidth="2" strokeLinecap="round" />
-              </g>
-              <circle cx="20" cy="-6" r="14" fill="#8b5cf6" />
-              <path d="M13-6l5 5 9-10" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-            </Station>
-
-            {/* 3 Earn: sats land */}
-            <Station x={320} y={550} color="#f7931a" tint="#FFE9CC" n={3} label="Earn" delay="3.36s">
-              <circle cx="-6" cy="6" r="22" fill="#f7931a" stroke={INK} strokeWidth="4" />
-              <text x="-6" y="16" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="28" fill="#fff">₿</text>
-              <circle cx="14" cy="-12" r="14" fill="#FFC56B" stroke={INK} strokeWidth="3" />
-            </Station>
-
-            {/* 4 Care: feed and play */}
-            <Station x={90} y={320} color="#e11d74" tint="#FFE1EC" n={4} label="Care" delay="5.36s">
-              <g transform="rotate(-30)">
-                <path d="M-20 2 14-6c5-1 8 2 8 7s-3 8-8 7z" fill="#FF9F2E" stroke={INK} strokeWidth="2.5" strokeLinejoin="round" />
-                <path d="M22 2c5-6 10-8 14-7M22 2c6 0 11 2 13 6" fill="none" stroke="#22C55E" strokeWidth="4" strokeLinecap="round" />
-              </g>
-              <path d="M-6-22c0-5 7-6 8-1 1-5 8-4 8 1 0 5-8 10-8 10s-8-5-8-10z" fill="#FF7AA8" />
-            </Station>
-
-            {/* the pet in the middle: its screen shows each step as the coin reaches it */}
-            <g transform="translate(320 282)">
-              <g className="sp-bob">
-                <rect x="-118" y="-72" width="236" height="144" rx="48" fill="#f7931a" stroke={INK} strokeWidth="6" />
-                <rect x="-82" y="-46" width="128" height="92" rx="14" fill={INK} />
-                <circle cx="84" cy="-30" r="12" fill="#fff" stroke={INK} strokeWidth="5" />
-                <circle cx="84" cy="22" r="6" fill={INK} />
-                {/* 1 Post: a new job */}
-                <g className="hiw-s1">
-                  <text x="-18" y="-2" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="24" fill="#FFE2BD">New job!</text>
-                  <text x="-18" y="24" textAnchor="middle" fontFamily={BALOO} fontWeight="700" fontSize="16" fill="#B9F5CC">5,000 sats</text>
-                </g>
-                {/* 2 Do: done */}
-                <g className="hiw-s2" fill="none" stroke="#FFE2BD" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M-44 0l18 18 34-36" />
-                </g>
-                {/* 3 Earn: sats land */}
-                <g className="hiw-s3">
-                  <text x="-18" y="11" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="32" fill="#FFC56B">+5,000</text>
-                </g>
-                {/* 4 Care: fed and happy */}
-                <g className="hiw-s4" stroke="#FFE2BD" strokeWidth="5" strokeLinecap="round" fill="none">
-                  <path d="M-48-10q8-10 16 0" />
-                  <path d="M-4-10q8-10 16 0" />
-                  <path d="M-32 14q14 14 28 0" />
-                </g>
-              </g>
-              <g className="hiw-heart" fill="#FF7AA8"><path d="M96-92c0-6 9-8 11-2 2-6 11-4 11 2 0 7-11 13-11 13s-11-6-11-13z" /></g>
-            </g>
-            {/* what each step means, in step with the coin */}
-            {STEPS.map((st, i) => (
-              <g key={st.title} className={`hiw-s${i + 1}`}>
-                <text x="320" y="404" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="32" fill={st.color}>{st.title}</text>
-                <text x="320" y="434" textAnchor="middle" fontFamily={BALOO} fontWeight="700" fontSize="20" fill="#4A4566">{st.lines[0]}</text>
-                <text x="320" y="458" textAnchor="middle" fontFamily={BALOO} fontWeight="700" fontSize="20" fill="#4A4566">{st.lines[1]}</text>
-              </g>
-            ))}
-
-            {/* the coin going round */}
-            <g className="hiw-coin">
-              <g>
-                <circle r="17" fill="#f7931a" stroke={INK} strokeWidth="4" />
-                <text y="7" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="20" fill="#fff">₿</text>
-                <animateMotion dur="8s" repeatCount="indefinite" path={RING} calcMode="linear"
-                  keyTimes="0;0.17;0.25;0.42;0.5;0.67;0.75;0.92;1" keyPoints="0;0.25;0.25;0.5;0.5;0.75;0.75;1;1" />
-              </g>
-            </g>
-          </svg>
-        </div>
+        <Loop />
 
         <div className="hiw-lessons" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "16px", marginTop: "28px", textAlign: "left" }}>
           {LESSONS.map((l) => (
@@ -234,5 +159,153 @@ export function HowItWorks({ ganamosHref }: { ganamosHref: string }) {
         </div>
       </div>
     </section>
+  )
+}
+
+function Loop() {
+  const [step, setStep] = useState(0)
+  const stepRef = useRef(0)
+  const startRef = useRef(0)
+  const rings = useRef<(SVGCircleElement | null)[]>([])
+  const coin = useRef<SVGGElement | null>(null)
+  const box = useRef<HTMLDivElement | null>(null)
+
+  const go = useCallback((i: number) => {
+    stepRef.current = i
+    startRef.current = performance.now()
+    setStep(i)
+  }, [])
+
+  useEffect(() => {
+    let reduce = false
+    try { reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches } catch {}
+    if (reduce) return
+    let raf = 0
+    let visible = false
+    let seen = false
+    let last = performance.now()
+    const frame = (now: number) => {
+      raf = requestAnimationFrame(frame)
+      // Off screen: hold the countdown where it is
+      if (!visible) { startRef.current += now - last; last = now; return }
+      last = now
+      let el = now - startRef.current
+      if (el >= STEP_MS) {
+        const next = (stepRef.current + 1) % STOPS.length
+        stepRef.current = next
+        startRef.current = now
+        setStep(next)
+        el = 0
+      }
+      const i = stepRef.current
+      const read = STEP_MS - MOVE_MS
+      rings.current.forEach((r, k) => {
+        if (r) r.setAttribute("stroke-dashoffset", String(k === i ? COUNTDOWN_LEN * (1 - Math.min(1, el / read)) : COUNTDOWN_LEN))
+      })
+      const c = coin.current
+      if (c) {
+        if (el < read) { c.style.opacity = "0"; return }
+        const t = (el - read) / MOVE_MS
+        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
+        const ang = ((-90 + 90 * i + 90 * ease) * Math.PI) / 180
+        c.style.opacity = "1"
+        c.setAttribute("transform", `translate(${320 + RING_R * Math.cos(ang)} ${320 + RING_R * Math.sin(ang)})`)
+      }
+    }
+    // Start on step 1 when the loop scrolls into view, and pause while it's off screen
+    const io = new IntersectionObserver(([e]) => {
+      visible = e.isIntersecting
+      if (visible && !seen) { seen = true; startRef.current = performance.now() }
+    }, { threshold: 0.4 })
+    if (box.current) io.observe(box.current)
+    raf = requestAnimationFrame(frame)
+    return () => { cancelAnimationFrame(raf); io.disconnect() }
+  }, [])
+
+  const st = STEPS[step]
+  return (
+    <div ref={box} className="hiw-loop" style={{ maxWidth: "620px", margin: "28px auto 0" }}>
+      <svg viewBox="0 0 640 670" width="100%" role="group"
+        aria-label="The Ganamos loop. 1 Post a job: parents add a chore and a bitcoin reward. 2 Do it: kids do the chore and snap a photo. 3 Earn sats: once it is approved, sats land right on the pet. 4 Care for it: spend coins on food and games. Then round it goes again.">
+        {/* the ring and its direction */}
+        <circle cx="320" cy="320" r={RING_R} fill="none" stroke="#FFE9C7" strokeWidth="26" />
+        <circle cx="320" cy="320" r={RING_R} fill="none" stroke="#f7931a" strokeOpacity=".55" strokeWidth="5" strokeDasharray="2 18" strokeLinecap="round" />
+        {[45, 135, 225, 315].map((a) => (
+          <g key={a} transform={`rotate(${a} 320 320) translate(320 90)`}>
+            <path d="M-8-9 6 0-8 9" fill="none" stroke="#f7931a" strokeOpacity=".7" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+          </g>
+        ))}
+
+        {/* the coin, only seen travelling between stops (the stops draw over it) */}
+        <g ref={coin} style={{ opacity: 0 }}>
+          <circle r="17" fill="#f7931a" stroke={INK} strokeWidth="4" />
+          <text y="7" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="20" fill="#fff">₿</text>
+        </g>
+
+        <Station i={0} active={step === 0} color="#16a34a" tint="#DCF5E5" label="Post" onPick={go} ringRef={(el) => { rings.current[0] = el }}>
+          <rect x="-20" y="-32" width="40" height="64" rx="9" fill={INK} />
+          <rect x="-15" y="-24" width="30" height="44" rx="4" fill="#fff" />
+          <g className="hiw-card"><rect x="-12" y="-18" width="24" height="16" rx="3" fill="#DCF5E5" /><path d="M-7-10h14" stroke="#16a34a" strokeWidth="3" strokeLinecap="round" /></g>
+          <circle cx="18" cy="-26" r="11" fill="#16a34a" />
+          <path d="M18-31v10M13-26h10" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
+        </Station>
+        <Station i={1} active={step === 1} color="#8b5cf6" tint="#EDE6FF" label="Do" onPick={go} ringRef={(el) => { rings.current[1] = el }}>
+          <g className="hiw-sweep">
+            <path d="M-4-34 -14 8" stroke="#a16207" strokeWidth="6" strokeLinecap="round" />
+            <path d="M-24 4h22l4 24h-32z" fill="#FFC56B" stroke={INK} strokeWidth="3" strokeLinejoin="round" />
+            <path d="M-18 12l-2 14M-12 12v14M-6 12l2 14" stroke={INK} strokeWidth="2" strokeLinecap="round" />
+          </g>
+          <circle cx="20" cy="-6" r="14" fill="#8b5cf6" />
+          <path d="M13-6l5 5 9-10" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+        </Station>
+        <Station i={2} active={step === 2} color="#f7931a" tint="#FFE9CC" label="Earn" onPick={go} ringRef={(el) => { rings.current[2] = el }}>
+          <circle cx="-6" cy="6" r="22" fill="#f7931a" stroke={INK} strokeWidth="4" />
+          <text x="-6" y="16" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="28" fill="#fff">₿</text>
+          <circle cx="14" cy="-12" r="14" fill="#FFC56B" stroke={INK} strokeWidth="3" />
+        </Station>
+        <Station i={3} active={step === 3} color="#e11d74" tint="#FFE1EC" label="Care" onPick={go} ringRef={(el) => { rings.current[3] = el }}>
+          <g transform="rotate(-30)">
+            <path d="M-20 2 14-6c5-1 8 2 8 7s-3 8-8 7z" fill="#FF9F2E" stroke={INK} strokeWidth="2.5" strokeLinejoin="round" />
+            <path d="M22 2c5-6 10-8 14-7M22 2c6 0 11 2 13 6" fill="none" stroke="#22C55E" strokeWidth="4" strokeLinecap="round" />
+          </g>
+          <path className="hiw-beat" d="M-6-22c0-5 7-6 8-1 1-5 8-4 8 1 0 5-8 10-8 10s-8-5-8-10z" fill="#FF7AA8" />
+        </Station>
+
+        {/* the pet in the middle, showing the step on its screen */}
+        <g transform="translate(320 302)">
+          <g className="sp-bob">
+            <rect x="-118" y="-72" width="236" height="144" rx="48" fill="#f7931a" stroke={INK} strokeWidth="6" />
+            <rect x="-82" y="-46" width="128" height="92" rx="14" fill={INK} />
+            <circle cx="84" cy="-30" r="12" fill="#fff" stroke={INK} strokeWidth="5" />
+            <circle cx="84" cy="22" r="6" fill={INK} />
+            <g className="hiw-fade" style={{ opacity: step === 0 ? 1 : 0 }}>
+              <text x="-18" y="-2" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="24" fill="#FFE2BD">New job!</text>
+              <text x="-18" y="24" textAnchor="middle" fontFamily={BALOO} fontWeight="700" fontSize="16" fill="#B9F5CC">+ bitcoin reward</text>
+            </g>
+            <g className="hiw-fade" style={{ opacity: step === 1 ? 1 : 0 }} fill="none" stroke="#FFE2BD" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M-44 0l18 18 34-36" />
+            </g>
+            <g className="hiw-fade" style={{ opacity: step === 2 ? 1 : 0 }}>
+              <text x="-18" y="11" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="32" fill="#FFC56B">+5,000</text>
+            </g>
+            <g className="hiw-fade" style={{ opacity: step === 3 ? 1 : 0 }} stroke="#FFE2BD" strokeWidth="5" strokeLinecap="round" fill="none">
+              <path d="M-48-10q8-10 16 0" />
+              <path d="M-4-10q8-10 16 0" />
+              <path d="M-32 14q14 14 28 0" />
+            </g>
+          </g>
+          <g className="hiw-fade" style={{ opacity: step === 3 ? 1 : 0 }} fill="#FF7AA8">
+            <path className="hiw-beat" d="M96-92c0-6 9-8 11-2 2-6 11-4 11 2 0 7-11 13-11 13s-11-6-11-13z" />
+          </g>
+        </g>
+
+        {/* what the step means */}
+        <g key={step} className="hiw-caption" aria-live="polite">
+          <text x="320" y="420" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="34" fill={st.color}>{st.title}</text>
+          <text x="320" y="450" textAnchor="middle" fontFamily={BALOO} fontWeight="700" fontSize="21" fill="#4A4566">{st.lines[0]}</text>
+          <text x="320" y="474" textAnchor="middle" fontFamily={BALOO} fontWeight="700" fontSize="21" fill="#4A4566">{st.lines[1]}</text>
+        </g>
+      </svg>
+    </div>
   )
 }

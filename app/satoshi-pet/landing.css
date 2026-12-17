@@ -109,14 +109,16 @@ body:has(.spv){background:#FFF7E8}
   .spv-hero-ctas a{font-size:16px!important;padding:14px 8px!important}
 }
 
-/* How it works (how-it-works.tsx): one 8 s cycle. The coin leaves Post at 0 %,
-   reaches Do at 17 %, Earn at 42 %, Care at 67 % and Post again at 92 %; each
-   stop pulses as the coin arrives (its animation-delay), and the pet in the
-   middle goes hungry -> paid (+5,000) -> fed and happy in step. */
-@keyframes hiw-stop{0%{transform:scale(1)}4%{transform:scale(1.14)}12%,100%{transform:scale(1)}}
-@keyframes hiw-halo{0%{opacity:0;transform:scale(.8)}4%{opacity:1;transform:scale(1.1)}16%,100%{opacity:0;transform:scale(1.25)}}
-@keyframes hiw-track{to{stroke-dashoffset:-20}}
-@keyframes hiw-heart{0%,68%{opacity:0;transform:translateY(8px) scale(.6)}72%,84%{opacity:1;transform:none}90%,100%{opacity:0;transform:translateY(-12px)}}
+/* How it works (how-it-works.tsx): one step in focus at a time. The other
+   stops fade back; the active one grows a little and its countdown ring (set
+   from the component) fills before the coin moves on. Only the active stop's
+   little drawing moves. */
+.hiw-st{opacity:.28;transform-box:fill-box;transform-origin:50% 40%;transition:opacity .5s ease,transform .5s ease}
+.hiw-st-on{opacity:1;transform:scale(1.08)}
+.hiw-st:not(.hiw-st-on) .hiw-sweep,.hiw-st:not(.hiw-st-on) .hiw-card,.hiw-st:not(.hiw-st-on) .hiw-beat{animation:none}
+.hiw-fade{transition:opacity .45s ease}
+@keyframes hiw-cap{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.hiw-caption{animation:hiw-cap .5s ease-out}
 @keyframes hiw-tick{0%,15%{stroke-dashoffset:40}40%,100%{stroke-dashoffset:0}}
 @keyframes hiw-card{0%,10%{transform:translateY(-14px);opacity:0}25%,85%{transform:none;opacity:1}100%{opacity:0}}
 @keyframes hiw-drop{0%{transform:translateY(-6px);opacity:0}20%{opacity:1}60%{transform:translateY(16px);opacity:1}70%,100%{transform:translateY(18px);opacity:0}}
@@ -125,18 +127,6 @@ body:has(.spv){background:#FFF7E8}
 @keyframes hiw-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 @keyframes hiw-sweep{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(10deg)}}
 .hiw-sweep{transform-box:fill-box;transform-origin:50% 0;animation:hiw-sweep 1.4s ease-in-out infinite}
-.hiw-stop{transform-box:fill-box;transform-origin:center;animation:hiw-stop 8s ease-out infinite}
-.hiw-halo{opacity:0;transform-box:fill-box;transform-origin:center;animation:hiw-halo 8s ease-out infinite}
-.hiw-track{animation:hiw-track 1s linear infinite}
-@keyframes hiw-s1{0%,15%{opacity:1}17%,90%{opacity:0}92%,100%{opacity:1}}
-@keyframes hiw-s2{0%,15%{opacity:0}17%,40%{opacity:1}42%,100%{opacity:0}}
-@keyframes hiw-s3{0%,40%{opacity:0}42%{opacity:1;transform:scale(1.15)}45%,65%{opacity:1;transform:none}67%,100%{opacity:0}}
-@keyframes hiw-s4{0%,65%{opacity:0}67%,90%{opacity:1}92%,100%{opacity:0}}
-.hiw-s1{animation:hiw-s1 8s infinite}
-.hiw-s2{opacity:0;animation:hiw-s2 8s infinite}
-.hiw-s3{opacity:0;transform-box:fill-box;transform-origin:center;animation:hiw-s3 8s infinite}
-.hiw-s4{opacity:0;animation:hiw-s4 8s infinite}
-.hiw-heart{opacity:0;transform-box:fill-box;transform-origin:center;animation:hiw-heart 8s infinite}
 .hiw-tick{stroke-dasharray:40;stroke-dashoffset:40;animation:hiw-tick 3s ease-out infinite}
 .hiw-card{animation:hiw-card 4s ease-in-out infinite}
 .hiw-drop{animation:hiw-drop 2.4s ease-in infinite}
@@ -144,9 +134,9 @@ body:has(.spv){background:#FFF7E8}
 .hiw-spin{transform-box:fill-box;transform-origin:center;animation:hiw-spin 3s ease-in-out infinite}
 .hiw-bubble{display:inline-block;animation:hiw-float 3.2s ease-in-out infinite}
 @media (prefers-reduced-motion: reduce){
-  .hiw-sweep,.hiw-stop,.hiw-halo,.hiw-track,.hiw-s1,.hiw-s2,.hiw-s3,.hiw-s4,.hiw-heart,.hiw-tick,.hiw-card,.hiw-drop,.hiw-beat,.hiw-spin,.hiw-bubble{animation:none}
-  .hiw-coin,.hiw-heart,.hiw-s2,.hiw-s3,.hiw-s4{display:none}
-  .hiw-s1{opacity:1}.hiw-tick{stroke-dashoffset:0}
+  .hiw-sweep,.hiw-caption,.hiw-tick,.hiw-card,.hiw-drop,.hiw-beat,.hiw-spin,.hiw-bubble{animation:none}
+  .hiw-st,.hiw-fade{transition:none}
+  .hiw-tick{stroke-dashoffset:0}
 }
 @media (max-width: 640px){
   .hiw-loop{margin-left:-8px!important;margin-right:-8px!important}
