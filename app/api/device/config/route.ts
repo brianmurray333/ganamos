@@ -9,6 +9,7 @@ import { createAdminClient } from "@/lib/payouts"
 import { clientIp, recordPairingCodeSeen, recordPetSighting } from "@/lib/pet-sightings"
 import { wasDeviceUnpaired } from "@/lib/device-unpairs"
 import { bestFirmwareOffer, firmwareReleasesAbove } from "@/lib/firmware"
+import { PET_ECONOMY } from "@/lib/pet-economy"
 
 // Force dynamic rendering and disable caching
 export const dynamic = 'force-dynamic'
@@ -571,15 +572,18 @@ export async function GET(request: NextRequest) {
       lastMessageType: lastMessageType, // "fix" for fix rewards, "transfer" for transfers
       lastPostTitle: lastPostTitle, // Post title for fix rewards
       lastSenderName: lastSenderName, // Sender name for internal transfers
-      // Pet care costs (configurable, defaults provided)
-      // Based on 1k sats/day baseline - allows 10 games/day at 100 coins each
-      petFeedCost: 100, // Default feed cost (can be overridden by food selection: 100, 200, 300, 400, 500)
+      // Pet care costs (lib/pet-economy.ts). Food prices are per item:
+      // snack / meal / feast. A solo game costs gameCost coins; multiplayer
+      // games are free.
+      petFeedCost: PET_ECONOMY.foodCosts[0],
       petHealCost: 200, // Coins to heal pet (not currently used)
-      gameCost: 100, // Coins per game attempt (budgets 10 plays/day for 1k sats/day earnings)
-      gameReward: 50, // Happiness increase per successful game
-      // Economy parameters (time-based decay only, no cooldowns)
-      hungerDecayPer24h: 40.0, // Points per 24 hours (needs 2-4 feeds/day)
-      happinessDecayPer24h: 25.0, // Points per 24 hours (needs 1-2 plays/day)
+      foodCosts: PET_ECONOMY.foodCosts,
+      gameCost: PET_ECONOMY.gameCost,
+      gameReward: PET_ECONOMY.gameHappiness, // Happiness per game played
+      jobHappiness: PET_ECONOMY.jobHappiness, // Happiness a paid job gives
+      // Points per day (none during quiet hours; faster while awake)
+      hungerDecayPer24h: PET_ECONOMY.hungerDecayPer24h,
+      happinessDecayPer24h: PET_ECONOMY.happinessDecayPer24h,
       // New job notification
       hasNewJob: hasNewJob,
       newJobTitle: newJobTitle,
