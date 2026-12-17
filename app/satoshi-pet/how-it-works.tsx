@@ -32,6 +32,14 @@ function Station({ x, y, color, tint, n, label, delay, children }: {
   )
 }
 
+// What each stop means, shown under the pet while the coin is there
+const STEPS: { title: string; lines: [string, string]; color: string }[] = [
+  { title: "Post a job", lines: ["Parents add a chore", "and a sats reward"], color: "#15803d" },
+  { title: "Do it", lines: ["Kids do the chore", "and snap a photo"], color: "#7c3aed" },
+  { title: "Earn sats", lines: ["Once it's approved, sats", "land right on the pet"], color: "#c26a00" },
+  { title: "Care for it", lines: ["Spend coins on food", "and games"], color: "#be185d" },
+]
+
 const LESSONS: { title: string; line: string; color: string; tint: string; icon: React.ReactNode }[] = [
   {
     title: "Work pays",
@@ -95,12 +103,12 @@ export function HowItWorks({ ganamosHref }: { ganamosHref: string }) {
           Real chores. Real sats. <span style={{ color: "#f7931a" }}>A pet that needs them.</span>
         </h2>
         <p style={{ fontSize: "19px", lineHeight: "1.5", margin: "0 auto", maxWidth: "30em", color: "#4A4566" }}>
-          Kids learn Bitcoin by using it: earn it, save it, spend it.
+          With Ganamos (Spanish for “we earn”), kids learn Bitcoin by using it.
         </p>
 
         <div className="hiw-loop" style={{ maxWidth: "620px", margin: "28px auto 0" }}>
           <svg viewBox="0 0 640 660" width="100%" role="img"
-            aria-label="The Ganamos loop: 1 Post, a parent posts a chore with a reward. 2 Do, the kid does it and snaps a photo. 3 Earn, sats land on the pet. 4 Care, the kid feeds the pet and plays games. Then the pet gets hungry again, and round it goes.">
+            aria-label="The Ganamos loop. 1 Post a job: parents add a chore and a sats reward. 2 Do it: kids do the chore and snap a photo. 3 Earn sats: once it is approved, sats land right on the pet. 4 Care for it: spend coins on food and games. Then round it goes again.">
             {/* the ring, its dashes running clockwise */}
             <circle cx="320" cy="320" r="230" fill="none" stroke="#FFE9C7" strokeWidth="26" />
             <path className="hiw-track" d={RING} fill="none" stroke="#f7931a" strokeWidth="5" strokeDasharray="2 18" strokeLinecap="round" />
@@ -148,25 +156,28 @@ export function HowItWorks({ ganamosHref }: { ganamosHref: string }) {
               <path d="M-6-22c0-5 7-6 8-1 1-5 8-4 8 1 0 5-8 10-8 10s-8-5-8-10z" fill="#FF7AA8" />
             </Station>
 
-            {/* the pet in the middle: hungry, then paid, then fed and happy */}
-            <g transform="translate(320 300)">
+            {/* the pet in the middle: its screen shows each step as the coin reaches it */}
+            <g transform="translate(320 282)">
               <g className="sp-bob">
                 <rect x="-118" y="-72" width="236" height="144" rx="48" fill="#f7931a" stroke={INK} strokeWidth="6" />
                 <rect x="-82" y="-46" width="128" height="92" rx="14" fill={INK} />
                 <circle cx="84" cy="-30" r="12" fill="#fff" stroke={INK} strokeWidth="5" />
                 <circle cx="84" cy="22" r="6" fill={INK} />
-                {/* hungry */}
-                <g className="hiw-sad" stroke="#FFE2BD" strokeWidth="5" strokeLinecap="round" fill="none">
-                  <circle cx="-40" cy="-12" r="6" fill="#FFE2BD" stroke="none" />
-                  <circle cx="4" cy="-12" r="6" fill="#FFE2BD" stroke="none" />
-                  <path d="M-30 22q12-10 24 0" />
+                {/* 1 Post: a new job */}
+                <g className="hiw-s1">
+                  <text x="-18" y="-2" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="24" fill="#FFE2BD">New job!</text>
+                  <text x="-18" y="24" textAnchor="middle" fontFamily={BALOO} fontWeight="700" fontSize="16" fill="#B9F5CC">5,000 sats</text>
                 </g>
-                {/* paid */}
-                <g className="hiw-paid">
-                  <text x="-18" y="10" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="30" fill="#FFE2BD">+5,000</text>
+                {/* 2 Do: done */}
+                <g className="hiw-s2" fill="none" stroke="#FFE2BD" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M-44 0l18 18 34-36" />
                 </g>
-                {/* fed, happy */}
-                <g className="hiw-glad" stroke="#FFE2BD" strokeWidth="5" strokeLinecap="round" fill="none">
+                {/* 3 Earn: sats land */}
+                <g className="hiw-s3">
+                  <text x="-18" y="11" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="32" fill="#FFC56B">+5,000</text>
+                </g>
+                {/* 4 Care: fed and happy */}
+                <g className="hiw-s4" stroke="#FFE2BD" strokeWidth="5" strokeLinecap="round" fill="none">
                   <path d="M-48-10q8-10 16 0" />
                   <path d="M-4-10q8-10 16 0" />
                   <path d="M-32 14q14 14 28 0" />
@@ -174,8 +185,14 @@ export function HowItWorks({ ganamosHref }: { ganamosHref: string }) {
               </g>
               <g className="hiw-heart" fill="#FF7AA8"><path d="M96-92c0-6 9-8 11-2 2-6 11-4 11 2 0 7-11 13-11 13s-11-6-11-13z" /></g>
             </g>
-            <text x="320" y="430" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="40" fill={INK}>Ganamos</text>
-            <text x="320" y="458" textAnchor="middle" fontFamily={BALOO} fontWeight="700" fontSize="20" fill="#6B6680">Spanish for “we earn”</text>
+            {/* what each step means, in step with the coin */}
+            {STEPS.map((st, i) => (
+              <g key={st.title} className={`hiw-s${i + 1}`}>
+                <text x="320" y="404" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="32" fill={st.color}>{st.title}</text>
+                <text x="320" y="434" textAnchor="middle" fontFamily={BALOO} fontWeight="700" fontSize="20" fill="#4A4566">{st.lines[0]}</text>
+                <text x="320" y="458" textAnchor="middle" fontFamily={BALOO} fontWeight="700" fontSize="20" fill="#4A4566">{st.lines[1]}</text>
+              </g>
+            ))}
 
             {/* the coin going round */}
             <g className="hiw-coin">
