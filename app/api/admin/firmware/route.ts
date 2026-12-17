@@ -5,6 +5,7 @@ import {
   FIRMWARE_MAX_BYTES,
   firmwareManifest,
   firmwareVersionCode,
+  publicKeyReadable,
   publishTokenOk,
   sha256Hex,
   verifyFirmwareSignature,
@@ -33,6 +34,12 @@ export async function POST(request: NextRequest) {
   const publicKey = process.env.FIRMWARE_PUBLIC_KEY_PEM
   if (!publicKey) {
     return NextResponse.json({ success: false, error: "FIRMWARE_PUBLIC_KEY_PEM is not set" }, { status: 500 })
+  }
+  if (!publicKeyReadable(publicKey)) {
+    return NextResponse.json(
+      { success: false, error: "FIRMWARE_PUBLIC_KEY_PEM isn't a public key this server can read: paste it again" },
+      { status: 500 }
+    )
   }
 
   const version = (request.headers.get("x-firmware-version") || "").trim()
