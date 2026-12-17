@@ -8,7 +8,6 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { PetScreen, type PetScreenMode } from "./pet-screen"
-import { HowItWorks } from "./how-it-works"
 import "./landing.css"
 
 type Game = "flappy" | "satcatcher" | "pickleball"
@@ -321,9 +320,7 @@ export function SatoshiPetLanding({
         </div>
       </section>
 
-      <HowItWorks ganamosHref={signupHref} />
-
-      <section id="pet" style={{background: "#FFFFFF", padding: "48px 24px 72px"}}>
+      <section id="how" style={{background: "#FFFFFF", borderRadius: "56px 56px 0 0", marginTop: "32px", padding: "72px 24px"}}>
         <div style={{maxWidth: "1200px", margin: "0 auto"}}>
           <h2 className="spv-h2" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "48px", lineHeight: "1.05", textAlign: "center", margin: "0 auto 40px", maxWidth: "16em"}}>Make Bitcoin physical, fun and rewarding for your kids</h2>
           <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "22px"}}>
