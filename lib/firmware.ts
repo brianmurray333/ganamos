@@ -12,7 +12,7 @@
  * caught before any pet downloads it, but the pet's own check is the one that
  * matters.
  */
-import { createHash, createVerify, timingSafeEqual } from "crypto"
+import { createHash, createPublicKey, createVerify, timingSafeEqual } from "crypto"
 
 export const FIRMWARE_BUCKET = "firmware"
 /** The pet's app slot is 3,342,336 bytes (Heltec V3, 8 MB flash) */
@@ -34,13 +34,39 @@ export function sha256Hex(data: Uint8Array): string {
   return createHash("sha256").update(data).digest("hex")
 }
 
+/**
+ * The public key as a proper PEM, however it was pasted into an environment
+ * variable: line breaks turned into spaces or literal "\n", all on one line,
+ * extra whitespace, or just the base64 body without the BEGIN/END lines.
+ * Node only reads it with real line breaks.
+ */
+export function normalizePublicKeyPem(raw: string): string {
+  const text = (raw || "").replace(/\\n/g, "\n")
+  const body = text
+    .replace(/-----BEGIN PUBLIC KEY-----/g, "")
+    .replace(/-----END PUBLIC KEY-----/g, "")
+    .replace(/[^A-Za-z0-9+/=]/g, "")
+  const lines = body.match(/.{1,64}/g) || []
+  return `-----BEGIN PUBLIC KEY-----\n${lines.join("\n")}\n-----END PUBLIC KEY-----\n`
+}
+
+/** Whether the configured key parses as a P-256 public key */
+export function publicKeyReadable(raw: string): boolean {
+  try {
+    const key = createPublicKey(normalizePublicKeyPem(raw))
+    return key.asymmetricKeyType === "ec" && key.asymmetricKeyDetails?.namedCurve === "prime256v1"
+  } catch {
+    return false
+  }
+}
+
 /** A DER ECDSA signature (base64) over the manifest, checked with the public key */
 export function verifyFirmwareSignature(manifest: string, signatureB64: string, publicKeyPem: string): boolean {
   try {
     const verifier = createVerify("sha256")
     verifier.update(manifest)
     verifier.end()
-    return verifier.verify(publicKeyPem, Buffer.from(signatureB64, "base64"))
+    return verifier.verify(normalizePublicKeyPem(publicKeyPem), Buffer.from(signatureB64, "base64"))
   } catch {
     return false
   }

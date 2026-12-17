@@ -9,6 +9,8 @@ import {
   publishTokenOk,
   sha256Hex,
   verifyFirmwareSignature,
+  normalizePublicKeyPem,
+  publicKeyReadable,
 } from '@/lib/firmware'
 
 // The same signing the owner's tools/ota/publish.py does with openssl
@@ -54,6 +56,21 @@ describe('firmware signatures', () => {
     expect(verifyFirmwareSignature(manifest, sign(manifest, other), pub)).toBe(false)
     expect(verifyFirmwareSignature(manifest, 'not-base64!', pub)).toBe(false)
     expect(verifyFirmwareSignature(manifest, sign(manifest), 'not a key')).toBe(false)
+  })
+  it('reads the public key however it was pasted into an env var', () => {
+    const body = pub.split('\n').filter((l) => l && !l.startsWith('-----')).join('')
+    const pasted = [
+      pub.replace(/\n/g, ' '),             // line breaks turned into spaces
+      pub.replace(/\n/g, '\\n'),          // literal \n
+      pub.trim().split('\n').join('  \r\n'), // CRLF and trailing spaces
+      body,                                  // only the base64 body
+      `  ${pub}  `,                          // extra whitespace around it
+    ]
+    for (const p of pasted) expect(verifyFirmwareSignature(manifest, sign(manifest), p)).toBe(true)
+    expect(normalizePublicKeyPem(pub.replace(/\n/g, ' '))).toBe(pub)
+    expect(publicKeyReadable(pub.replace(/\n/g, ' '))).toBe(true)
+    expect(publicKeyReadable('not a key')).toBe(false)
+    expect(publicKeyReadable(generateKeyPairSync('ec', { namedCurve: 'secp384r1' }).publicKey.export({ type: 'spki', format: 'pem' }).toString())).toBe(false)
   })
 })
 
