@@ -109,12 +109,12 @@ body:has(.spv){background:#FFF7E8}
   .spv-hero-ctas a{font-size:16px!important;padding:14px 8px!important}
 }
 
-/* How it works (how-it-works.tsx): one step in focus at a time. The other
-   stops fade back; the active one grows a little and its countdown ring (set
-   from the component) fills before the coin moves on. Only the active stop's
-   little drawing moves. */
-.hiw-st{opacity:.28;transform-box:fill-box;transform-origin:50% 40%;transition:opacity .5s ease,transform .5s ease}
+/* How it works (how-it-works.tsx): stops appear as the coin reaches them
+   (they pop in from small), earlier ones stay dimmed, the current one is a
+   little bigger, and only its drawing moves. */
+.hiw-st{opacity:.5;transform-box:fill-box;transform-origin:50% 40%;transition:opacity .5s ease,transform .5s cubic-bezier(.34,1.56,.64,1)}
 .hiw-st-on{opacity:1;transform:scale(1.08)}
+.hiw-st-off{opacity:0;transform:scale(.4);pointer-events:none}
 .hiw-st:not(.hiw-st-on) .hiw-sweep,.hiw-st:not(.hiw-st-on) .hiw-card,.hiw-st:not(.hiw-st-on) .hiw-beat{animation:none}
 .hiw-fade{transition:opacity .45s ease}
 @keyframes hiw-cap{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}

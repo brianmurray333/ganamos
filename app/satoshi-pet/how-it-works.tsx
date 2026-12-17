@@ -3,11 +3,11 @@
 /**
  * "How it works" on satoshipet.com: the Ganamos loop (post a job, do it, earn
  * sats, care for the pet, and round again). The whole ring of four stops is
- * always there, but one step at a time is in focus: the others fade back, a
- * ring around the active stop fills up as a countdown, then a coin travels to
- * the next stop. The pet's screen and the caption under it show that step.
- * Clicking a stop jumps to it. Under reduced motion it stays on a step until
- * a stop is clicked.
+ * revealed as it goes: it starts with step 1 alone, and each time a coin
+ * travels on, the path draws itself and the next stop pops in. Earlier stops
+ * stay (dimmed), and the pet's screen and the caption show the current step.
+ * Round at the end, it starts again from step 1. Clicking a stop jumps to it.
+ * Under reduced motion every stop shows, and it moves on only when clicked.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react"
 
@@ -25,25 +25,22 @@ const STOPS = [
   { x: 320, y: 550 },
   { x: 90, y: 320 },
 ]
-const COUNTDOWN_R = 64
-const COUNTDOWN_LEN = 2 * Math.PI * COUNTDOWN_R
+const RING_LEN = 2 * Math.PI * RING_R
+// The path, clockwise from the top stop
+const RING_PATH = `M320 ${320 - RING_R}A${RING_R} ${RING_R} 0 1 1 320 ${320 + RING_R}A${RING_R} ${RING_R} 0 1 1 320 ${320 - RING_R}`
 
-function Station({ i, active, color, tint, label, onPick, ringRef, children }: {
-  i: number; active: boolean; color: string; tint: string; label: string
-  onPick: (i: number) => void; ringRef: (el: SVGCircleElement | null) => void; children: React.ReactNode
+function Station({ i, active, shown, color, tint, label, onPick, children }: {
+  i: number; active: boolean; shown: boolean; color: string; tint: string; label: string
+  onPick: (i: number) => void; children: React.ReactNode
 }) {
   const { x, y } = STOPS[i]
   return (
     <g transform={`translate(${x} ${y})`}>
-      <g className={`hiw-st${active ? " hiw-st-on" : ""}`} onClick={() => onPick(i)} style={{ cursor: "pointer" }}
-        role="button" aria-label={`Step ${i + 1}: ${label}`} aria-pressed={active}>
+      <g className={`hiw-st${active ? " hiw-st-on" : ""}${shown ? "" : " hiw-st-off"}`} onClick={() => onPick(i)}
+        style={{ cursor: "pointer" }} role="button" aria-label={`Step ${i + 1}: ${label}`} aria-pressed={active} aria-hidden={!shown}>
         <circle r="62" fill={tint} />
         <circle r="54" fill="#fff" stroke={color} strokeWidth="6" />
         {children}
-        {/* the countdown to the next step, filling clockwise from the top */}
-        <circle ref={ringRef} r={COUNTDOWN_R} fill="none" stroke={color} strokeWidth="7" strokeLinecap="round"
-          transform="rotate(-90)" strokeDasharray={COUNTDOWN_LEN} strokeDashoffset={COUNTDOWN_LEN}
-          style={{ opacity: active ? 1 : 0 }} />
         <g transform="translate(0 88)">
           <rect x="-62" y="-20" width="124" height="40" rx="20" fill={color} />
           <circle cx="-40" cy="0" r="13" fill="#fff" />
@@ -125,8 +122,8 @@ export function HowItWorks({ ganamosHref }: { ganamosHref: string }) {
         <h2 className="spv-h2" style={{ fontFamily: BALOO, fontWeight: "800", fontSize: "48px", lineHeight: "1.05", margin: "0 auto 14px", maxWidth: "15em" }}>
           Real chores. Real sats. <span style={{ color: "#f7931a" }}>A pet that needs them.</span>
         </h2>
-        <p style={{ fontSize: "19px", lineHeight: "1.5", margin: "0 auto", maxWidth: "30em", color: "#4A4566" }}>
-          With Ganamos (Spanish for “we earn”), kids learn Bitcoin by using it.
+        <p className="hiw-intro" style={{ fontSize: "clamp(12px, 3.6vw, 19px)", lineHeight: "1.5", margin: "0 auto", whiteSpace: "nowrap", color: "#4A4566" }}>
+          Parents post chores on <strong>Ganamos</strong>. Kids earn bitcoin.
         </p>
 
         <Loop />
@@ -166,7 +163,8 @@ function Loop() {
   const [step, setStep] = useState(0)
   const stepRef = useRef(0)
   const startRef = useRef(0)
-  const rings = useRef<(SVGCircleElement | null)[]>([])
+  const [reduced, setReduced] = useState(false)
+  const track = useRef<SVGPathElement | null>(null)
   const coin = useRef<SVGGElement | null>(null)
   const box = useRef<HTMLDivElement | null>(null)
 
@@ -179,7 +177,7 @@ function Loop() {
   useEffect(() => {
     let reduce = false
     try { reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches } catch {}
-    if (reduce) return
+    if (reduce) { setReduced(true); return }
     let raf = 0
     let visible = false
     let seen = false
@@ -199,14 +197,13 @@ function Loop() {
       }
       const i = stepRef.current
       const read = STEP_MS - MOVE_MS
-      rings.current.forEach((r, k) => {
-        if (r) r.setAttribute("stroke-dashoffset", String(k === i ? COUNTDOWN_LEN * (1 - Math.min(1, el / read)) : COUNTDOWN_LEN))
-      })
+      const t = el < read ? 0 : (el - read) / MOVE_MS
+      const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
+      // the path drawn so far: up to this stop, then on behind the coin
+      if (track.current) track.current.setAttribute("stroke-dashoffset", String(RING_LEN * (1 - (i + ease) / STOPS.length)))
       const c = coin.current
       if (c) {
         if (el < read) { c.style.opacity = "0"; return }
-        const t = (el - read) / MOVE_MS
-        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2
         const ang = ((-90 + 90 * i + 90 * ease) * Math.PI) / 180
         c.style.opacity = "1"
         c.setAttribute("transform", `translate(${320 + RING_R * Math.cos(ang)} ${320 + RING_R * Math.sin(ang)})`)
@@ -227,14 +224,20 @@ function Loop() {
     <div ref={box} className="hiw-loop" style={{ maxWidth: "620px", margin: "28px auto 0" }}>
       <svg viewBox="0 0 640 670" width="100%" role="group"
         aria-label="The Ganamos loop. 1 Post a job: parents add a chore and a bitcoin reward. 2 Do it: kids do the chore and snap a photo. 3 Earn sats: once it is approved, sats land right on the pet. 4 Care for it: spend coins on food and games. Then round it goes again.">
-        {/* the ring and its direction */}
-        <circle cx="320" cy="320" r={RING_R} fill="none" stroke="#FFE9C7" strokeWidth="26" />
-        <circle cx="320" cy="320" r={RING_R} fill="none" stroke="#f7931a" strokeOpacity=".55" strokeWidth="5" strokeDasharray="2 18" strokeLinecap="round" />
-        {[45, 135, 225, 315].map((a) => (
-          <g key={a} transform={`rotate(${a} 320 320) translate(320 90)`}>
-            <path d="M-8-9 6 0-8 9" fill="none" stroke="#f7931a" strokeOpacity=".7" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
-          </g>
-        ))}
+        {/* the path, drawn as the coin travels it (a dashed line in a soft band) */}
+        <mask id="hiw-drawn">
+          <path ref={track} d={RING_PATH} fill="none" stroke="#fff" strokeWidth="40"
+            strokeDasharray={RING_LEN} strokeDashoffset={reduced ? 0 : RING_LEN} />
+        </mask>
+        <g mask="url(#hiw-drawn)">
+          <circle cx="320" cy="320" r={RING_R} fill="none" stroke="#FFE9C7" strokeWidth="26" />
+          <circle cx="320" cy="320" r={RING_R} fill="none" stroke="#f7931a" strokeWidth="5" strokeDasharray="2 18" strokeLinecap="round" />
+          {[45, 135, 225, 315].map((a) => (
+            <g key={a} transform={`rotate(${a} 320 320) translate(320 90)`}>
+              <path d="M-8-9 6 0-8 9" fill="none" stroke="#f7931a" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+            </g>
+          ))}
+        </g>
 
         {/* the coin, only seen travelling between stops (the stops draw over it) */}
         <g ref={coin} style={{ opacity: 0 }}>
@@ -242,14 +245,14 @@ function Loop() {
           <text y="7" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="20" fill="#fff">₿</text>
         </g>
 
-        <Station i={0} active={step === 0} color="#16a34a" tint="#DCF5E5" label="Post" onPick={go} ringRef={(el) => { rings.current[0] = el }}>
+        <Station i={0} active={step === 0} shown={reduced || 0 <= step} color="#16a34a" tint="#DCF5E5" label="Post" onPick={go}>
           <rect x="-20" y="-32" width="40" height="64" rx="9" fill={INK} />
           <rect x="-15" y="-24" width="30" height="44" rx="4" fill="#fff" />
           <g className="hiw-card"><rect x="-12" y="-18" width="24" height="16" rx="3" fill="#DCF5E5" /><path d="M-7-10h14" stroke="#16a34a" strokeWidth="3" strokeLinecap="round" /></g>
           <circle cx="18" cy="-26" r="11" fill="#16a34a" />
           <path d="M18-31v10M13-26h10" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
         </Station>
-        <Station i={1} active={step === 1} color="#8b5cf6" tint="#EDE6FF" label="Do" onPick={go} ringRef={(el) => { rings.current[1] = el }}>
+        <Station i={1} active={step === 1} shown={reduced || 1 <= step} color="#8b5cf6" tint="#EDE6FF" label="Do" onPick={go}>
           <g className="hiw-sweep">
             <path d="M-4-34 -14 8" stroke="#a16207" strokeWidth="6" strokeLinecap="round" />
             <path d="M-24 4h22l4 24h-32z" fill="#FFC56B" stroke={INK} strokeWidth="3" strokeLinejoin="round" />
@@ -258,12 +261,12 @@ function Loop() {
           <circle cx="20" cy="-6" r="14" fill="#8b5cf6" />
           <path d="M13-6l5 5 9-10" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
         </Station>
-        <Station i={2} active={step === 2} color="#f7931a" tint="#FFE9CC" label="Earn" onPick={go} ringRef={(el) => { rings.current[2] = el }}>
+        <Station i={2} active={step === 2} shown={reduced || 2 <= step} color="#f7931a" tint="#FFE9CC" label="Earn" onPick={go}>
           <circle cx="-6" cy="6" r="22" fill="#f7931a" stroke={INK} strokeWidth="4" />
           <text x="-6" y="16" textAnchor="middle" fontFamily={BALOO} fontWeight="800" fontSize="28" fill="#fff">₿</text>
           <circle cx="14" cy="-12" r="14" fill="#FFC56B" stroke={INK} strokeWidth="3" />
         </Station>
-        <Station i={3} active={step === 3} color="#e11d74" tint="#FFE1EC" label="Care" onPick={go} ringRef={(el) => { rings.current[3] = el }}>
+        <Station i={3} active={step === 3} shown={reduced || 3 <= step} color="#e11d74" tint="#FFE1EC" label="Care" onPick={go}>
           <g transform="rotate(-30)">
             <path d="M-20 2 14-6c5-1 8 2 8 7s-3 8-8 7z" fill="#FF9F2E" stroke={INK} strokeWidth="2.5" strokeLinejoin="round" />
             <path d="M22 2c5-6 10-8 14-7M22 2c6 0 11 2 13 6" fill="none" stroke="#22C55E" strokeWidth="4" strokeLinecap="round" />
