@@ -32,6 +32,9 @@ function usd(sats: number, price: number | null) {
 
 type Stage = "pick" | "fund" | "posting" | "posted"
 
+// Invoices last an hour (lib/lightning.ts); checked every 3 s until then
+const INVOICE_CHECKS = 1200
+
 export function FirstJobStep({
   kidId,
   kidName,
@@ -52,6 +55,10 @@ export function FirstJobStep({
   const [invoice, setInvoice] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const poll = useRef<ReturnType<typeof setInterval> | null>(null)
+  // Each invoice gets a number; leaving the funding screen bumps it, so a
+  // check still in flight for an abandoned invoice can't post the job
+  const fundRun = useRef(0)
+  const [expired, setExpired] = useState(false)
   const posting = useRef(false)
 
   useEffect(() => {
@@ -119,9 +126,12 @@ export function FirstJobStep({
   // it's paid (the server credits the balance) the job posts
   const fund = async () => {
     if (!user) return
+    const run = ++fundRun.current
     setStage("fund")
     setInvoice(null)
+    setExpired(false)
     const res = await createDepositInvoice(short, user.id)
+    if (run !== fundRun.current) return
     if (!res?.success || !res.paymentRequest || !res.rHash) {
       toast.error("Couldn't make the invoice", { description: res?.error || "Please try again." })
       setStage("pick")
@@ -134,15 +144,17 @@ export function FirstJobStep({
     poll.current = setInterval(async () => {
       tries++
       const status = await checkDepositStatus(rHash).catch(() => null)
+      if (run !== fundRun.current) return
       if (status?.settled) {
         if (poll.current) clearInterval(poll.current)
         poll.current = null
         await refreshProfile?.()
         void post()
-      } else if (tries >= 200) {
-        // About 10 minutes: stop asking; the invoice still credits the wallet if paid
+      } else if (tries >= INVOICE_CHECKS) {
+        // The invoice has expired (it lasts an hour): offer a fresh one
         if (poll.current) clearInterval(poll.current)
         poll.current = null
+        setExpired(true)
       }
     }, 3000)
   }
@@ -218,10 +230,29 @@ export function FirstJobStep({
           Pay from Cash App, Strike or any Lightning wallet. It goes into your Ganamos wallet, and the job posts as soon as it
           arrives.
         </p>
-        <p className="flex items-center justify-center gap-2 text-phi-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> Waiting for payment...
-        </p>
-        <button type="button" className="text-phi-sm underline" onClick={() => setStage("pick")}>
+        {expired ? (
+          <div className="space-y-phi-2">
+            <p className="text-phi-sm text-muted-foreground">This invoice expired.</p>
+            <Button size="xl" variant="outline" className="w-full" onClick={() => void fund()}>
+              Make a new invoice
+            </Button>
+          </div>
+        ) : (
+          <p className="flex items-center justify-center gap-2 text-phi-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" /> Waiting for payment...
+          </p>
+        )}
+        <button
+          type="button"
+          className="text-phi-sm underline"
+          onClick={() => {
+            // Drop this invoice's checks: paying it later only tops up the wallet
+            fundRun.current++
+            if (poll.current) clearInterval(poll.current)
+            poll.current = null
+            setStage("pick")
+          }}
+        >
           Change the job
         </button>
       </div>

@@ -69,3 +69,21 @@ describe('FirstJobStep', () => {
     await screen.findByText('Job sent to Brynn!')
   })
 })
+
+describe('FirstJobStep: leaving the invoice', () => {
+  it('"Change the job" stops the old invoice from posting anything', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    auth.current.profile.balance = 0
+    ln.createDepositInvoice.mockResolvedValue({ success: true, paymentRequest: 'lnbc1old', rHash: 'old' })
+    ln.checkDepositStatus.mockResolvedValue({ success: true, settled: true })
+    view()
+    fireEvent.click(screen.getByRole('button', { name: 'Fund and post · 1,000 sats' }))
+    await screen.findByTestId('qr')
+    fireEvent.click(screen.getByRole('button', { name: 'Change the job' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000)
+    })
+    expect(posts.createPostWithRewardAction).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Fund and post · 1,000 sats' })).toBeInTheDocument()
+  })
+})
