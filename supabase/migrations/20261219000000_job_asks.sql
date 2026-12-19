@@ -23,6 +23,7 @@ AS $$
 DECLARE
   v_now TIMESTAMPTZ := NOW();
   v_last TIMESTAMPTZ;
+  v_id UUID;
 BEGIN
   IF p_child_id IS NULL THEN
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'no_child');
@@ -34,8 +35,9 @@ BEGIN
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'too_soon', 'next_allowed_at', v_last + INTERVAL '1 hour');
   END IF;
 
-  INSERT INTO job_asks (child_id, created_at) VALUES (p_child_id, v_now);
-  RETURN jsonb_build_object('ok', TRUE);
+  INSERT INTO job_asks (child_id, created_at) VALUES (p_child_id, v_now) RETURNING id INTO v_id;
+  -- The id lets the API take the ask back when no email could be sent
+  RETURN jsonb_build_object('ok', TRUE, 'id', v_id);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.record_job_ask(UUID) FROM PUBLIC, anon, authenticated;

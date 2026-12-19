@@ -40,6 +40,7 @@ function setup({
       { id: MOM, name: 'Annie Murray', email: 'annie@example.com', status: momStatus },
       { id: DAD, name: 'Brian Murray', email: 'brian@example.com', status: 'active' },
     ],
+    job_asks: [],
   }).install()
   lastAsk = null
   db.rpcHandlers.record_job_ask = ({ p_child_id }: any) => {
@@ -49,7 +50,8 @@ function setup({
       return { data: { ok: false, reason: 'too_soon', next_allowed_at: new Date(lastAsk + 3600_000).toISOString() }, error: null }
     }
     lastAsk = now
-    return { data: { ok: true }, error: null }
+    db.tables.job_asks.push({ id: 'ask-1', child_id: p_child_id })
+    return { data: { ok: true, id: 'ask-1' }, error: null }
   }
 }
 
@@ -109,6 +111,23 @@ describe('POST /api/device/ask-for-jobs', () => {
     setup({ deviceStatus: 'unpaired' })
     expect((await ask()).status).toBe(404)
     expect(sendJobAskEmail).not.toHaveBeenCalled()
+  })
+
+  it('names only the parents whose email went out', async () => {
+    setup()
+    sendJobAskEmail.mockImplementation(async (p: any) => ({ success: p.toEmail === 'brian@example.com' }))
+    const { status, body } = await ask()
+    expect(status).toBe(200)
+    expect(body.sentTo).toBe('Brian')
+    sendJobAskEmail.mockImplementation(async () => ({ success: true }))
+  })
+
+  it('takes the ask back when no email went out, so the kid can try again', async () => {
+    setup()
+    sendJobAskEmail.mockImplementation(async () => ({ success: false }))
+    expect((await ask()).status).toBe(502)
+    expect(db.tables.job_asks).toHaveLength(0)
+    sendJobAskEmail.mockImplementation(async () => ({ success: true }))
   })
 
   it('clamps the job count the pet sends', async () => {

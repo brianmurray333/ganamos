@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
       console.error("[Device Ask For Jobs] Couldn't record the ask:", recordError)
       return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
     }
-    const result = recorded as { ok: boolean; reason?: string; next_allowed_at?: string }
+    const result = recorded as { ok: boolean; id?: string; reason?: string; next_allowed_at?: string }
     if (!result.ok) {
       return NextResponse.json(
         { success: false, error: "Already asked", reason: result.reason || "too_soon", nextAllowedAt: result.next_allowed_at ?? null },
@@ -76,10 +76,17 @@ export async function POST(request: NextRequest) {
       )
     )
     if (!sent.some(Boolean)) {
+      // Nobody was told: take the ask back so the kid can try again soon
+      if (result.id) {
+        const { error: releaseError } = await supabase.from("job_asks").delete().eq("id", result.id)
+        if (releaseError) console.error("[Device Ask For Jobs] Couldn't release the ask:", releaseError)
+      }
       return NextResponse.json({ success: false, error: "Couldn't send the email" }, { status: 502 })
     }
 
-    const response = NextResponse.json({ success: true, sentTo: askRecipientsLabel(parents) })
+    // Name only the parents whose email went out
+    const reached = parents.filter((_, i) => sent[i])
+    const response = NextResponse.json({ success: true, sentTo: askRecipientsLabel(reached) })
     response.headers.set("Cache-Control", "no-store")
     return response
   } catch (error) {
