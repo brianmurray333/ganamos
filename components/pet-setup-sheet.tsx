@@ -12,7 +12,6 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
 import { Check, ChevronLeft, Gamepad2, HandCoins, Loader2, Package, UserPlus, Wifi } from "lucide-react"
 import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
 import { Button } from "@/components/ui/button"
@@ -24,9 +23,10 @@ import { ConnectPetSheet, PAIRING_CODE_LENGTH, cleanPairingCode } from "@/compon
 import { PET_TYPES, type PetType } from "@/lib/pet-types"
 import { SATOSHI_PET_STORE_URL } from "@/lib/pet-order-constants"
 import { cn } from "@/lib/utils"
+import { FirstJobStep } from "@/components/first-job-step"
 import { SheetCornerButton, SheetHeader } from "./profile-sheets/sheet-header"
 
-type Step = "intro" | "who" | "choose" | "name" | "pair" | "done"
+type Step = "intro" | "who" | "choose" | "name" | "pair" | "done" | "job"
 
 const TITLES: Record<Step, string> = {
   intro: "Satoshi Pet",
@@ -35,6 +35,7 @@ const TITLES: Record<Step, string> = {
   name: "Name your pet",
   pair: "Connect your pet",
   done: "All set!",
+  job: "Their first job",
 }
 
 /** Whose pet it becomes: the signed-in account, a kid already linked, or a new kid */
@@ -83,7 +84,6 @@ export function PetSetupSheet({
   onPaired: () => void
 }) {
   const { activeUserId, user, accountResolved, connectedAccounts, fetchConnectedAccounts } = useAuth()
-  const router = useRouter()
   // Acting as themselves, a parent says who the pet is for; viewing as a kid,
   // it's that kid's
   const asksWho = !activeUserId
@@ -92,6 +92,7 @@ export function PetSetupSheet({
   // A new kid made on an earlier try (a retry mustn't make a second one)
   const createdKid = useRef<{ name: string; id: string } | null>(null)
   const [pairedFor, setPairedFor] = useState<string | null>(null)
+  const [pairedKidId, setPairedKidId] = useState<string | null>(null)
   const kids = (connectedAccounts || []).filter((a) => a && a.id !== user?.id)
   const [step, setStep] = useState<Step>("intro")
   const [petType, setPetType] = useState<PetType>("cat")
@@ -229,6 +230,7 @@ export function PetSetupSheet({
         if (target.name) {
           // For a kid: say so, and offer their first job
           setPairedFor(firstName(target.name))
+          setPairedKidId(target.id)
           setStep("done")
         } else {
           toast.success("Pet connected!", { description: result.message })
@@ -266,7 +268,7 @@ export function PetSetupSheet({
 
   const firstStep: Step = fromPet || pairCode ? (asksWho ? "who" : "choose") : "intro"
   const back: Step | undefined =
-    step === firstStep || step === "done"
+    step === firstStep || step === "done" || step === "job"
       ? undefined
       : step === "who"
         ? "intro"
@@ -405,10 +407,19 @@ export function PetSetupSheet({
                 <div>
                   <p className="text-xl font-semibold">{petName} is hatching on {pairedFor}&apos;s pet!</p>
                   <p className="mt-1 text-phi-sm text-muted-foreground">
-                    Post a job so {pairedFor} can earn their first sats.
+                    Give {pairedFor} a job so they can earn their first sats.
                   </p>
                 </div>
               </div>
+            )}
+
+            {step === "job" && pairedKidId && (
+              <FirstJobStep
+                kidId={pairedKidId}
+                kidName={pairedFor || "your kid"}
+                petName={petName}
+                onDone={() => onOpenChange(false)}
+              />
             )}
 
             {step === "choose" && (
@@ -493,19 +504,12 @@ export function PetSetupSheet({
           </div>
 
           {/* Docked: the step's main action, always in reach */}
-          {step !== "name" && (
+          {step !== "name" && step !== "job" && (
             <div className="shrink-0 space-y-phi-2 bg-background px-5 pb-phi-2 pt-phi-3">
               {step === "done" ? (
                 <>
-                  <Button
-                    size="xl"
-                    className="w-full text-white"
-                    onClick={() => {
-                      onOpenChange(false)
-                      router.push("/post/new")
-                    }}
-                  >
-                    Post {pairedFor}&apos;s first job
+                  <Button size="xl" className="w-full text-white" onClick={() => setStep("job")}>
+                    Give {pairedFor} a job
                   </Button>
                   <Button size="xl" variant="outline" className="w-full" onClick={() => onOpenChange(false)}>
                     Later
