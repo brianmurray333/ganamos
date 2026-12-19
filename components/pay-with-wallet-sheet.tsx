@@ -123,7 +123,8 @@ export function PayWithWalletSheet({
       }}
     >
       <BottomSheetContent onDismiss={() => onOpenChange(false)}>
-        <div className="space-y-phi-3 px-5 pb-phi-4 pt-phi-2">
+        {/* Scrolls inside the sheet, so every app is reachable on a short screen */}
+        <div className="min-h-0 flex-1 space-y-phi-3 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
           <div>
             <BottomSheetTitle className="text-xl font-bold">{picked ? `Pay with ${picked.name}` : "Pay with"}</BottomSheetTitle>
             <BottomSheetDescription className="mt-1 text-phi-sm text-muted-foreground">
