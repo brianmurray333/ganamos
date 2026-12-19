@@ -1,0 +1,295 @@
+"use client"
+
+/**
+ * The first job, right after a kid's pet is paired (the last step of
+ * PetSetupSheet): pick a chore and a reward, and it's posted to the kid.
+ * A parent whose balance is short pays a Lightning invoice for exactly the
+ * difference (a deposit to their own wallet, as on the wallet page); once it
+ * is paid the job posts by itself. Nothing else is shown on the way: no
+ * location, group or photo.
+ */
+
+import { useEffect, useRef, useState } from "react"
+import { Check, Copy, Loader2 } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { toast } from "@/components/ui/toast"
+import QRCode from "@/components/qr-code"
+import { useAuth } from "@/components/auth-provider"
+import { createDepositInvoice, checkDepositStatus } from "@/app/actions/lightning-actions"
+import { checkPostSafetyCapsAction, createPostWithRewardAction } from "@/app/actions/post-actions"
+import { cn } from "@/lib/utils"
+
+export const STARTER_CHORES = ["Make your bed", "Feed the dog", "Empty the dishwasher", "Tidy your room", "Help cook dinner"]
+export const REWARD_CHOICES = [500, 1000, 2000, 5000]
+
+/** "$0.50", "$1", "$12.40" from sats and a BTC price in dollars */
+function usd(sats: number, price: number | null) {
+  if (!price) return null
+  const v = (sats / 1e8) * price
+  return v >= 10 ? `$${Math.round(v)}` : `$${v.toFixed(2).replace(/\.00$/, "")}`
+}
+
+type Stage = "pick" | "fund" | "posting" | "posted"
+
+export function FirstJobStep({
+  kidId,
+  kidName,
+  petName,
+  onDone,
+}: {
+  kidId: string
+  /** First name */
+  kidName: string
+  petName: string
+  onDone: () => void
+}) {
+  const { user, profile, refreshProfile } = useAuth()
+  const [stage, setStage] = useState<Stage>("pick")
+  const [chore, setChore] = useState(STARTER_CHORES[0])
+  const [reward, setReward] = useState(1000)
+  const [price, setPrice] = useState<number | null>(null)
+  const [invoice, setInvoice] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const poll = useRef<ReturnType<typeof setInterval> | null>(null)
+  const posting = useRef(false)
+
+  useEffect(() => {
+    let live = true
+    fetch("/api/bitcoin-price")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (live && typeof d?.price === "number") setPrice(d.price)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+      if (poll.current) clearInterval(poll.current)
+    }
+  }, [])
+
+  const title = chore.trim()
+  const balance = profile?.balance ?? 0
+  const short = Math.max(0, reward - balance)
+
+  const post = async () => {
+    if (!user || posting.current) return
+    posting.current = true
+    setStage("posting")
+    try {
+      const caps = await checkPostSafetyCapsAction({ userId: user.id, reward })
+      if (!caps.allowed) throw new Error(caps.error || "Can't post a job right now.")
+      const postId = crypto.randomUUID()
+      const result = await createPostWithRewardAction({
+        postId,
+        userId: user.id,
+        title: title.substring(0, 50),
+        description: title,
+        reward,
+        assignedTo: kidId,
+        createdBy: profile?.name || null,
+        createdByAvatar: profile?.avatar_url || null,
+        memo: `Post reward for: ${title.substring(0, 50)}`,
+      })
+      if (!result.success) throw new Error(result.error || "The job wasn't posted.")
+      setStage("posted")
+      void refreshProfile?.()
+      // The kid gets the usual "new job" email; their pet announces it on its next check-in
+      fetch("/api/email/job-assigned", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          postId,
+          assignedToUserId: kidId,
+          assignerUserId: user.id,
+          jobTitle: title.substring(0, 50),
+          jobDescription: title,
+          reward,
+        }),
+      }).catch(() => {})
+    } catch (e) {
+      toast.error("Couldn't post the job", { description: e instanceof Error ? e.message : "Please try again." })
+      setStage("pick")
+    } finally {
+      posting.current = false
+    }
+  }
+
+  // Short: an invoice for the difference into the parent's own wallet; when
+  // it's paid (the server credits the balance) the job posts
+  const fund = async () => {
+    if (!user) return
+    setStage("fund")
+    setInvoice(null)
+    const res = await createDepositInvoice(short, user.id)
+    if (!res?.success || !res.paymentRequest || !res.rHash) {
+      toast.error("Couldn't make the invoice", { description: res?.error || "Please try again." })
+      setStage("pick")
+      return
+    }
+    setInvoice(res.paymentRequest)
+    const rHash = res.rHash
+    let tries = 0
+    if (poll.current) clearInterval(poll.current)
+    poll.current = setInterval(async () => {
+      tries++
+      const status = await checkDepositStatus(rHash).catch(() => null)
+      if (status?.settled) {
+        if (poll.current) clearInterval(poll.current)
+        poll.current = null
+        await refreshProfile?.()
+        void post()
+      } else if (tries >= 200) {
+        // About 10 minutes: stop asking; the invoice still credits the wallet if paid
+        if (poll.current) clearInterval(poll.current)
+        poll.current = null
+      }
+    }, 3000)
+  }
+
+  const submit = () => {
+    if (!title) return
+    if (short > 0) void fund()
+    else void post()
+  }
+
+  if (stage === "posted" || stage === "posting") {
+    return (
+      <div className="my-auto space-y-phi-3 py-phi-3 text-center" aria-live="polite">
+        <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-600 text-white">
+          {stage === "posting" ? <Loader2 className="h-8 w-8 animate-spin" /> : <Check className="h-8 w-8" />}
+        </span>
+        <p className="text-xl font-semibold">{stage === "posting" ? "Posting the job..." : `Job sent to ${kidName}!`}</p>
+        {stage === "posted" && (
+          <>
+            <p className="text-phi-sm text-muted-foreground">
+              {petName} will tell {kidName} in a moment. You&apos;ll get a note when it&apos;s done, to approve and pay.
+            </p>
+            <Button size="xl" className="w-full text-white" onClick={onDone}>
+              Done
+            </Button>
+            <a href="/wallet/deposit" className="block text-phi-sm text-muted-foreground underline">
+              Add sats for more jobs
+            </a>
+          </>
+        )}
+      </div>
+    )
+  }
+
+  if (stage === "fund") {
+    return (
+      <div className="space-y-phi-3 text-center">
+        <div>
+          <p className="text-2xl font-semibold">{short.toLocaleString()} sats</p>
+          {usd(short, price) && <p className="text-phi-sm text-muted-foreground">about {usd(short, price)}</p>}
+        </div>
+        <div className="mx-auto w-fit rounded-xl bg-white p-4" data-testid="first-job-invoice">
+          {invoice ? (
+            <QRCode data={invoice} size={200} color="#000000" backgroundColor="#ffffff" cornerColor="#10b981" />
+          ) : (
+            <div className="flex h-[200px] w-[200px] items-center justify-center">
+              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            </div>
+          )}
+        </div>
+        {invoice && (
+          <div className="space-y-phi-2">
+            <Button asChild size="xl" className="w-full text-white">
+              <a href={`lightning:${invoice}`}>Open in wallet</a>
+            </Button>
+            <Button
+              size="xl"
+              variant="outline"
+              className="w-full"
+              onClick={() => {
+                navigator.clipboard?.writeText(invoice).then(
+                  () => setCopied(true),
+                  () => {},
+                )
+              }}
+            >
+              {copied ? <Check className="mr-2 h-5 w-5" /> : <Copy className="mr-2 h-5 w-5" />}
+              {copied ? "Copied" : "Copy invoice"}
+            </Button>
+          </div>
+        )}
+        <p className="text-phi-sm text-muted-foreground">
+          Pay from Cash App, Strike or any Lightning wallet. It goes into your Ganamos wallet, and the job posts as soon as it
+          arrives.
+        </p>
+        <p className="flex items-center justify-center gap-2 text-phi-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" /> Waiting for payment...
+        </p>
+        <button type="button" className="text-phi-sm underline" onClick={() => setStage("pick")}>
+          Change the job
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <form
+      className="space-y-phi-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        submit()
+      }}
+    >
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Starter chores">
+        {STARTER_CHORES.map((c) => (
+          <button
+            key={c}
+            type="button"
+            aria-pressed={chore === c}
+            onClick={() => setChore(c)}
+            className={cn(
+              "rounded-full border px-3 py-1.5 text-phi-sm transition-colors",
+              chore === c ? "border-green-600 bg-green-50 font-medium dark:bg-green-950" : "border-border",
+            )}
+          >
+            {c}
+          </button>
+        ))}
+      </div>
+      <Input
+        value={chore}
+        onChange={(e) => setChore(e.target.value)}
+        placeholder={`A job for ${kidName}`}
+        aria-label="The job"
+        className="h-12 text-lg"
+        maxLength={120}
+        autoComplete="off"
+      />
+      <div>
+        <p className="mb-2 text-phi-sm text-muted-foreground">Reward</p>
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Reward">
+          {REWARD_CHOICES.map((r) => (
+            <button
+              key={r}
+              type="button"
+              role="radio"
+              aria-checked={reward === r}
+              onClick={() => setReward(r)}
+              className={cn(
+                "rounded-[13px] border-2 px-3 py-2 text-left transition-colors",
+                reward === r ? "border-green-600 bg-green-50 dark:bg-green-950" : "border-border",
+              )}
+            >
+              <span className="block font-semibold">{r.toLocaleString()} sats</span>
+              {usd(r, price) && <span className="text-phi-sm text-muted-foreground">{usd(r, price)}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Button type="submit" size="xl" className="w-full text-white" disabled={!title}>
+        {short > 0 ? `Fund and post · ${reward.toLocaleString()} sats` : `Post job · ${reward.toLocaleString()} sats`}
+      </Button>
+      {short > 0 && (
+        <p className="text-center text-phi-sm text-muted-foreground">
+          You have {balance.toLocaleString()} sats. You&apos;ll add {short.toLocaleString()} to post it.
+        </p>
+      )}
+    </form>
+  )
+}

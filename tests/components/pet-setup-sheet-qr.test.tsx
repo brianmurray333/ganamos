@@ -22,6 +22,8 @@ const push = vi.hoisted(() => vi.fn())
 vi.mock('@/components/auth-provider', () => ({ useAuth: () => auth.current }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push, replace: vi.fn() }) }))
 vi.mock('@/components/ui/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
+vi.mock('@/app/actions/lightning-actions', () => ({ createDepositInvoice: vi.fn(), checkDepositStatus: vi.fn() }))
+vi.mock('@/app/actions/post-actions', () => ({ checkPostSafetyCapsAction: vi.fn(), createPostWithRewardAction: vi.fn() }))
 
 import { PetSetupSheet } from '@/components/pet-setup-sheet'
 
@@ -73,8 +75,9 @@ describe('PetSetupSheet from the pet QR code', () => {
     expect(calls[1].body).toMatchObject({ deviceCode: 'AB12CD', petName: 'Mochi', petType: 'cat', targetUserId: 'kid-9' })
     expect(onPaired).toHaveBeenCalled()
 
-    clickButton(/Post Brynn's first job/)
-    expect(push).toHaveBeenCalledWith('/post/new')
+    clickButton(/Give Brynn a job/)
+    expect(await screen.findByText('Their first job')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Make your bed' })).toBeInTheDocument()
   })
 
   it('pairs to a kid already in the family without making another', async () => {
