@@ -2866,7 +2866,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
               <div className="space-y-phi-4 px-5 pb-phi-4 pt-phi-1">
                 {/* Short enough for one line on a 390px-wide phone */}
                 <BottomSheetDescription className="text-phi-base text-muted-foreground">
-                  Your fix leaves review and the issue reopens.
+                  Your fix is removed and the issue reopens.
                 </BottomSheetDescription>
                 <div className="space-y-phi-2">
                   <Button size="xl" variant="destructive" onClick={handleWithdrawFix} disabled={isWithdrawing} className="w-full">
