@@ -1,6 +1,6 @@
 "use client";
 
-import { MySubmittedFixes } from "@/components/my-submitted-fixes"
+import { usePendingReviews } from "@/components/pending-reviews"
 import { PetSettingsSheet, type PetDevice } from "@/components/pet-settings-sheet"
 import { AccountSettingsSheet } from "@/components/profile-sheets/account-settings-sheet"
 import { ActivitySheet } from "@/components/profile-sheets/activity-sheet"
@@ -50,6 +50,7 @@ import {
   X,
   Shield,
   LogOut,
+  ClipboardCheck,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -76,6 +77,8 @@ type ProfileMenuRowProps = {
   icon: LucideIcon;
   label: string;
   destructive?: boolean;
+  /** Short status shown before the chevron */
+  detail?: React.ReactNode;
 } & ({ href: string; onClick?: never } | { href?: never; onClick: () => void });
 
 /**
@@ -83,7 +86,7 @@ type ProfileMenuRowProps = {
  * icon in a fixed 36px tile, 16px medium label, muted chevron, inset divider
  * that starts at the label (iOS grouped-list style) and a pressed state.
  */
-function ProfileMenuRow({ icon: Icon, label, destructive, ...action }: ProfileMenuRowProps) {
+function ProfileMenuRow({ icon: Icon, label, destructive, detail, ...action }: ProfileMenuRowProps) {
   const content = (
     <>
       <span
@@ -106,7 +109,10 @@ function ProfileMenuRow({ icon: Icon, label, destructive, ...action }: ProfileMe
           {label}
         </span>
         {!destructive && (
-          <ChevronRight className="h-5 w-5 shrink-0 text-gray-300 dark:text-gray-600" aria-hidden="true" />
+          <span className="flex min-w-0 items-center gap-1.5">
+            {detail && <span className="truncate text-sm text-gray-500 dark:text-gray-400">{detail}</span>}
+            <ChevronRight className="h-5 w-5 shrink-0 text-gray-300 dark:text-gray-600" aria-hidden="true" />
+          </span>
         )}
       </span>
     </>
@@ -128,7 +134,19 @@ function ProfileMenuRow({ icon: Icon, label, destructive, ...action }: ProfileMe
   );
 }
 
+/** "1 to review · 2 waiting": the part that needs the viewer is highlighted. */
+function reviewsSummary(toReview: number, waiting: number) {
+  return (
+    <>
+      {toReview > 0 && <span className="font-medium text-red-600 dark:text-red-400">{toReview} to review</span>}
+      {toReview > 0 && waiting > 0 && " · "}
+      {waiting > 0 && `${waiting} waiting`}
+    </>
+  );
+}
+
 export default function ProfilePage() {
+  const { count: reviewCount, waiting: waitingReviews, openList: openReviews } = usePendingReviews();
   const {
     user,
     profile,
@@ -849,8 +867,17 @@ export default function ProfilePage() {
         </CardContent>
       </Card>
 
-        {/* Fixes I submitted that still await review */}
-        <MySubmittedFixes userId={targetUserId || null} className={PROFILE_CARD_CLASS} />
+        {/* Fixes to review and my fixes awaiting review: one row that opens the same sheet as Home */}
+        {(reviewCount > 0 || waitingReviews.length > 0) && (
+          <div className={cn(PROFILE_CARD_CLASS, "overflow-hidden animate-in fade-in duration-300")}>
+            <ProfileMenuRow
+              onClick={openReviews}
+              icon={ClipboardCheck}
+              label="Reviews"
+              detail={reviewsSummary(reviewCount, waitingReviews.length)}
+            />
+          </div>
+        )}
 
         {/* Menu - iOS-style grouped list, same width and surface as the cards above */}
         <nav aria-label="Account" className={cn(PROFILE_CARD_CLASS, "overflow-hidden")}>
