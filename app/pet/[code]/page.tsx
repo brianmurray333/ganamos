@@ -1,0 +1,62 @@
+"use client"
+
+/**
+ * /pet/<CODE>: where the QR code on an unpaired pet's screen goes (once the
+ * pet is online). Signed in, it opens pet setup on the profile with the code
+ * already filled in, so nobody types it. Signed out, it asks for an account
+ * first and comes back here after.
+ *
+ * The code is only a pairing code: pairing still needs the pet to have
+ * checked in within the last minute or two (app/api/device/register).
+ */
+import { useEffect } from "react"
+import { useParams, useRouter } from "next/navigation"
+import { useAuth } from "@/components/auth-provider"
+import { Button } from "@/components/ui/button"
+import { cleanPairingCode, PAIRING_CODE_LENGTH } from "@/components/connect-pet-sheet"
+
+export default function PetCodePage() {
+  const router = useRouter()
+  const params = useParams<{ code: string }>()
+  const { user, sessionLoaded } = useAuth()
+  const code = cleanPairingCode(String(params?.code ?? ""))
+  const valid = code.length === PAIRING_CODE_LENGTH
+  const here = `/pet/${code}`
+
+  useEffect(() => {
+    if (!sessionLoaded || !user) return
+    router.replace(valid ? `/profile?sheet=pet-setup&code=${code}` : "/profile?sheet=pet-setup")
+  }, [sessionLoaded, user, router, valid, code])
+
+  if (!sessionLoaded || user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background" aria-busy="true">
+        <span className="h-6 w-6 animate-spin rounded-full border-2 border-muted-foreground/25 border-t-green-500" />
+      </div>
+    )
+  }
+
+  const auth = (path: string) => `${path}?redirect=${encodeURIComponent(here)}`
+  return (
+    <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-phi-5 bg-background px-4 pb-phi-6 pt-16">
+      <div className="flex flex-col items-center gap-phi-3 text-center">
+        <img src="/images/bitcoin-logo.png" alt="" width={72} height={72} className="h-[72px] w-[72px]" />
+        <div>
+          <h1 className="text-xl font-bold">Let&apos;s hatch your pet</h1>
+          <p className="mt-1 text-phi-sm text-muted-foreground">
+            Make a free Ganamos account. Your kid earns bitcoin by doing jobs you post, and their pet lights up when
+            they do. You&apos;ll come straight back here.
+          </p>
+        </div>
+      </div>
+      <div className="space-y-phi-2">
+        <Button asChild size="xl" className="w-full text-white">
+          <a href={auth("/auth/register")}>Create account</a>
+        </Button>
+        <Button asChild size="xl" variant="outline" className="w-full">
+          <a href={auth("/auth/login")}>I have an account</a>
+        </Button>
+      </div>
+    </div>
+  )
+}
