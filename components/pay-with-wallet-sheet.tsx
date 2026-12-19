@@ -22,7 +22,9 @@ import { cn } from "@/lib/utils"
 export type WalletApp = {
   id: string
   name: string
-  /** A badge in the app's colours until real logos are added */
+  /** The app's own icon (public/images/wallets) */
+  icon?: string
+  /** A badge in the app's colours, where there's no icon */
   badge: { bg: string; fg: string; mark: string }
   /** A link that opens the app with the invoice, if the app has one */
   payLink?: (invoice: string) => string
@@ -37,6 +39,7 @@ export const WALLET_APPS: WalletApp[] = [
   {
     id: "river",
     name: "River",
+    icon: "/images/wallets/river.png",
     badge: { bg: "#0f1e3d", fg: "#ffffff", mark: "R" },
     howTo: "Open River, tap Send, and paste.",
     site: "https://river.com",
@@ -45,6 +48,7 @@ export const WALLET_APPS: WalletApp[] = [
   {
     id: "cashapp",
     name: "Cash App",
+    icon: "/images/wallets/cashapp.png",
     badge: { bg: "#00d632", fg: "#ffffff", mark: "$" },
     payLink: (invoice) => `https://cash.app/launch/lightning/${encodeURIComponent(invoice)}`,
     site: "https://cash.app",
@@ -53,6 +57,7 @@ export const WALLET_APPS: WalletApp[] = [
   {
     id: "coinbase",
     name: "Coinbase",
+    icon: "/images/wallets/coinbase.png",
     badge: { bg: "#0052ff", fg: "#ffffff", mark: "C" },
     howTo: "Open Coinbase, tap Send, choose Bitcoin and paste. Pick Lightning if it asks.",
     site: "https://www.coinbase.com",
@@ -77,6 +82,10 @@ async function copy(text: string) {
 }
 
 function Badge({ app }: { app: WalletApp }) {
+  if (app.icon) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={app.icon} alt="" aria-hidden="true" width={48} height={48} className="h-12 w-12 shrink-0 rounded-[13px]" />
+  }
   return (
     <span
       aria-hidden="true"
