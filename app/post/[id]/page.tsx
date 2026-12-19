@@ -2864,8 +2864,9 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
               }
             >
               <div className="space-y-phi-4 px-5 pb-phi-4 pt-phi-1">
-                <BottomSheetDescription className="text-phi-base text-muted-foreground">
-                  Your fix comes off review and the issue opens again for anyone to fix. You won&apos;t be paid for it.
+                {/* One line on phones: 14px fits a 375px-wide screen */}
+                <BottomSheetDescription className="text-sm text-muted-foreground sm:text-phi-base">
+                  Your fix comes off review and the issue reopens.
                 </BottomSheetDescription>
                 <div className="space-y-phi-2">
                   <Button size="xl" variant="destructive" onClick={handleWithdrawFix} disabled={isWithdrawing} className="w-full">
