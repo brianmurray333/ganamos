@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/toast"
 import QRCode from "@/components/qr-code"
+import { PayWithWalletSheet } from "@/components/pay-with-wallet-sheet"
 import { useAuth } from "@/components/auth-provider"
 import { createDepositInvoice, checkDepositStatus } from "@/app/actions/lightning-actions"
 import { checkPostSafetyCapsAction, createPostWithRewardAction } from "@/app/actions/post-actions"
@@ -59,6 +60,7 @@ export function FirstJobStep({
   // check still in flight for an abandoned invoice can't post the job
   const fundRun = useRef(0)
   const [expired, setExpired] = useState(false)
+  const [payWithOpen, setPayWithOpen] = useState(false)
   const posting = useRef(false)
 
   useEffect(() => {
@@ -207,8 +209,8 @@ export function FirstJobStep({
         </div>
         {invoice && (
           <div className="space-y-phi-2">
-            <Button asChild size="xl" className="w-full text-white">
-              <a href={`lightning:${invoice}`}>Open in wallet</a>
+            <Button size="xl" className="w-full text-white" onClick={() => setPayWithOpen(true)}>
+              Pay with River, Cash App...
             </Button>
             <Button
               size="xl"
@@ -227,9 +229,16 @@ export function FirstJobStep({
           </div>
         )}
         <p className="text-phi-sm text-muted-foreground">
-          Pay from Cash App, Strike or any Lightning wallet. It goes into your Ganamos wallet, and the job posts as soon as it
-          arrives.
+          It goes into your Ganamos wallet, and the job posts as soon as it arrives.
         </p>
+        {invoice && (
+          <PayWithWalletSheet
+            open={payWithOpen}
+            onOpenChange={setPayWithOpen}
+            invoice={invoice}
+            amountLabel={`${short.toLocaleString()} sats${usd(short, price) ? ` (about ${usd(short, price)})` : ""}`}
+          />
+        )}
         {expired ? (
           <div className="space-y-phi-2">
             <p className="text-phi-sm text-muted-foreground">This invoice expired.</p>
