@@ -20,6 +20,7 @@ export type EmailType =
   | "withdrawal_failed"
   | "system_threshold_breach"
   | "fix_review_reminder"
+  | "job_ask"
 
 export interface SentEmail {
   id: string

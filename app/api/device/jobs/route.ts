@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter"
 import { getDeviceIdFromRequest, maskDeviceId } from "@/lib/device-identity"
+import { getAskParents } from "@/lib/job-asks"
 
 // Force dynamic rendering and disable caching
 export const dynamic = 'force-dynamic'
@@ -164,10 +165,14 @@ export async function GET(request: NextRequest) {
       .update({ last_jobs_seen_at: new Date().toISOString() })
       .eq("id", deviceId)
 
+    // Kids with a linked parent get an "Ask for more jobs" card on the pet
+    const canAskForJobs = (await getAskParents(supabase, userId)).length > 0
+
     const response = NextResponse.json({
       success: true,
       jobs,
-      totalCount: jobs.length
+      totalCount: jobs.length,
+      canAskForJobs
     })
 
     // No-cache headers

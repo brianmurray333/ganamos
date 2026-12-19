@@ -916,3 +916,34 @@ export async function sendFixReviewReminderEmail(params: {
     metadata: { issueTitle, fixerName, rewardAmount, postId },
   })
 }
+
+/**
+ * A kid asked for more jobs from their Satoshi Pet (app/api/device/ask-for-jobs).
+ * One per parent; the one-an-hour limit lives in record_job_ask.
+ */
+export async function sendJobAskEmail(params: {
+  toEmail: string
+  parentName: string
+  childName: string
+  openJobs: number
+}) {
+  const { toEmail, parentName, childName, openJobs } = params
+  const firstName = (parentName || 'there').split(' ')[0]
+  const kid = (childName || 'Your kid').split(' ')[0]
+  const html = renderEmail({
+    title: 'More jobs, please!',
+    preheader: `${kid} is asking for more jobs on Ganamos.`,
+    greeting: escapeHtml(firstName),
+    paragraphs: [
+      `<strong>${escapeHtml(kid)}</strong> asked for more jobs from their Satoshi Pet.`,
+      openJobs > 0
+        ? `They have ${openJobs} open ${openJobs === 1 ? 'job' : 'jobs'} right now and want more to choose from.`
+        : `They've run out of open jobs.`,
+    ],
+    button: { label: 'Post a job', href: `${EMAIL_BASE_URL}/post/new` },
+  })
+  return await sendEmail(toEmail, `${kid} is asking for more jobs`, html, {
+    type: 'job_ask',
+    metadata: { childName, openJobs },
+  })
+}
