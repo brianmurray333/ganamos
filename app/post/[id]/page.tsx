@@ -222,6 +222,8 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
             .single()
           
           if (data) {
+            // Shown only to someone who can approve it (see mayReviewFix
+            // below); the fixer and anyone else get the job page instead
             setDeviceFixerProfile(data)
             setShowDeviceFixReview(true)
           } else {
@@ -2073,12 +2075,25 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
   const viewerOwnsPost = isOriginalPoster
   const deviceReviewExpected =
     deviceSubmittedFix && !loading && !!user && !deviceReviewClosed && (viewerOwnsPost || (groupAdminCheckComplete && canReviewFix))
+  // Who may see the review screen at all, however they got here (a review
+  // link opens it without asking): the poster, or a group admin who isn't
+  // the fixer. Everyone else, the fixer included, gets the job page (the
+  // fixer sees "Withdraw submission" there). The server checks again on
+  // approve; this keeps a button they can't use off their screen.
+  const mayReviewFix = viewerOwnsPost || (groupAdminCheckComplete && canReviewFix)
+  // A review link for someone who may be a group admin: wait for that check
+  const reviewLinkPending =
+    showDeviceFixReview && !!post && !loading && !viewerOwnsPost && !!post.group_id && !groupAdminCheckComplete
   // Not the poster, but may be a group admin: hold the skeleton until we know
   if (deviceSubmittedFix && !loading && !!user && !deviceReviewClosed && !viewerOwnsPost && !!post?.group_id && !groupAdminCheckComplete) {
     return <PostDetailSkeleton />
   }
 
-  if ((showDeviceFixReview || deviceReviewExpected) && post && post.user_id != null) {
+  if (reviewLinkPending) {
+    return <PostDetailSkeleton />
+  }
+
+  if ((showDeviceFixReview || deviceReviewExpected) && mayReviewFix && post && post.user_id != null) {
     const fixer = deviceFixerProfile
     return (
       <div className="container px-4 py-6 mx-auto max-w-md">
@@ -3030,7 +3045,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
       </div>
 
       {/* Close Issue sheet: who fixed it (or delete instead) */}
-      <BottomSheet open={showCloseIssueDialog} onOpenChange={setShowCloseIssueDialog}>
+      <BottomSheet open={showCloseIssueDialog && canManagePost} onOpenChange={setShowCloseIssueDialog}>
         <BottomSheetContent
           onDismiss={() => setShowCloseIssueDialog(false)}
           onOpenAutoFocus={(e) => {
