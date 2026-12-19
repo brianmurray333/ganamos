@@ -5,7 +5,7 @@
  * follow same-origin relative paths that are on this list; everything else
  * goes home. (No "https://…", "//host" or "/\host" tricks: those leave the app.)
  */
-const ALLOWED_REDIRECT_PATHS = ["/wallet", "/profile", "/connect-pet", "/post/"]
+const ALLOWED_REDIRECT_PATHS = ["/wallet", "/profile", "/connect-pet", "/post/", "/pet/"]
 
 /** A path on this site ("/x"), never a URL to another one. */
 export function isRelativePath(raw: string | null | undefined): raw is string {

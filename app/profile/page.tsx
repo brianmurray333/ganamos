@@ -221,6 +221,7 @@ export default function ProfilePage() {
   // means the pet's own Wi-Fi page sent the phone, so it's online already
   const [petSetupOpen, setPetSetupOpen] = useState(false);
   const [petSetupFromPet, setPetSetupFromPet] = useState(false);
+  const [petSetupCode, setPetSetupCode] = useState<string | undefined>(undefined);
   // Bumped after pairing, so the pet shows straight away
   const [devicesKey, setDevicesKey] = useState(0);
   // Create group opened from the Groups sheet goes back there if cancelled
@@ -232,6 +233,9 @@ export default function ProfilePage() {
       setShowPetSettings(true);
     } else if (sheet === "pet-setup") {
       setPetSetupFromPet(params.get("from") === "pet");
+      // The pet's own code, from the QR code on its screen (/pet/CODE)
+      const code = (params.get("code") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      setPetSetupCode(code.length === 6 ? code : undefined);
       setPetSetupOpen(true);
     } else if (sheet === "find-group") {
       setProfileSheet("groups");
@@ -944,8 +948,12 @@ export default function ProfilePage() {
       />
       <PetSetupSheet
         open={petSetupOpen}
-        onOpenChange={setPetSetupOpen}
+        onOpenChange={(o) => {
+          setPetSetupOpen(o);
+          if (!o) setPetSetupCode(undefined);
+        }}
         fromPet={petSetupFromPet}
+        pairCode={petSetupCode}
         onPaired={() => {
           setDevicesKey((k) => k + 1);
           // The pairing code keyboard can leave the page scrolled down (iOS);

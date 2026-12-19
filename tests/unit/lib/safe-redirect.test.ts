@@ -4,6 +4,7 @@ import { isRelativePath, safeRedirectPath } from "@/lib/safe-redirect"
 describe("safeRedirectPath", () => {
   it("follows allowed in-app paths, keeping their query", () => {
     expect(safeRedirectPath("/connect-pet")).toBe("/connect-pet")
+    expect(safeRedirectPath("/pet/AB12CD")).toBe("/pet/AB12CD")
     expect(safeRedirectPath("/connect-pet?from=pet")).toBe("/connect-pet?from=pet")
     expect(safeRedirectPath("/wallet/withdraw")).toBe("/wallet/withdraw")
     expect(safeRedirectPath("/profile")).toBe("/profile")

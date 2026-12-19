@@ -12,29 +12,46 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import { ChevronLeft, Gamepad2, HandCoins, Loader2, Package, Wifi } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { Check, ChevronLeft, Gamepad2, HandCoins, Loader2, Package, UserPlus, Wifi } from "lucide-react"
 import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/toast"
 import { PetIcon } from "@/components/icons/pet-icon"
 import { useAuth } from "@/components/auth-provider"
-import { ConnectPetSheet, PAIRING_CODE_LENGTH } from "@/components/connect-pet-sheet"
+import { ConnectPetSheet, PAIRING_CODE_LENGTH, cleanPairingCode } from "@/components/connect-pet-sheet"
 import { PET_TYPES, type PetType } from "@/lib/pet-types"
 import { SATOSHI_PET_STORE_URL } from "@/lib/pet-order-constants"
 import { cn } from "@/lib/utils"
 import { SheetCornerButton, SheetHeader } from "./profile-sheets/sheet-header"
 
-type Step = "intro" | "choose" | "name" | "pair"
+type Step = "intro" | "who" | "choose" | "name" | "pair" | "done"
 
 const TITLES: Record<Step, string> = {
   intro: "Satoshi Pet",
+  who: "Who's this pet for?",
   choose: "Choose your pet",
   name: "Name your pet",
   pair: "Connect your pet",
+  done: "All set!",
 }
 
-const BACK: Partial<Record<Step, Step>> = { choose: "intro", name: "choose", pair: "name" }
+/** Whose pet it becomes: the signed-in account, a kid already linked, or a new kid */
+type Owner = { kind: "me" } | { kind: "kid"; id: string; name: string } | { kind: "new" }
+
+// A new kid's picture, from the same gallery as Family > Add kid, matched to
+// the pet where there's one that fits
+const KID_AVATAR: Partial<Record<PetType, string>> = {
+  fox: "/images/avatars/ghibli-1.png",
+  rabbit: "/images/avatars/ghibli-2.png",
+  owl: "/images/avatars/ghibli-3.png",
+  cat: "/images/avatars/ghibli-4.png",
+  bear: "/images/avatars/ghibli-6.png",
+}
+const DEFAULT_KID_AVATAR = "/images/avatars/ghibli-5.png"
+
+const firstName = (name: string | null | undefined) => (name || "").trim().split(/\s+/)[0] || ""
 
 function PetCircle({ type, children, sway }: { type: string; children?: React.ReactNode; sway?: boolean }) {
   return (
@@ -53,16 +70,29 @@ export function PetSetupSheet({
   open,
   onOpenChange,
   fromPet = false,
+  pairCode,
   onPaired,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Sent here from the pet's Wi-Fi page: it's online already */
   fromPet?: boolean
+  /** The pet's code from its QR code (/pet/CODE): pairs without typing it */
+  pairCode?: string
   /** A pet was paired: reload it on the profile */
   onPaired: () => void
 }) {
-  const { activeUserId, user, accountResolved } = useAuth()
+  const { activeUserId, user, accountResolved, connectedAccounts, fetchConnectedAccounts } = useAuth()
+  const router = useRouter()
+  // Acting as themselves, a parent says who the pet is for; viewing as a kid,
+  // it's that kid's
+  const asksWho = !activeUserId
+  const [owner, setOwner] = useState<Owner>({ kind: "me" })
+  const [kidName, setKidName] = useState("")
+  // A new kid made on an earlier try (a retry mustn't make a second one)
+  const createdKid = useRef<{ name: string; id: string } | null>(null)
+  const [pairedFor, setPairedFor] = useState<string | null>(null)
+  const kids = (connectedAccounts || []).filter((a) => a && a.id !== user?.id)
   const [step, setStep] = useState<Step>("intro")
   const [petType, setPetType] = useState<PetType>("cat")
   const [petName, setPetName] = useState("")
@@ -88,14 +118,18 @@ export function PetSetupSheet({
   // Start over each time it opens
   useEffect(() => {
     if (!open) return
-    setStep(fromPet ? "choose" : "intro")
+    setStep(fromPet || pairCode ? (asksWho ? "who" : "choose") : "intro")
     setPetType("cat")
     setPetName("")
-    setCode("")
+    setCode(pairCode ? cleanPairingCode(pairCode) : "")
+    setOwner({ kind: "me" })
+    setKidName("")
+    setPairedFor(null)
     setCodeError(null)
     setReplacePetName(null)
     autoOpenedPair.current = false
-  }, [open, fromPet])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, fromPet, pairCode])
 
   const PET_CHECK_MS = 1500
   const openPair = async () => {
@@ -133,12 +167,35 @@ export function PetSetupSheet({
 
   // From the pet: it's online, so go straight to the code once it has a name
   useEffect(() => {
-    if (open && fromPet && step === "pair" && !autoOpenedPair.current) {
+    if (open && fromPet && !pairCode && step === "pair" && !autoOpenedPair.current) {
       autoOpenedPair.current = true
       void openPair()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, fromPet, step])
+
+  /** The account the pet goes to (making the new kid first if need be), or null */
+  const resolveOwner = async (): Promise<{ id: string; name: string | null } | null> => {
+    if (!asksWho) return { id: activeUserId || user?.id || "", name: null }
+    if (owner.kind === "me") return { id: user?.id || "", name: null }
+    if (owner.kind === "kid") return { id: owner.id, name: owner.name }
+    const name = kidName.trim()
+    if (createdKid.current && createdKid.current.name === name) return { id: createdKid.current.id, name }
+    const res = await fetch("/api/child-account", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: name, avatarUrl: KID_AVATAR[petType] || DEFAULT_KID_AVATAR }),
+    })
+    const result = await res.json().catch(() => ({}))
+    const id = result?.profile?.id as string | undefined
+    if (!res.ok || !id) {
+      toast.error("Couldn't add your kid", { description: result?.error || "Please try again." })
+      return null
+    }
+    createdKid.current = { name, id }
+    void fetchConnectedAccounts?.()
+    return { id, name }
+  }
 
   const connect = async (replace = false) => {
     if (code.length !== PAIRING_CODE_LENGTH || !petName.trim()) return
@@ -151,6 +208,8 @@ export function PetSetupSheet({
     setIsConnecting(true)
     setCodeError(null)
     try {
+      const target = await resolveOwner()
+      if (!target?.id) return
       const response = await fetch("/api/device/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -158,24 +217,42 @@ export function PetSetupSheet({
           deviceCode: code.toUpperCase(),
           petName: petName.trim(),
           petType,
-          targetUserId: activeUserId || user?.id || null,
+          targetUserId: target.id,
           replace,
         }),
       })
       const result = await response.json()
       if (result.success) {
         setReplacePetName(null)
-        toast.success("Pet connected!", { description: result.message })
         setShowPair(false)
-        onOpenChange(false)
         onPaired()
+        if (target.name) {
+          // For a kid: say so, and offer their first job
+          setPairedFor(firstName(target.name))
+          setStep("done")
+        } else {
+          toast.success("Pet connected!", { description: result.message })
+          onOpenChange(false)
+        }
       } else if (response.status === 409 && result.code === "HAS_PET") {
         // Each account has one pet: confirm before replacing it
         setReplacePetName(result.existingPetName || "your current pet")
+        if (pairCode) {
+          setPetSeen(true)
+          setShowPair(true)
+        }
       } else if (response.status === 400 || response.status === 409) {
         // Wrong code, or a pet that's someone else's: say so under the field
         setReplacePetName(null)
-        setCodeError(result.error || "That code didn't work. Check the pet's screen and try again.")
+        setCodeError(
+          pairCode && result.code === "CODE_NOT_SEEN"
+            ? "Your pet may have fallen asleep. Press its button to wake it, then tap Connect."
+            : result.error || "That code didn't work. Check the pet's screen and try again.",
+        )
+        if (pairCode) {
+          setPetSeen(true)
+          setShowPair(true)
+        }
       } else {
         setReplacePetName(null)
         toast.error("Couldn't connect", { description: result.error })
@@ -187,8 +264,28 @@ export function PetSetupSheet({
     }
   }
 
-  const back = BACK[step]
-  const next = () => setStep(step === "intro" ? "choose" : step === "choose" ? "name" : "pair")
+  const firstStep: Step = fromPet || pairCode ? (asksWho ? "who" : "choose") : "intro"
+  const back: Step | undefined =
+    step === firstStep || step === "done"
+      ? undefined
+      : step === "who"
+        ? "intro"
+        : step === "choose"
+          ? asksWho ? "who" : "intro"
+          : step === "name"
+            ? "choose"
+            : step === "pair"
+              ? "name"
+              : undefined
+  const whoReady = owner.kind !== "new" || kidName.trim().length > 0
+  const next = () => {
+    if (step === "intro") setStep(asksWho ? "who" : "choose")
+    else if (step === "who") setStep("choose")
+    else if (step === "choose") setStep("name")
+    else if (pairCode) void connect()  // the code came from the pet's QR code: pair now
+    else setStep("pair")
+  }
+  const forName = owner.kind === "kid" ? firstName(owner.name) : owner.kind === "new" ? firstName(kidName) : ""
 
   return (
     <>
@@ -248,6 +345,72 @@ export function PetSetupSheet({
               </>
             )}
 
+            {step === "who" && (
+              <div role="radiogroup" aria-label="Who's this pet for?" className="space-y-phi-2">
+                {[
+                  { key: "me", label: "Me", pick: { kind: "me" } as Owner },
+                  ...kids.map((k) => ({
+                    key: k.id,
+                    label: firstName(k.name) || k.username || "Kid",
+                    pick: { kind: "kid", id: k.id, name: k.name || k.username || "" } as Owner,
+                  })),
+                  { key: "new", label: kids.length ? "Another kid" : "My kid", pick: { kind: "new" } as Owner },
+                ].map((o) => {
+                  const on =
+                    owner.kind === o.pick.kind && (owner.kind !== "kid" || (o.pick.kind === "kid" && owner.id === o.pick.id))
+                  return (
+                    <button
+                      key={o.key}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => setOwner(o.pick)}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-[13px] border-2 px-4 py-3 text-left text-lg transition-colors",
+                        on ? "border-purple-500 bg-purple-50 dark:bg-purple-950" : "border-border",
+                      )}
+                    >
+                      <span className="flex items-center gap-3">
+                        {o.key === "new" && <UserPlus className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+                        {o.label}
+                      </span>
+                      {on && <Check className="h-5 w-5 text-purple-600 dark:text-purple-300" aria-hidden="true" />}
+                    </button>
+                  )
+                })}
+                {owner.kind === "new" && (
+                  <div className="space-y-1 pt-phi-1">
+                    <Input
+                      value={kidName}
+                      onChange={(e) => setKidName(e.target.value)}
+                      placeholder="Your kid's first name"
+                      aria-label="Your kid's first name"
+                      className="h-12 text-lg"
+                      maxLength={30}
+                      autoFocus
+                      autoComplete="off"
+                      enterKeyHint="next"
+                    />
+                    <p className="text-phi-sm text-muted-foreground">
+                      We&apos;ll add them to your family. They don&apos;t need an email.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {step === "done" && (
+              <div className="my-auto space-y-phi-3 py-phi-3 text-center">
+                <PetCircle type={petType} sway />
+                <div>
+                  <p className="text-xl font-semibold">{petName} is hatching on {pairedFor}&apos;s pet!</p>
+                  <p className="mt-1 text-phi-sm text-muted-foreground">
+                    Post a job so {pairedFor} can earn their first sats.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {step === "choose" && (
               <>
                 <PetCircle type={petType} />
@@ -287,7 +450,7 @@ export function PetSetupSheet({
                   <Input
                     value={petName}
                     onChange={(e) => setPetName(e.target.value)}
-                    placeholder="Your pet's name"
+                    placeholder={forName ? `${forName}'s pet's name` : "Your pet's name"}
                     aria-label="Pet name"
                     className="h-12 text-lg"
                     maxLength={30}
@@ -297,8 +460,19 @@ export function PetSetupSheet({
                     enterKeyHint="next"
                   />
                   {/* Right under the field, so the keyboard never covers it */}
-                  <Button type="submit" size="xl" className="w-full text-white" disabled={!petName.trim()}>
-                    Continue
+                  <Button type="submit" size="xl" className="w-full text-white" disabled={!petName.trim() || isConnecting}>
+                    {pairCode ? (
+                      isConnecting ? (
+                        <>
+                          <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                          Hatching...
+                        </>
+                      ) : (
+                        `Hatch ${petName.trim() || "my pet"}`
+                      )
+                    ) : (
+                      "Continue"
+                    )}
                   </Button>
                 </form>
               </>
@@ -321,7 +495,23 @@ export function PetSetupSheet({
           {/* Docked: the step's main action, always in reach */}
           {step !== "name" && (
             <div className="shrink-0 space-y-phi-2 bg-background px-5 pb-phi-2 pt-phi-3">
-              {step === "pair" ? (
+              {step === "done" ? (
+                <>
+                  <Button
+                    size="xl"
+                    className="w-full text-white"
+                    onClick={() => {
+                      onOpenChange(false)
+                      router.push("/post/new")
+                    }}
+                  >
+                    Post {pairedFor}&apos;s first job
+                  </Button>
+                  <Button size="xl" variant="outline" className="w-full" onClick={() => onOpenChange(false)}>
+                    Later
+                  </Button>
+                </>
+              ) : step === "pair" ? (
                 <>
                   <Button size="xl" className="w-full text-white" onClick={() => {
                       keyboardKeeperRef.current?.focus()
@@ -340,7 +530,7 @@ export function PetSetupSheet({
                   </Button>
                 </>
               ) : (
-                <Button size="xl" className="w-full text-white" onClick={next}>
+                <Button size="xl" className="w-full text-white" onClick={next} disabled={step === "who" && !whoReady}>
                   {step === "intro" ? "Get started" : "Continue"}
                 </Button>
               )}
