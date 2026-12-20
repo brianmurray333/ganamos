@@ -163,6 +163,14 @@ export const BottomSheetContent = React.forwardRef<React.ElementRef<typeof Dialo
             if (!dismissible) e.preventDefault()
           }}
         >
+          {/* While the keyboard is open the sheet rests on it, and the gap
+              behind the keyboard and iOS's see-through bar above it showed
+              the page underneath (e.g. the profile's "Log out"). This fills
+              it with the sheet's background. */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-full h-[var(--sheet-kb,0px)] bg-background lg:hidden"
+          />
           <div
             className="shrink-0 touch-none select-none"
             onPointerDown={onPointerDown}

@@ -71,8 +71,8 @@ describe('PetSetupSheet from the pet QR code', () => {
     await nameAndHatch('Mochi')
 
     await screen.findByText('Mochi hatched!')
-    expect(calls.map((c) => c.url)).toEqual(['/api/child-account', '/api/device/register'])
-    expect(calls[1].body).toMatchObject({ deviceCode: 'AB12CD', petName: 'Mochi', petType: 'cat', targetUserId: 'kid-9' })
+    expect(calls.map((c) => c.url).filter((u) => u !== '/api/family')).toEqual(['/api/child-account', '/api/device/register'])
+    expect(calls.find((c) => c.url.includes('register'))?.body).toMatchObject({ deviceCode: 'AB12CD', petName: 'Mochi', petType: 'cat', targetUserId: 'kid-9' })
     expect(onPaired).toHaveBeenCalled()
 
     clickButton(/Give Brynn a job/)
@@ -90,8 +90,8 @@ describe('PetSetupSheet from the pet QR code', () => {
     await nameAndHatch('Pip')
 
     await screen.findByText('Pip hatched!')
-    expect(calls.map((c) => c.url)).toEqual(['/api/device/register'])
-    expect(calls[0].body.targetUserId).toBe('kid-2')
+    expect(calls.map((c) => c.url).filter((u) => u !== '/api/family')).toEqual(['/api/device/register'])
+    expect(calls.find((c) => c.url.includes('register'))?.body.targetUserId).toBe('kid-2')
   })
 
   it('"Me" pairs to the parent and closes', async () => {
@@ -99,11 +99,14 @@ describe('PetSetupSheet from the pet QR code', () => {
     const onOpenChange = vi.fn()
     render(<PetSetupSheet open onOpenChange={onOpenChange} pairCode="AB12CD" onPaired={vi.fn()} />)
 
-    clickButton('Continue') // "Me" is picked to start with
+    // Never a parent by default: with no kids, "My kid" starts picked
+    await waitFor(() => expect(screen.getByRole('radio', { name: /My kid/ })).toHaveAttribute('aria-checked', 'true'))
+    fireEvent.click(screen.getByRole('radio', { name: /^Me/ }))
+    clickButton('Continue')
     await nameAndHatch('Rex')
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    expect(calls[0].body.targetUserId).toBe('parent-1')
+    expect(calls.find((c) => c.url.includes('register'))?.body.targetUserId).toBe('parent-1')
   })
 
   it('viewing as a kid skips the question and pairs to that kid', async () => {
@@ -159,4 +162,17 @@ describe('PetSetupSheet from the pet QR code', () => {
     lastSeen = '2026-12-20T10:00:13.000Z'  // checked in again once the hatch played
     await screen.findByText('Pip hatched!', undefined, { timeout: 5000 })
   }, 15000)
+
+  it('puts kids first with the first kid picked, and parents at the bottom', async () => {
+    auth.current.connectedAccounts = [
+      { id: 'annie', name: 'Annie' },
+      { id: 'kid-b', name: 'Brynn' },
+      { id: 'kid-c', name: 'Charlotte' },
+    ]
+    mockFetch({ '/api/family': { body: { family: { members: [{ id: 'annie', role: 'parent' }, { id: 'kid-b', role: 'kid' }, { id: 'kid-c', role: 'kid' }] } } } })
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Brynn/ })).toHaveAttribute('aria-checked', 'true'))
+    const names = screen.getAllByRole('radio').map((r) => r.textContent?.trim())
+    expect(names).toEqual(['Brynn', 'Charlotte', 'Another kid', 'Me', 'Annie'])
+  })
 })

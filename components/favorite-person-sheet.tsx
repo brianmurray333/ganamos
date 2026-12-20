@@ -30,12 +30,15 @@ export function FavoritePersonSheet({
   person,
   onOpenChange,
   canSwitch,
+  isSwitchBack = false,
   canRemove,
   onRemove,
 }: {
   person: FavoritePerson | null
   onOpenChange: (open: boolean) => void
   canSwitch: boolean
+  /** This is the signed-in parent, seen while viewing as a kid: switching goes back to them */
+  isSwitchBack?: boolean
   canRemove: boolean
   onRemove: (person: FavoritePerson) => Promise<boolean>
 }) {
@@ -107,7 +110,11 @@ export function FavoritePersonSheet({
                       <ArrowLeftRight className="h-[18px] w-[18px]" />
                     )
                   }
-                  label={switching ? `Switching to ${firstName}...` : `Switch to ${firstName}'s account`}
+                  label={
+                    isSwitchBack
+                      ? switching ? "Switching back..." : "Switch back to your account"
+                      : switching ? `Switching to ${firstName}...` : `Switch to ${firstName}'s account`
+                  }
                   onClick={() => {
                     if (switchingAccount) return
                     setSwitchStarted(true)

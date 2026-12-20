@@ -368,18 +368,32 @@ img[data-fade="cached"] {
   25% { transform: rotate(-7deg) translateX(-4px); }
   75% { transform: rotate(7deg) translateX(4px); }
 }
-/* Pet setup: the egg rocks while the pet hatches, then the pet pops out */
-@keyframes egg-rock {
-  0%, 100% { transform: rotate(0deg); }
-  20% { transform: rotate(-6deg); }
-  40% { transform: rotate(5deg); }
-  60% { transform: rotate(-3deg); }
-  80% { transform: rotate(2deg); }
+/* Pet setup: the egg rocks now and then while the pet hatches, then breaks
+   apart (halves and bits of shell flying off) and the pet comes out */
+@keyframes egg-wiggle {
+  0%, 55%, 100% { transform: rotate(0deg); }
+  62% { transform: rotate(-7deg); }
+  70% { transform: rotate(6deg); }
+  78% { transform: rotate(-4deg); }
+  86% { transform: rotate(2deg); }
+  93% { transform: rotate(0deg); }
 }
-@keyframes pet-pop {
-  0% { transform: scale(0.4); opacity: 0; }
-  60% { transform: scale(1.12); opacity: 1; }
-  100% { transform: scale(1); }
+@keyframes shell-top-off {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate(-6px, -44px) rotate(-28deg); opacity: 0; }
+}
+@keyframes shell-bottom-off {
+  0% { transform: translate(0, 0) scale(1); opacity: 1; }
+  100% { transform: translate(4px, 26px) scale(0.92); opacity: 0; }
+}
+@keyframes shard-fly {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)); opacity: 0; }
+}
+@keyframes pet-emerge {
+  0% { transform: translateY(18px) scale(0.3); opacity: 0; }
+  60% { transform: translateY(-4px) scale(1.1); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
 }
 @keyframes pet-ring {
   0% { transform: scale(1); opacity: 0.9; }
