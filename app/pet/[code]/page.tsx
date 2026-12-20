@@ -33,6 +33,18 @@ export default function PetCodePage() {
     started.current = true
     const viewing = activeUserId && activeUserId !== user.id ? activeUserId : null
     void (async () => {
+      // Tell the pet setup has started: it swaps its QR code for the egg.
+      // Not waited on for long; setup opens either way.
+      if (valid) {
+        await Promise.race([
+          fetch("/api/device/scanned", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code }),
+          }).catch(() => null),
+          new Promise((r) => setTimeout(r, 1500)),
+        ])
+      }
       if (viewing) await resetToMainAccount()
       const params = new URLSearchParams({ sheet: "pet-setup" })
       if (valid) params.set("code", code)

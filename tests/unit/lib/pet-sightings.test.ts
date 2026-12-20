@@ -9,6 +9,10 @@ import {
   recordPetSighting,
   SIGHTING_WINDOW_SECONDS,
   wasPairingCodeSeenRecently,
+  hashPairingScan,
+  recordPairingCodeScanned,
+  wasPairingCodeScannedRecently,
+  PAIRING_SCAN_WINDOW_SECONDS,
 } from "@/lib/pet-sightings"
 
 const KEY = "test-secret"
@@ -99,5 +103,19 @@ describe("pet sightings", () => {
 
     const later = Date.now() + (CODE_SIGHTING_WINDOW_SECONDS + 5) * 1000
     expect(await wasPairingCodeSeenRecently(admin as any, "ABC123", later)).toBe(false)
+  })
+
+  it("remembers that a pet's QR link was opened, apart from its code sightings", async () => {
+    process.env.SUPABASE_SECRET_API_KEY = KEY
+    const admin = fakeAdmin()
+    expect(await wasPairingCodeScannedRecently(admin as any, "AB12CD")).toBe(false)
+    await recordPairingCodeSeen(admin as any, "AB12CD")
+    expect(await wasPairingCodeScannedRecently(admin as any, "AB12CD")).toBe(false) // seen isn't scanned
+    await recordPairingCodeScanned(admin as any, "ab12cd")
+    expect(await wasPairingCodeScannedRecently(admin as any, "AB12CD")).toBe(true)
+    expect(await wasPairingCodeScannedRecently(admin as any, "ZZ99ZZ")).toBe(false)
+    expect(hashPairingScan("AB12CD", KEY)).not.toBe(hashPairingCode("AB12CD", KEY))
+    const later = Date.now() + (PAIRING_SCAN_WINDOW_SECONDS + 5) * 1000
+    expect(await wasPairingCodeScannedRecently(admin as any, "AB12CD", later)).toBe(false)
   })
 })
