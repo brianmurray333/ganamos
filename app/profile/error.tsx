@@ -59,6 +59,12 @@ export default function ProfileError({
                 Try Again
               </Button>
             </div>
+            {/* What broke, small, so a screenshot of this page says it */}
+            <p className="break-words text-left font-mono text-[11px] leading-snug text-muted-foreground/70">
+              {(error?.message || "Unknown error").slice(0, 300)}
+              {error?.digest ? ` (${error.digest})` : ""}
+              {typeof window !== "undefined" ? ` · ${window.location.pathname}${window.location.search}` : ""}
+            </p>
           </div>
         </CardContent>
       </Card>
