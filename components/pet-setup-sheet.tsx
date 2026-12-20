@@ -239,11 +239,17 @@ export function PetSetupSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, fromPet, step])
 
-  // Watch for the pet's first check-in after pairing: that's when it hatches
+  // Watch the pet's check-ins after pairing. The first one starts the hatch
+  // on its screen; the pet checks in again as soon as the hatch has played
+  // (firmware 0.1.13), and that second check-in means it hatched. A pet on
+  // older firmware only checks in again at its next poll, so 90 s after the
+  // first one counts as hatched too.
+  const HATCH_FALLBACK_MS = 90000
   useEffect(() => {
     if (!open || step !== "done" || hatched || !pairedDevice || !pairedKidId) return
     let stopped = false
     const startedAt = Date.now()
+    let firstSeen: { at: number; when: number } | null = null
     const tick = setInterval(() => setHatchSecs(Math.floor((Date.now() - startedAt) / 1000)), 1000)
     const poll = async () => {
       while (!stopped) {
@@ -253,7 +259,10 @@ export function PetSetupSheet({
           const res = await fetch(`/api/device/list?activeUserId=${encodeURIComponent(pairedKidId)}`, { cache: "no-store" })
           const data = res.ok ? await res.json() : null
           const device = (data?.devices || []).find((d: { id: string }) => d.id === pairedDevice.id)
-          if (device?.last_seen_at && Date.parse(device.last_seen_at) > Date.parse(pairedDevice.at)) {
+          const seen = device?.last_seen_at ? Date.parse(device.last_seen_at) : 0
+          if (!firstSeen && seen > Date.parse(pairedDevice.at)) {
+            firstSeen = { at: seen, when: Date.now() }
+          } else if (firstSeen && (seen > firstSeen.at || Date.now() - firstSeen.when > HATCH_FALLBACK_MS)) {
             if (!stopped) setHatched(true)
             return
           }
