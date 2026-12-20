@@ -322,7 +322,10 @@ export function FamilySection({
       <FavoritePersonSheet
         person={selected}
         onOpenChange={(o) => !o && setSelected(null)}
-        canSwitch={!!selected && connectedIds.has(selected.id)}
+        // A kid's own accounts; and viewing as a kid, the parent's own tile
+        // switches back to them
+        canSwitch={!!selected && (connectedIds.has(selected.id) || (viewingAsKid && selected.id === user?.id))}
+        isSwitchBack={viewingAsKid && !!selected && selected.id === user?.id}
         canRemove={!viewingAsKid && !!selected && favoriteIds.has(selected.id) && !connectedIds.has(selected.id)}
         onRemove={removeFavorite}
       />
