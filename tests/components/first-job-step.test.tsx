@@ -37,7 +37,8 @@ describe('FirstJobStep', () => {
     auth.current.profile.balance = 5000
     view()
     fireEvent.click(screen.getByRole('button', { name: 'Feed the dog' }))
-    fireEvent.click(screen.getByRole('radio', { name: /2,000 sats/ }))
+    fireEvent.click(screen.getByRole('button', { name: '500 sats more' }))
+    fireEvent.click(screen.getByRole('button', { name: '500 sats more' }))
     fireEvent.click(screen.getByRole('button', { name: 'Post job · 2,000 sats' }))
 
     await screen.findByText('Job sent to Brynn!')
@@ -85,5 +86,24 @@ describe('FirstJobStep: leaving the invoice', () => {
     })
     expect(posts.createPostWithRewardAction).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Fund and post · 1,000 sats' })).toBeInTheDocument()
+  })
+
+  it('"Make your own" opens an empty field and posts what was typed', async () => {
+    auth.current.profile.balance = 5000
+    view()
+    expect(screen.queryByLabelText('Your job')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Make your own' }))
+    const field = screen.getByLabelText('Your job')
+    expect(field).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Post job · 1,000 sats' })).toBeDisabled()
+    fireEvent.change(field, { target: { value: 'Rake the leaves' } })
+    fireEvent.click(screen.getByRole('button', { name: '500 sats less' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Post job · 500 sats' }))
+    await screen.findByText('Job sent to Brynn!')
+    expect(posts.createPostWithRewardAction).toHaveBeenCalledWith(
+      expect.objectContaining({ reward: 500, description: 'Rake the leaves' }),
+    )
+    // 500 is the least
+    expect(screen.queryByRole('button', { name: '500 sats less' })).toBeNull()
   })
 })

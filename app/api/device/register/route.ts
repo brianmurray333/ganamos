@@ -95,6 +95,10 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // When the pairing was saved: the pet's next check-in comes after this
+    // (setup waits for it to show the pet hatching)
+    const pairedAt = new Date().toISOString()
+
     // If device exists for this user, update it instead of creating new
     if (existingDevice && existingDevice.user_id === deviceOwnerId) {
       const { error: updateError } = await supabase
@@ -103,7 +107,7 @@ export async function POST(request: NextRequest) {
           pet_name: petName,
           pet_type: petType,
           status: 'paired',
-          last_seen_at: new Date().toISOString(),
+          last_seen_at: pairedAt,
         })
         .eq('id', existingDevice.id)
 
@@ -119,6 +123,7 @@ export async function POST(request: NextRequest) {
         success: true,
         message: `${petName} has been reconnected!`,
         deviceId: existingDevice.id,
+        pairedAt,
       })
     }
 
@@ -205,7 +210,7 @@ export async function POST(request: NextRequest) {
         pet_name: petName,
         pet_type: petType,
         status: 'paired',
-        last_seen_at: new Date().toISOString(),
+        last_seen_at: pairedAt,
       })
       .select()
       .single()
@@ -222,6 +227,7 @@ export async function POST(request: NextRequest) {
       success: true,
       message: `${petName} has been connected successfully!`,
       deviceId: newDevice.id,
+      pairedAt,
     })
   } catch (error) {
     console.error('Error in device registration:', error)

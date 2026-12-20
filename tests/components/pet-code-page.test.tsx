@@ -1,0 +1,52 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * /pet/CODE (the QR code on an unpaired pet): signed in, it opens pet setup
+ * on the profile. A parent viewing as a kid is switched back to themselves
+ * first, and that kid comes along to be picked.
+ */
+import React from 'react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, waitFor } from '@testing-library/react'
+
+const replace = vi.hoisted(() => vi.fn())
+const auth = vi.hoisted(() => ({ current: {} as any }))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace }),
+  useParams: () => ({ code: 'ab12cd' }),
+}))
+vi.mock('@/components/auth-provider', () => ({ useAuth: () => auth.current }))
+
+import PetCodePage from '@/app/pet/[code]/page'
+
+const KID = '11111111-2222-3333-4444-555555555555'
+
+beforeEach(() => {
+  replace.mockReset()
+})
+
+describe('/pet/CODE', () => {
+  it('opens pet setup with the code', async () => {
+    auth.current = { user: { id: 'parent' }, sessionLoaded: true, accountResolved: true, activeUserId: null, resetToMainAccount: vi.fn() }
+    render(<PetCodePage />)
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/profile?sheet=pet-setup&code=AB12CD'))
+    expect(auth.current.resetToMainAccount).not.toHaveBeenCalled()
+  })
+
+  it('switches a parent viewing as a kid back first, and brings the kid along', async () => {
+    const order: string[] = []
+    const resetToMainAccount = vi.fn(async () => { order.push('reset') })
+    replace.mockImplementation(() => order.push('replace'))
+    auth.current = { user: { id: 'parent' }, sessionLoaded: true, accountResolved: true, activeUserId: KID, resetToMainAccount }
+    render(<PetCodePage />)
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(`/profile?sheet=pet-setup&code=AB12CD&for=${KID}`))
+    expect(order).toEqual(['reset', 'replace'])
+  })
+
+  it('waits until a stored "viewing as" account is checked', async () => {
+    auth.current = { user: { id: 'parent' }, sessionLoaded: true, accountResolved: false, activeUserId: KID, resetToMainAccount: vi.fn() }
+    render(<PetCodePage />)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(replace).not.toHaveBeenCalled()
+  })
+})

@@ -12,8 +12,9 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import { Check, ChevronLeft, Gamepad2, HandCoins, Loader2, Package, UserPlus, Wifi } from "lucide-react"
+import { Check, ChevronLeft, Gamepad2, HandCoins, Loader2, Package, User, UserPlus, Wifi } from "lucide-react"
 import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/toast"
@@ -54,6 +55,50 @@ const DEFAULT_KID_AVATAR = "/images/avatars/ghibli-5.png"
 
 const firstName = (name: string | null | undefined) => (name || "").trim().split(/\s+/)[0] || ""
 
+/**
+ * The egg while the pet hatches on the device: it rocks, and cracks spread
+ * across it over the first minute (the pet hatches when it next checks in,
+ * which can take a minute or two).
+ */
+function HatchingEgg({ cracks }: { cracks: number }) {
+  // Crack lines, revealed one by one
+  const CRACKS = [
+    "M50 38 l6 7 l-5 6 l7 6",
+    "M66 52 l-6 5 l5 6 l-6 7",
+    "M36 60 l7 4 l-3 7 l6 4",
+    "M58 76 l-5 -6 l6 -5",
+  ]
+  return (
+    <div className="mx-auto h-36 w-32">
+      <svg
+        viewBox="0 0 100 120"
+        className="h-full w-full origin-bottom motion-safe:animate-[egg-rock_1.6s_ease-in-out_infinite]"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="egg-fill" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#c4b5fd" />
+            <stop offset="100%" stopColor="#60a5fa" />
+          </linearGradient>
+        </defs>
+        <path d="M50 6 C78 6 94 52 94 78 C94 102 74 116 50 116 C26 116 6 102 6 78 C6 52 22 6 50 6 Z" fill="url(#egg-fill)" />
+        {/* The zigzag band, like the egg on the pet's screen */}
+        <path
+          d="M8 70 l8 -8 l8 8 l8 -8 l8 8 l8 -8 l8 8 l8 -8 l8 8 l8 -8 l8 8 l2 -2"
+          fill="none"
+          stroke="white"
+          strokeWidth="4"
+          strokeLinejoin="round"
+          opacity="0.9"
+        />
+        {CRACKS.slice(0, cracks).map((d) => (
+          <path key={d} d={d} fill="none" stroke="#1e1b4b" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        ))}
+      </svg>
+    </div>
+  )
+}
+
 function PetCircle({ type, children, sway }: { type: string; children?: React.ReactNode; sway?: boolean }) {
   return (
     <div className="relative mx-auto h-32 w-32">
@@ -72,6 +117,7 @@ export function PetSetupSheet({
   onOpenChange,
   fromPet = false,
   pairCode,
+  forUserId,
   onPaired,
 }: {
   open: boolean
@@ -80,10 +126,12 @@ export function PetSetupSheet({
   fromPet?: boolean
   /** The pet's code from its QR code (/pet/CODE): pairs without typing it */
   pairCode?: string
+  /** Pick this kid first on "Who's this pet for?" (the one being viewed) */
+  forUserId?: string
   /** A pet was paired: reload it on the profile */
   onPaired: () => void
 }) {
-  const { activeUserId, user, accountResolved, connectedAccounts, fetchConnectedAccounts } = useAuth()
+  const { activeUserId, user, profile, accountResolved, connectedAccounts, fetchConnectedAccounts } = useAuth()
   // Acting as themselves, a parent says who the pet is for; viewing as a kid,
   // it's that kid's
   const asksWho = !activeUserId
@@ -93,7 +141,14 @@ export function PetSetupSheet({
   const createdKid = useRef<{ name: string; id: string } | null>(null)
   const [pairedFor, setPairedFor] = useState<string | null>(null)
   const [pairedKidId, setPairedKidId] = useState<string | null>(null)
+  // After pairing a kid's pet: it hatches on the device at its next check-in.
+  // The egg here rocks until then; hatched once the device has checked in.
+  const [pairedDevice, setPairedDevice] = useState<{ id: string; at: string } | null>(null)
+  const [hatched, setHatched] = useState(false)
+  const [hatchSecs, setHatchSecs] = useState(0)
   const kids = (connectedAccounts || []).filter((a) => a && a.id !== user?.id)
+  // The kid given in forUserId is picked once per opening, when the kids load
+  const pickedFor = useRef(false)
   const [step, setStep] = useState<Step>("intro")
   const [petType, setPetType] = useState<PetType>("cat")
   const [petName, setPetName] = useState("")
@@ -129,8 +184,17 @@ export function PetSetupSheet({
     setCodeError(null)
     setReplacePetName(null)
     autoOpenedPair.current = false
+    pickedFor.current = false
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, fromPet, pairCode])
+
+  useEffect(() => {
+    if (!open || !asksWho || !forUserId || pickedFor.current) return
+    const kid = kids.find((k) => k.id === forUserId)
+    if (!kid) return
+    pickedFor.current = true
+    setOwner({ kind: "kid", id: kid.id, name: kid.name || kid.username || "" })
+  }, [open, asksWho, forUserId, kids])
 
   const PET_CHECK_MS = 1500
   const openPair = async () => {
@@ -174,6 +238,36 @@ export function PetSetupSheet({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, fromPet, step])
+
+  // Watch for the pet's first check-in after pairing: that's when it hatches
+  useEffect(() => {
+    if (!open || step !== "done" || hatched || !pairedDevice || !pairedKidId) return
+    let stopped = false
+    const startedAt = Date.now()
+    const tick = setInterval(() => setHatchSecs(Math.floor((Date.now() - startedAt) / 1000)), 1000)
+    const poll = async () => {
+      while (!stopped) {
+        await new Promise((r) => setTimeout(r, 3000))
+        if (stopped) return
+        try {
+          const res = await fetch(`/api/device/list?activeUserId=${encodeURIComponent(pairedKidId)}`, { cache: "no-store" })
+          const data = res.ok ? await res.json() : null
+          const device = (data?.devices || []).find((d: { id: string }) => d.id === pairedDevice.id)
+          if (device?.last_seen_at && Date.parse(device.last_seen_at) > Date.parse(pairedDevice.at)) {
+            if (!stopped) setHatched(true)
+            return
+          }
+        } catch {
+          // offline for a moment: keep looking
+        }
+      }
+    }
+    void poll()
+    return () => {
+      stopped = true
+      clearInterval(tick)
+    }
+  }, [open, step, hatched, pairedDevice, pairedKidId])
 
   /** The account the pet goes to (making the new kid first if need be), or null */
   const resolveOwner = async (): Promise<{ id: string; name: string | null } | null> => {
@@ -231,6 +325,9 @@ export function PetSetupSheet({
           // For a kid: say so, and offer their first job
           setPairedFor(firstName(target.name))
           setPairedKidId(target.id)
+          setPairedDevice(result.deviceId && result.pairedAt ? { id: result.deviceId, at: result.pairedAt } : null)
+          setHatched(!result.deviceId || !result.pairedAt)
+          setHatchSecs(0)
           setStep("done")
         } else {
           toast.success("Pet connected!", { description: result.message })
@@ -295,7 +392,17 @@ export function PetSetupSheet({
         <BottomSheetContent
           onDismiss={() => onOpenChange(false)}
           className="h-[calc(var(--sheet-vh,100dvh)*0.92)]"
-          header={<SheetHeader title={TITLES[step]} />}
+          header={
+            <SheetHeader
+              title={
+                step === "done"
+                  ? hatched ? "Hatched!" : "Hatching..."
+                  : step === "job" && pairedFor
+                    ? `Create ${pairedFor}'s first job`
+                    : TITLES[step]
+              }
+            />
+          }
         >
           <input
             ref={keyboardKeeperRef}
@@ -350,13 +457,14 @@ export function PetSetupSheet({
             {step === "who" && (
               <div role="radiogroup" aria-label="Who's this pet for?" className="space-y-phi-2">
                 {[
-                  { key: "me", label: "Me", pick: { kind: "me" } as Owner },
+                  { key: "me", label: "Me", avatar: profile?.avatar_url ?? null, pick: { kind: "me" } as Owner },
                   ...kids.map((k) => ({
                     key: k.id,
                     label: firstName(k.name) || k.username || "Kid",
+                    avatar: k.avatar_url ?? null,
                     pick: { kind: "kid", id: k.id, name: k.name || k.username || "" } as Owner,
                   })),
-                  { key: "new", label: kids.length ? "Another kid" : "My kid", pick: { kind: "new" } as Owner },
+                  { key: "new", label: kids.length ? "Another kid" : "My kid", avatar: null, pick: { kind: "new" } as Owner },
                 ].map((o) => {
                   const on =
                     owner.kind === o.pick.kind && (owner.kind !== "kid" || (o.pick.kind === "kid" && owner.id === o.pick.id))
@@ -373,7 +481,18 @@ export function PetSetupSheet({
                       )}
                     >
                       <span className="flex items-center gap-3">
-                        {o.key === "new" && <UserPlus className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+                        {o.key === "new" ? (
+                          <span className="flex h-9 w-9 items-center justify-center" aria-hidden="true">
+                            <UserPlus className="h-5 w-5 text-muted-foreground" />
+                          </span>
+                        ) : (
+                          <Avatar className="h-9 w-9" aria-hidden="true">
+                            <AvatarImage src={o.avatar ?? undefined} alt="" className="object-cover" />
+                            <AvatarFallback>
+                              <User className="h-4 w-4" />
+                            </AvatarFallback>
+                          </Avatar>
+                        )}
                         {o.label}
                       </span>
                       {on && <Check className="h-5 w-5 text-purple-600 dark:text-purple-300" aria-hidden="true" />}
@@ -402,14 +521,31 @@ export function PetSetupSheet({
             )}
 
             {step === "done" && (
-              <div className="my-auto space-y-phi-3 py-phi-3 text-center">
-                <PetCircle type={petType} sway />
-                <div>
-                  <p className="text-xl font-semibold">{petName} is hatching on {pairedFor}&apos;s pet!</p>
-                  <p className="mt-1 text-phi-sm text-muted-foreground">
-                    Give {pairedFor} a job so they can earn their first sats.
-                  </p>
-                </div>
+              <div className="my-auto space-y-phi-3 py-phi-3 text-center" aria-live="polite">
+                {hatched ? (
+                  <div className="motion-safe:animate-[pet-pop_500ms_ease-out]">
+                    <PetCircle type={petType} sway />
+                  </div>
+                ) : (
+                  <HatchingEgg cracks={Math.min(4, Math.floor(hatchSecs / 12) + 1)} />
+                )}
+                {hatched ? (
+                  <div>
+                    <p className="text-xl font-semibold">{petName} hatched!</p>
+                    <p className="mt-1 text-phi-sm text-muted-foreground">
+                      Give {pairedFor} a job so they can earn their first sats.
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <p className="text-xl font-semibold">{petName} is hatching on {pairedFor}&apos;s pet...</p>
+                    <p className="mt-1 text-phi-sm text-muted-foreground">
+                      {hatchSecs < 120
+                        ? "This can take a minute or two. Keep the pet on and nearby."
+                        : "Still waiting for the pet. Make sure it's on and connected to Wi-Fi."}
+                    </p>
+                  </div>
+                )}
               </div>
             )}
 
