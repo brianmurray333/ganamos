@@ -56,45 +56,136 @@ const DEFAULT_KID_AVATAR = "/images/avatars/ghibli-5.png"
 const firstName = (name: string | null | undefined) => (name || "").trim().split(/\s+/)[0] || ""
 
 /**
- * The egg while the pet hatches on the device: it rocks, and cracks spread
- * across it over the first minute (the pet hatches when it next checks in,
- * which can take a minute or two).
+ * The egg while the pet hatches on the device, then the pet coming out.
+ * Waiting: the egg rocks now and then (more often as it goes on) and a crack
+ * creeps out from the middle, around the egg, with smaller cracks branching
+ * off it. Hatched: the egg splits along the crack, the halves fly apart and
+ * fade with a few bits of shell, and the pet pops out of it.
  */
-function HatchingEgg({ cracks }: { cracks: number }) {
-  // Crack lines, revealed one by one
-  const CRACKS = [
-    "M50 38 l6 7 l-5 6 l7 6",
-    "M66 52 l-6 5 l5 6 l-6 7",
-    "M36 60 l7 4 l-3 7 l6 4",
-    "M58 76 l-5 -6 l6 -5",
-  ]
-  return (
-    <div className="mx-auto h-36 w-32">
-      <svg
-        viewBox="0 0 100 120"
-        className="h-full w-full origin-bottom motion-safe:animate-[egg-rock_1.6s_ease-in-out_infinite]"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id="egg-fill" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#c4b5fd" />
-            <stop offset="100%" stopColor="#60a5fa" />
-          </linearGradient>
-        </defs>
-        <path d="M50 6 C78 6 94 52 94 78 C94 102 74 116 50 116 C26 116 6 102 6 78 C6 52 22 6 50 6 Z" fill="url(#egg-fill)" />
-        {/* The zigzag band, like the egg on the pet's screen */}
+const EGG = "M60 8 C92 8 110 60 110 88 C110 116 88 132 60 132 C32 132 10 116 10 88 C10 60 28 8 60 8 Z"
+// The split, a zigzag around the middle: from the centre out each way
+const CRACK_RIGHT = "M60 72 L73 84 L86 72 L99 84 L112 72"
+const CRACK_LEFT = "M60 72 L47 84 L34 72 L21 84 L8 72"
+const ZIG = "8,72 21,84 34,72 47,84 60,72 73,84 86,72 99,84 112,72"
+// Smaller cracks off the split, each starting once the crack is that far along
+const BRANCHES: Array<{ d: string; from: number }> = [
+  { d: "M47 84 L43 95 L49 104", from: 0.3 },
+  { d: "M86 72 L90 61 L84 52", from: 0.45 },
+  { d: "M73 84 L79 97", from: 0.6 },
+  { d: "M34 72 L29 60 L34 50", from: 0.72 },
+  { d: "M99 84 L96 96 L101 106", from: 0.85 },
+]
+// Bits of shell thrown out when it breaks: where they start, and where they go
+const SHARDS = [
+  { x: 30, y: 74, dx: -46, dy: -30, r: -120 },
+  { x: 52, y: 70, dx: -18, dy: -56, r: 80 },
+  { x: 70, y: 70, dx: 20, dy: -60, r: -60 },
+  { x: 92, y: 74, dx: 48, dy: -26, r: 140 },
+  { x: 40, y: 84, dx: -40, dy: 26, r: 60 },
+  { x: 82, y: 84, dx: 42, dy: 30, r: -90 },
+]
+
+function HatchScene({ hatched, progress, petType }: { hatched: boolean; progress: number; petType: string }) {
+  // Ease in: slow at first, then the crack hurries along
+  const p = Math.min(1, Math.max(0, progress))
+  const grown = (from: number) => Math.min(1, Math.max(0, (p - from) / 0.2))
+  const crackLine = (d: string, amount: number, key: string) =>
+    amount > 0 && (
+      <g key={key}>
         <path
-          d="M8 70 l8 -8 l8 8 l8 -8 l8 8 l8 -8 l8 8 l8 -8 l8 8 l8 -8 l8 8 l2 -2"
+          d={d}
+          pathLength={1}
+          fill="none"
+          stroke="#2e1065"
+          strokeOpacity="0.85"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeDasharray="1"
+          strokeDashoffset={1 - amount}
+          style={{ transition: "stroke-dashoffset 1.2s ease-out" }}
+        />
+        {/* A light edge under the crack, so it reads as cut into the shell */}
+        <path
+          d={d}
+          transform="translate(0.8 1.2)"
+          pathLength={1}
           fill="none"
           stroke="white"
-          strokeWidth="4"
+          strokeOpacity="0.35"
+          strokeWidth="1"
+          strokeLinecap="round"
           strokeLinejoin="round"
-          opacity="0.9"
+          strokeDasharray="1"
+          strokeDashoffset={1 - amount}
+          style={{ transition: "stroke-dashoffset 1.2s ease-out" }}
         />
-        {CRACKS.slice(0, cracks).map((d) => (
-          <path key={d} d={d} fill="none" stroke="#1e1b4b" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-        ))}
+      </g>
+    )
+  const shell = (
+    <>
+      <path d={EGG} fill="url(#hatch-egg-fill)" />
+      <ellipse cx="44" cy="40" rx="12" ry="20" fill="white" opacity="0.22" transform="rotate(-20 44 40)" />
+    </>
+  )
+  // Rocks more often as the crack grows
+  const rockSecs = (2.6 - 1.4 * p).toFixed(2)
+  return (
+    <div className="relative mx-auto h-40 w-36" aria-hidden="true">
+      <svg viewBox="0 0 120 140" className="absolute inset-0 h-full w-full overflow-visible">
+        <defs>
+          <linearGradient id="hatch-egg-fill" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ddd6fe" />
+            <stop offset="55%" stopColor="#a78bfa" />
+            <stop offset="100%" stopColor="#60a5fa" />
+          </linearGradient>
+          <clipPath id="hatch-top">
+            <polygon points={`0,0 120,0 ${ZIG.split(" ").reverse().join(" ")}`} />
+          </clipPath>
+          <clipPath id="hatch-bottom">
+            <polygon points={`${ZIG} 120,140 0,140`} />
+          </clipPath>
+        </defs>
+        {!hatched ? (
+          <g
+            className="motion-safe:animate-[egg-wiggle_var(--rock)_ease-in-out_infinite]"
+            style={{ transformOrigin: "60px 132px", ["--rock" as string]: `${rockSecs}s` }}
+          >
+            {shell}
+            {crackLine(CRACK_RIGHT, p, "r")}
+            {crackLine(CRACK_LEFT, p, "l")}
+            {BRANCHES.map((b, i) => crackLine(b.d, grown(b.from), `b${i}`))}
+          </g>
+        ) : (
+          <>
+            <g clipPath="url(#hatch-top)" className="animate-[shell-top-off_700ms_ease-out_forwards]" style={{ transformOrigin: "60px 72px" }}>
+              {shell}
+            </g>
+            <g clipPath="url(#hatch-bottom)" className="animate-[shell-bottom-off_700ms_ease-in_forwards]" style={{ transformOrigin: "60px 90px" }}>
+              {shell}
+            </g>
+            {SHARDS.map((s, i) => (
+              <polygon
+                key={i}
+                points={`${s.x},${s.y - 4} ${s.x + 5},${s.y + 3} ${s.x - 4},${s.y + 4}`}
+                fill="#c4b5fd"
+                className="animate-[shard-fly_650ms_ease-out_forwards]"
+                style={{
+                  transformOrigin: `${s.x}px ${s.y}px`,
+                  ["--dx" as string]: `${s.dx}px`,
+                  ["--dy" as string]: `${s.dy}px`,
+                  ["--rot" as string]: `${s.r}deg`,
+                }}
+              />
+            ))}
+          </>
+        )}
       </svg>
+      {hatched && (
+        <div className="absolute inset-0 flex items-center justify-center opacity-0 animate-[pet-emerge_600ms_ease-out_300ms_forwards]">
+          <PetCircle type={petType} sway />
+        </div>
+      )}
     </div>
   )
 }
@@ -561,13 +652,8 @@ export function PetSetupSheet({
 
             {step === "done" && (
               <div className="my-auto space-y-phi-3 py-phi-3 text-center" aria-live="polite">
-                {hatched ? (
-                  <div className="motion-safe:animate-[pet-pop_500ms_ease-out]">
-                    <PetCircle type={petType} sway />
-                  </div>
-                ) : (
-                  <HatchingEgg cracks={Math.min(4, Math.floor(hatchSecs / 12) + 1)} />
-                )}
+                {/* The crack is most of the way round after a minute; the rest waits for the pet */}
+                <HatchScene hatched={hatched} progress={0.08 + 0.84 * (1 - Math.exp(-hatchSecs / 25))} petType={petType} />
                 {hatched ? (
                   <div>
                     <p className="text-xl font-semibold">{petName} hatched!</p>
