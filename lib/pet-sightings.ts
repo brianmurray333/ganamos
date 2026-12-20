@@ -114,3 +114,53 @@ export async function wasPairingCodeSeenRecently(
   }
   return !!data?.length
 }
+
+/*
+ * "Someone opened this pet's QR link" (/pet/CODE): a third namespace in the
+ * same table (`pet-scan:`). The pet's next 404 says `scanned: true`, and it
+ * swaps its QR code for a rocking egg while the grown-up finishes setup.
+ * It reveals nothing but that, and only to whoever already has the code.
+ */
+
+/** A scan counts while setup is likely still going on. */
+export const PAIRING_SCAN_WINDOW_SECONDS = 600
+
+export function hashPairingScan(code: string, key = process.env.SUPABASE_SECRET_API_KEY || ""): string | null {
+  const clean = normalizePairingCode(code)
+  if (!key || !clean) return null
+  return createHmac("sha256", key).update(`pet-scan:${clean}`).digest("hex")
+}
+
+/** Records that this pet's QR link was opened. Never throws. */
+export async function recordPairingCodeScanned(admin: SupabaseClient, code: string | null): Promise<void> {
+  const scanHash = code ? hashPairingScan(code) : null
+  if (!scanHash) return
+  try {
+    await admin.from("pet_sightings").upsert({ ip_hash: scanHash, last_seen: new Date().toISOString() })
+  } catch (error) {
+    console.error("[pet-sightings] scan record failed:", error)
+  }
+}
+
+/** True if this pet's QR link was opened within the window. Never throws. */
+export async function wasPairingCodeScannedRecently(
+  admin: SupabaseClient,
+  code: string | null,
+  now = Date.now(),
+): Promise<boolean> {
+  const scanHash = code ? hashPairingScan(code) : null
+  if (!scanHash) return false
+  try {
+    const since = new Date(now - PAIRING_SCAN_WINDOW_SECONDS * 1000).toISOString()
+    const { data, error } = await admin
+      .from("pet_sightings")
+      .select("ip_hash")
+      .eq("ip_hash", scanHash)
+      .gte("last_seen", since)
+      .limit(1)
+    if (error) return false
+    return !!data?.length
+  } catch {
+    return false
+  }
+}

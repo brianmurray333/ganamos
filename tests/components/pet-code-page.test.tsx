@@ -21,8 +21,14 @@ import PetCodePage from '@/app/pet/[code]/page'
 
 const KID = '11111111-2222-3333-4444-555555555555'
 
+let posted: Array<{ url: string; body: any }> = []
 beforeEach(() => {
   replace.mockReset()
+  posted = []
+  global.fetch = vi.fn(async (url: any, init?: any) => {
+    posted.push({ url: String(url), body: init?.body ? JSON.parse(init.body) : null })
+    return { ok: true, json: async () => ({ ok: true }) } as any
+  }) as any
 })
 
 describe('/pet/CODE', () => {
@@ -31,6 +37,8 @@ describe('/pet/CODE', () => {
     render(<PetCodePage />)
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/profile?sheet=pet-setup&code=AB12CD'))
     expect(auth.current.resetToMainAccount).not.toHaveBeenCalled()
+    // The pet is told setup started, so it shows the egg
+    expect(posted).toEqual([{ url: '/api/device/scanned', body: { code: 'AB12CD' } }])
   })
 
   it('switches a parent viewing as a kid back first, and brings the kid along', async () => {

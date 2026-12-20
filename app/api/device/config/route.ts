@@ -7,7 +7,7 @@ import { createServerSupabaseClient } from "@/lib/supabase"
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter"
 import { getDeviceIdFromRequest, getPairingCodeFromRequest, maskDeviceId } from "@/lib/device-identity"
 import { createAdminClient } from "@/lib/payouts"
-import { clientIp, recordPairingCodeSeen, recordPetSighting } from "@/lib/pet-sightings"
+import { clientIp, recordPairingCodeSeen, recordPetSighting, wasPairingCodeScannedRecently } from "@/lib/pet-sightings"
 import { wasDeviceUnpaired } from "@/lib/device-unpairs"
 import { bestFirmwareOffer, firmwareReleasesAbove } from "@/lib/firmware"
 import { PET_ECONOMY } from "@/lib/pet-economy"
@@ -96,17 +96,22 @@ export async function GET(request: NextRequest) {
         // An unpaired pet waiting for its code: note its network (so the
         // Connect Pet sheet on the same Wi-Fi can tell it's online) and its
         // code (so register only accepts a code a pet is really showing)
+        // Its QR link opened on a phone: the pet shows a rocking egg
+        let scanned = false
         if (!deviceId && pairingCode) {
           const admin = createAdminClient()
-          await Promise.all([
+          const [, , wasScanned] = await Promise.all([
             recordPetSighting(admin, clientIp(request.headers)),
             recordPairingCodeSeen(admin, pairingCode),
+            wasPairingCodeScannedRecently(admin, pairingCode),
           ])
+          scanned = wasScanned
         }
         return NextResponse.json(
           {
             success: false,
             error: "Device not found or not paired",
+            scanned,
           },
           { status: 404 }
         )
