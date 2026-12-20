@@ -13,7 +13,11 @@ let lastAt: string | null
 function fakeDb() {
   return {
     from: (table: string) => ({
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { battery_at: lastAt } }) }) }),
+      select: () => ({
+        eq: () => ({
+          order: () => ({ limit: () => ({ maybeSingle: async () => ({ data: lastAt ? { created_at: lastAt } : null }) }) }),
+        }),
+      }),
       update: (row: any) => ({ eq: async () => { updates.push({ table, row }); return { error: null } } }),
       insert: async (row: any) => { inserts.push({ table, row }); return { error: null } },
     }),
@@ -39,7 +43,7 @@ describe('recordBattery', () => {
     })
   })
 
-  it('logs at most every 30 minutes, but always updates the latest', async () => {
+  it('logs at most every 30 minutes from the last logged reading, but always updates the latest', async () => {
     lastAt = new Date(Date.now() - 10 * 60 * 1000).toISOString()
     await recordBattery(fakeDb(), 'dev-1', params('battMv=3800&battPct=55&chg=1'), '0.1.13')
     expect(updates).toHaveLength(1)
@@ -54,6 +58,8 @@ describe('recordBattery', () => {
     await recordBattery(fakeDb(), 'dev-1', params(''), '0.1.9')
     await recordBattery(fakeDb(), 'dev-1', params('battMv=900&battPct=0'), '')
     await recordBattery(fakeDb(), 'dev-1', params('battMv=3900&battPct=180'), '')
+    await recordBattery(fakeDb(), 'dev-1', params('battMv=3900'), '')
+    await recordBattery(fakeDb(), 'dev-1', params('battMv=3900&battPct='), '')
     expect(updates).toHaveLength(0)
     expect(inserts).toHaveLength(0)
   })
