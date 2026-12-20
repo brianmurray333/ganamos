@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import { Check, Copy, Loader2 } from "lucide-react"
+import { Check, Copy, Loader2, Pencil } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/toast"
@@ -20,9 +20,9 @@ import { useAuth } from "@/components/auth-provider"
 import { createDepositInvoice, checkDepositStatus } from "@/app/actions/lightning-actions"
 import { checkPostSafetyCapsAction, createPostWithRewardAction } from "@/app/actions/post-actions"
 import { cn } from "@/lib/utils"
+import { RewardStepper } from "@/components/reward-stepper"
 
 export const STARTER_CHORES = ["Make your bed", "Feed the dog", "Empty the dishwasher", "Tidy your room", "Help cook dinner"]
-export const REWARD_CHOICES = [500, 1000, 2000, 5000]
 
 /** "$0.50", "$1", "$12.40" from sats and a BTC price in dollars */
 function usd(sats: number, price: number | null) {
@@ -51,6 +51,9 @@ export function FirstJobStep({
   const { user, profile, refreshProfile } = useAuth()
   const [stage, setStage] = useState<Stage>("pick")
   const [chore, setChore] = useState(STARTER_CHORES[0])
+  // "Make your own": the field to type a job opens (starts empty)
+  const [ownJob, setOwnJob] = useState(false)
+  const [ownText, setOwnText] = useState("")
   const [reward, setReward] = useState(1000)
   const [price, setPrice] = useState<number | null>(null)
   const [invoice, setInvoice] = useState<string | null>(null)
@@ -77,7 +80,7 @@ export function FirstJobStep({
     }
   }, [])
 
-  const title = chore.trim()
+  const title = (ownJob ? ownText : chore).trim()
   const balance = profile?.balance ?? 0
   const short = Math.max(0, reward - balance)
 
@@ -276,52 +279,54 @@ export function FirstJobStep({
         submit()
       }}
     >
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Starter chores">
-        {STARTER_CHORES.map((c) => (
-          <button
-            key={c}
-            type="button"
-            aria-pressed={chore === c}
-            onClick={() => setChore(c)}
-            className={cn(
-              "rounded-full border px-3 py-1.5 text-phi-sm transition-colors",
-              chore === c ? "border-green-600 bg-green-50 font-medium dark:bg-green-950" : "border-border",
-            )}
-          >
-            {c}
-          </button>
-        ))}
-      </div>
-      <Input
-        value={chore}
-        onChange={(e) => setChore(e.target.value)}
-        placeholder={`A job for ${kidName}`}
-        aria-label="The job"
-        className="h-12 text-lg"
-        maxLength={120}
-        autoComplete="off"
-      />
-      <div>
-        <p className="mb-2 text-phi-sm text-muted-foreground">Reward</p>
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Reward">
-          {REWARD_CHOICES.map((r) => (
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Pick a job">
+        {STARTER_CHORES.map((c) => {
+          const on = !ownJob && chore === c
+          return (
             <button
-              key={r}
+              key={c}
               type="button"
-              role="radio"
-              aria-checked={reward === r}
-              onClick={() => setReward(r)}
+              aria-pressed={on}
+              onClick={() => {
+                setOwnJob(false)
+                setChore(c)
+              }}
               className={cn(
-                "rounded-[13px] border-2 px-3 py-2 text-left transition-colors",
-                reward === r ? "border-green-600 bg-green-50 dark:bg-green-950" : "border-border",
+                "rounded-full border px-4 py-2 text-base transition-colors",
+                on ? "border-green-600 bg-green-50 font-medium dark:bg-green-950" : "border-border",
               )}
             >
-              <span className="block font-semibold">{r.toLocaleString()} sats</span>
-              {usd(r, price) && <span className="text-phi-sm text-muted-foreground">{usd(r, price)}</span>}
+              {c}
             </button>
-          ))}
-        </div>
+          )
+        })}
+        <button
+          type="button"
+          aria-pressed={ownJob}
+          onClick={() => setOwnJob(true)}
+          className={cn(
+            "flex items-center gap-1.5 rounded-full border border-dashed px-4 py-2 text-base transition-colors",
+            ownJob ? "border-green-600 bg-green-50 font-medium dark:bg-green-950" : "border-muted-foreground/50",
+          )}
+        >
+          <Pencil className="h-4 w-4" aria-hidden="true" />
+          Make your own
+        </button>
       </div>
+      {ownJob && (
+        <Input
+          value={ownText}
+          onChange={(e) => setOwnText(e.target.value)}
+          placeholder={`A job for ${kidName}`}
+          aria-label="Your job"
+          className="h-12 text-lg"
+          maxLength={120}
+          autoComplete="off"
+          autoFocus
+          enterKeyHint="done"
+        />
+      )}
+      <RewardStepper value={reward} onChange={setReward} usd={usd(reward, price)} />
       <Button type="submit" size="xl" className="w-full text-white" disabled={!title}>
         {short > 0 ? `Fund and post · ${reward.toLocaleString()} sats` : `Post job · ${reward.toLocaleString()} sats`}
       </Button>

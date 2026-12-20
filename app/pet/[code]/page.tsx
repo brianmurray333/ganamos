@@ -6,10 +6,14 @@
  * already filled in, so nobody types it. Signed out, it asks for an account
  * first and comes back here after.
  *
+ * A parent "viewing as" one of their kids is switched back to themselves
+ * first: setting up a pet is the parent's flow ("Who's this pet for?"), and
+ * the kid they were viewing starts picked.
+ *
  * The code is only a pairing code: pairing still needs the pet to have
  * checked in within the last minute or two (app/api/device/register).
  */
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { useAuth } from "@/components/auth-provider"
 import { Button } from "@/components/ui/button"
@@ -18,15 +22,24 @@ import { cleanPairingCode, PAIRING_CODE_LENGTH } from "@/components/connect-pet-
 export default function PetCodePage() {
   const router = useRouter()
   const params = useParams<{ code: string }>()
-  const { user, sessionLoaded } = useAuth()
+  const { user, sessionLoaded, accountResolved, activeUserId, resetToMainAccount } = useAuth()
+  const started = useRef(false)
   const code = cleanPairingCode(String(params?.code ?? ""))
   const valid = code.length === PAIRING_CODE_LENGTH
   const here = `/pet/${code}`
 
   useEffect(() => {
-    if (!sessionLoaded || !user) return
-    router.replace(valid ? `/profile?sheet=pet-setup&code=${code}` : "/profile?sheet=pet-setup")
-  }, [sessionLoaded, user, router, valid, code])
+    if (!sessionLoaded || !user || !accountResolved || started.current) return
+    started.current = true
+    const viewing = activeUserId && activeUserId !== user.id ? activeUserId : null
+    void (async () => {
+      if (viewing) await resetToMainAccount()
+      const params = new URLSearchParams({ sheet: "pet-setup" })
+      if (valid) params.set("code", code)
+      if (viewing) params.set("for", viewing)
+      router.replace(`/profile?${params.toString()}`)
+    })()
+  }, [sessionLoaded, user, accountResolved, activeUserId, resetToMainAccount, router, valid, code])
 
   if (!sessionLoaded || user) {
     return (

@@ -222,6 +222,8 @@ export default function ProfilePage() {
   const [petSetupOpen, setPetSetupOpen] = useState(false);
   const [petSetupFromPet, setPetSetupFromPet] = useState(false);
   const [petSetupCode, setPetSetupCode] = useState<string | undefined>(undefined);
+  // The kid a parent was viewing as when they scanned the pet (/pet/CODE): picked first
+  const [petSetupFor, setPetSetupFor] = useState<string | undefined>(undefined);
   // Bumped after pairing, so the pet shows straight away
   const [devicesKey, setDevicesKey] = useState(0);
   // Create group opened from the Groups sheet goes back there if cancelled
@@ -236,6 +238,8 @@ export default function ProfilePage() {
       // The pet's own code, from the QR code on its screen (/pet/CODE)
       const code = (params.get("code") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
       setPetSetupCode(code.length === 6 ? code : undefined);
+      const forId = params.get("for") || "";
+      setPetSetupFor(/^[0-9a-f-]{36}$/i.test(forId) ? forId : undefined);
       setPetSetupOpen(true);
     } else if (sheet === "find-group") {
       setProfileSheet("groups");
@@ -249,7 +253,7 @@ export default function ProfilePage() {
       setProfileSheet("groups");
       setGroupSheetOpen(true);
     }
-    if (params.has("pet") || params.has("sheet") || params.has("group") || params.has("from")) {
+    if (params.has("pet") || params.has("sheet") || params.has("group") || params.has("from") || params.has("for")) {
       window.history.replaceState(null, "", window.location.pathname);
     }
     // The desktop menu opens it in place when the profile is already showing
@@ -950,10 +954,14 @@ export default function ProfilePage() {
         open={petSetupOpen}
         onOpenChange={(o) => {
           setPetSetupOpen(o);
-          if (!o) setPetSetupCode(undefined);
+          if (!o) {
+            setPetSetupCode(undefined);
+            setPetSetupFor(undefined);
+          }
         }}
         fromPet={petSetupFromPet}
         pairCode={petSetupCode}
+        forUserId={petSetupFor}
         onPaired={() => {
           setDevicesKey((k) => k + 1);
           // The pairing code keyboard can leave the page scrolled down (iOS);

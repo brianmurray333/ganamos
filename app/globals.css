@@ -368,6 +368,19 @@ img[data-fade="cached"] {
   25% { transform: rotate(-7deg) translateX(-4px); }
   75% { transform: rotate(7deg) translateX(4px); }
 }
+/* Pet setup: the egg rocks while the pet hatches, then the pet pops out */
+@keyframes egg-rock {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-6deg); }
+  40% { transform: rotate(5deg); }
+  60% { transform: rotate(-3deg); }
+  80% { transform: rotate(2deg); }
+}
+@keyframes pet-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  60% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); }
+}
 @keyframes pet-ring {
   0% { transform: scale(1); opacity: 0.9; }
   100% { transform: scale(1.4); opacity: 0; }

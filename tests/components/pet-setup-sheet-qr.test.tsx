@@ -70,13 +70,13 @@ describe('PetSetupSheet from the pet QR code', () => {
     clickButton('Continue')
     await nameAndHatch('Mochi')
 
-    await screen.findByText(/Mochi is hatching on Brynn's pet!/)
+    await screen.findByText('Mochi hatched!')
     expect(calls.map((c) => c.url)).toEqual(['/api/child-account', '/api/device/register'])
     expect(calls[1].body).toMatchObject({ deviceCode: 'AB12CD', petName: 'Mochi', petType: 'cat', targetUserId: 'kid-9' })
     expect(onPaired).toHaveBeenCalled()
 
     clickButton(/Give Brynn a job/)
-    expect(await screen.findByText('Their first job')).toBeInTheDocument()
+    expect(await screen.findByText("Create Brynn's first job")).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Make your bed' })).toBeInTheDocument()
   })
 
@@ -89,7 +89,7 @@ describe('PetSetupSheet from the pet QR code', () => {
     clickButton('Continue')
     await nameAndHatch('Pip')
 
-    await screen.findByText(/Pip is hatching on Marlowe's pet!/)
+    await screen.findByText('Pip hatched!')
     expect(calls.map((c) => c.url)).toEqual(['/api/device/register'])
     expect(calls[0].body.targetUserId).toBe('kid-2')
   })
@@ -116,4 +116,47 @@ describe('PetSetupSheet from the pet QR code', () => {
     await waitFor(() => expect(calls.length).toBe(1))
     expect(calls[0].body.targetUserId).toBe('kid-3')
   })
+
+  it('starts on the kid the parent was viewing', async () => {
+    mockFetch({ '/api/device/register': { body: { success: true, message: 'ok' } } })
+    ;(auth.current as any).profile = { id: 'parent-1', avatar_url: '/me.png' }
+    auth.current.connectedAccounts = [
+      { id: 'kid-1', name: 'Kittle', avatar_url: '/kittle.png' },
+      { id: 'kid-2', name: 'Marlowe', avatar_url: '/marlowe.png' },
+    ]
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="ab12cd" forUserId="kid-2" onPaired={vi.fn()} />)
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Marlowe/ })).toHaveAttribute('aria-checked', 'true'))
+    expect(screen.getByRole('radio', { name: /^Me/ })).toHaveAttribute('aria-checked', 'false')
+    clickButton('Continue')
+    await nameAndHatch('Pip')
+    await waitFor(() => expect(calls.at(-1)?.body.targetUserId).toBe('kid-2'))
+    delete (auth.current as any).profile
+  })
+
+  it('rocks the egg until the pet checks in after pairing, then hatches', async () => {
+    auth.current.connectedAccounts = [{ id: 'kid-2', name: 'Marlowe' }]
+    const pairedAt = '2026-12-20T10:00:00.000Z'
+    let lastSeen = pairedAt
+    mockFetch({
+      '/api/device/register': { body: { success: true, deviceId: 'dev-1', pairedAt } },
+    })
+    const base = global.fetch as any
+    global.fetch = vi.fn(async (url: any, init?: any) => {
+      if (String(url).includes('/api/device/list')) {
+        return { ok: true, status: 200, json: async () => ({ devices: [{ id: 'dev-1', last_seen_at: lastSeen }] }) } as any
+      }
+      return base(url, init)
+    }) as any
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    fireEvent.click(screen.getByRole('radio', { name: /Marlowe/ }))
+    clickButton('Continue')
+    await nameAndHatch('Pip')
+    await screen.findByText(/Pip is hatching on Marlowe's pet/)
+    expect(screen.getByText('Hatching...')).toBeInTheDocument()
+    lastSeen = '2026-12-20T10:00:07.000Z'  // the pet checked in: its hatch starts
+    await new Promise((r) => setTimeout(r, 3500))
+    expect(screen.getByText('Hatching...')).toBeInTheDocument()
+    lastSeen = '2026-12-20T10:00:13.000Z'  // checked in again once the hatch played
+    await screen.findByText('Pip hatched!', undefined, { timeout: 5000 })
+  }, 15000)
 })
