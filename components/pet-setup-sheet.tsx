@@ -146,8 +146,14 @@ export function PetSetupSheet({
   const [pairedDevice, setPairedDevice] = useState<{ id: string; at: string } | null>(null)
   const [hatched, setHatched] = useState(false)
   const [hatchSecs, setHatchSecs] = useState(0)
-  const kids = (connectedAccounts || []).filter((a) => a && a.id !== user?.id)
-  // The kid given in forUserId is picked once per opening, when the kids load
+  // Linked accounts, kids first: a co-parent can be linked too, and goes at
+  // the bottom with "Me". Who's a parent comes from the family (null until
+  // it has loaded; [] if it couldn't).
+  const [parentIds, setParentIds] = useState<string[] | null>(null)
+  const linked = (connectedAccounts || []).filter((a) => a && a.id !== user?.id)
+  const kids = linked.filter((a) => !parentIds?.includes(a.id))
+  const otherParents = linked.filter((a) => parentIds?.includes(a.id))
+  // The first kid (or the one given in forUserId) is picked once per opening
   const pickedFor = useRef(false)
   const [step, setStep] = useState<Step>("intro")
   const [petType, setPetType] = useState<PetType>("cat")
@@ -189,12 +195,30 @@ export function PetSetupSheet({
   }, [open, fromPet, pairCode])
 
   useEffect(() => {
-    if (!open || !asksWho || !forUserId || pickedFor.current) return
-    const kid = kids.find((k) => k.id === forUserId)
-    if (!kid) return
+    if (!open || !asksWho) return
+    let live = true
+    setParentIds(null)
+    fetch("/api/family", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!live) return
+        const members = (json?.family?.members || []) as Array<{ id: string; role: string }>
+        setParentIds(members.filter((m) => m.role === "parent").map((m) => m.id))
+      })
+      .catch(() => live && setParentIds([]))
+    return () => {
+      live = false
+    }
+  }, [open, asksWho])
+
+  // Never a parent by default: the kid being viewed, else the first kid,
+  // else a new kid
+  useEffect(() => {
+    if (!open || !asksWho || pickedFor.current || parentIds === null) return
     pickedFor.current = true
-    setOwner({ kind: "kid", id: kid.id, name: kid.name || kid.username || "" })
-  }, [open, asksWho, forUserId, kids])
+    const kid = kids.find((k) => k.id === forUserId) || kids[0]
+    setOwner(kid ? { kind: "kid", id: kid.id, name: kid.name || kid.username || "" } : { kind: "new" })
+  }, [open, asksWho, forUserId, kids, parentIds])
 
   const PET_CHECK_MS = 1500
   const openPair = async () => {
@@ -466,7 +490,6 @@ export function PetSetupSheet({
             {step === "who" && (
               <div role="radiogroup" aria-label="Who's this pet for?" className="space-y-phi-2">
                 {[
-                  { key: "me", label: "Me", avatar: profile?.avatar_url ?? null, pick: { kind: "me" } as Owner },
                   ...kids.map((k) => ({
                     key: k.id,
                     label: firstName(k.name) || k.username || "Kid",
@@ -474,6 +497,13 @@ export function PetSetupSheet({
                     pick: { kind: "kid", id: k.id, name: k.name || k.username || "" } as Owner,
                   })),
                   { key: "new", label: kids.length ? "Another kid" : "My kid", avatar: null, pick: { kind: "new" } as Owner },
+                  { key: "me", label: "Me", avatar: profile?.avatar_url ?? null, pick: { kind: "me" } as Owner },
+                  ...otherParents.map((k) => ({
+                    key: k.id,
+                    label: firstName(k.name) || k.username || "Parent",
+                    avatar: k.avatar_url ?? null,
+                    pick: { kind: "kid", id: k.id, name: k.name || k.username || "" } as Owner,
+                  })),
                 ].map((o) => {
                   const on =
                     owner.kind === o.pick.kind && (owner.kind !== "kid" || (o.pick.kind === "kid" && owner.id === o.pick.id))
