@@ -2,6 +2,7 @@ import { claimGameSecret, consumedPairingCode } from "@/lib/game-rooms"
 import { familyGameLimitFor, gameDayFor, isUsableGameDay } from "@/lib/game-time"
 import { quietHoursFor } from "@/lib/quiet-hours"
 import { NextRequest, NextResponse } from "next/server"
+import { recordBattery } from "@/lib/device-battery"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter"
 import { getDeviceIdFromRequest, getPairingCodeFromRequest, maskDeviceId } from "@/lib/device-identity"
@@ -386,6 +387,11 @@ export async function GET(request: NextRequest) {
       })
       .eq("id", device.id)
 
+    // Battery, from firmware 0.1.13: the latest on devices, plus one reading
+    // per 30 minutes for charting drain. Separate from the update above so a
+    // database without these columns yet can't break the check-in.
+    await recordBattery(supabase, device.id, request.nextUrl.searchParams, reportedFirmware)
+
     // Get user's group memberships (shared across jobs + pickleball invite checks)
     let groupIds: string[] = []
     try {
@@ -671,3 +677,4 @@ export async function GET(request: NextRequest) {
     )
   }
 }
+
