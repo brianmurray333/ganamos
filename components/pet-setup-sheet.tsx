@@ -237,6 +237,8 @@ export function PetSetupSheet({
   const [pairedDevice, setPairedDevice] = useState<{ id: string; at: string } | null>(null)
   const [hatched, setHatched] = useState(false)
   const [hatchSecs, setHatchSecs] = useState(0)
+  // "Create another job" after the first one: the title stops saying "first"
+  const [moreJobs, setMoreJobs] = useState(false)
   // Linked accounts, kids first: a co-parent can be linked too, and goes at
   // the bottom with "Me". Who's a parent comes from the family (null until
   // it has loaded; [] if it couldn't).
@@ -280,6 +282,7 @@ export function PetSetupSheet({
     setPairedFor(null)
     setCodeError(null)
     setReplacePetName(null)
+    setMoreJobs(false)
     autoOpenedPair.current = false
     pickedFor.current = false
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -530,7 +533,7 @@ export function PetSetupSheet({
                 step === "done"
                   ? hatched ? "Hatched!" : "Hatching..."
                   : step === "job" && pairedFor
-                    ? `Create ${pairedFor}'s first job`
+                    ? moreJobs ? `Another job for ${pairedFor}` : `Create ${pairedFor}'s first job`
                     : TITLES[step]
               }
             />
@@ -698,6 +701,7 @@ export function PetSetupSheet({
                 kidName={pairedFor || "your kid"}
                 petName={petName}
                 onDone={() => onOpenChange(false)}
+                onAnother={() => setMoreJobs(true)}
               />
             )}
 

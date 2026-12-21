@@ -41,12 +41,15 @@ export function FirstJobStep({
   kidName,
   petName,
   onDone,
+  onAnother,
 }: {
   kidId: string
   /** First name */
   kidName: string
   petName: string
   onDone: () => void
+  /** "Create another job": back to picking one (the sheet's title follows) */
+  onAnother?: () => void
 }) {
   const { user, profile, refreshProfile } = useAuth()
   const [stage, setStage] = useState<Stage>("pick")
@@ -54,6 +57,8 @@ export function FirstJobStep({
   // "Make your own": the field to type a job opens (starts empty)
   const [ownJob, setOwnJob] = useState(false)
   const [ownText, setOwnText] = useState("")
+  // The job just posted, for "View job"
+  const [postedId, setPostedId] = useState<string | null>(null)
   const [reward, setReward] = useState(1000)
   const [price, setPrice] = useState<number | null>(null)
   const [invoice, setInvoice] = useState<string | null>(null)
@@ -104,6 +109,7 @@ export function FirstJobStep({
         memo: `Post reward for: ${title.substring(0, 50)}`,
       })
       if (!result.success) throw new Error(result.error || "The job wasn't posted.")
+      setPostedId(postId)
       setStage("posted")
       void refreshProfile?.()
       // The kid gets the usual "new job" email; their pet announces it on its next check-in
@@ -180,14 +186,35 @@ export function FirstJobStep({
         {stage === "posted" && (
           <>
             <p className="text-phi-sm text-muted-foreground">
-              {petName} will tell {kidName} in a moment. You&apos;ll get a note when it&apos;s done, to approve and pay.
+              {petName} will tell {kidName}, and you&apos;ll approve and pay once it&apos;s done.
             </p>
-            <Button size="xl" className="w-full text-white" onClick={onDone}>
-              Done
-            </Button>
-            <a href="/wallet/deposit" className="block text-phi-sm text-muted-foreground underline">
-              Add sats for more jobs
-            </a>
+            <div className="space-y-phi-3 pt-phi-2">
+              {postedId ? (
+                <Button asChild size="xl" className="w-full text-white">
+                  <a href={`/post/${postedId}`} onClick={onDone}>
+                    View job
+                  </a>
+                </Button>
+              ) : (
+                <Button size="xl" className="w-full text-white" onClick={onDone}>
+                  Done
+                </Button>
+              )}
+              <Button
+                size="xl"
+                variant="outline"
+                className="w-full"
+                onClick={() => {
+                  setOwnJob(false)
+                  setOwnText("")
+                  setPostedId(null)
+                  setStage("pick")
+                  onAnother?.()
+                }}
+              >
+                Create another job
+              </Button>
+            </div>
           </>
         )}
       </div>

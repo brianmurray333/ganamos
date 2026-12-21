@@ -106,4 +106,18 @@ describe('FirstJobStep: leaving the invoice', () => {
     // 500 is the least
     expect(screen.queryByRole('button', { name: '500 sats less' })).toBeNull()
   })
+
+  it('after posting: View job opens it, Create another job starts over', async () => {
+    auth.current.profile.balance = 5000
+    const onAnother = vi.fn()
+    render(<FirstJobStep kidId="kid-9" kidName="Brynn" petName="Mochi" onDone={vi.fn()} onAnother={onAnother} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Post job' }))
+    await screen.findByText('Job sent to Brynn!')
+    const postId = (posts.createPostWithRewardAction as any).mock.calls.at(-1)[0].postId
+    expect(screen.getByRole('link', { name: 'View job' })).toHaveAttribute('href', `/post/${postId}`)
+    expect(screen.queryByText(/Add sats for more jobs/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Create another job' }))
+    expect(onAnother).toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Post job' })).toBeInTheDocument()
+  })
 })
