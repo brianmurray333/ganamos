@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
-import { getShopItem } from "@/lib/pet-shop/catalog"
+import { getShopItem, isForSale } from "@/lib/pet-shop/catalog"
 import { authenticateShopDevice, loadShopState, shopError } from "@/lib/pet-shop/device"
 import { isUuid } from "@/lib/game-rooms"
 
@@ -13,7 +13,8 @@ export const revalidate = 0
  * none); purchaseId is the pet's own id for this purchase, so a retry after a
  * lost response returns the first result instead of charging again.
  *
- * 404 unknown item · 409 already owned · 402 not enough coins.
+ * 404 unknown item · 410 not sold any more (a monthly item past its window,
+ * or retired) · 409 already owned · 402 not enough coins.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -25,6 +26,8 @@ export async function POST(request: NextRequest) {
 
     const item = getShopItem(body.itemId)
     if (!item) return shopError(404, "Unknown item")
+    // Not sold any more (a monthly item past its window, or retired); owned ones stay owned
+    if (!isForSale(item)) return shopError(410, "No longer in the shop")
     if (!isUuid(body.purchaseId)) return shopError(400, "purchaseId required")
 
     const { data, error } = await supabase.rpc("pet_shop_buy", {

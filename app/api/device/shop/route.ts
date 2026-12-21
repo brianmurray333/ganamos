@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
-import { SHOP_ITEMS } from "@/lib/pet-shop/catalog"
+import { currentMonthlyItem, shopItemsForSale } from "@/lib/pet-shop/catalog"
 import { authenticateShopDevice, loadShopState, shopError } from "@/lib/pet-shop/device"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
 
 /**
- * GET /api/device/shop: the shop list with what the pet's kid owns and
- * wears, and their pet coins. Headers: X-Device-Id, X-Device-Secret.
+ * GET /api/device/shop: what's for sale now (this window's monthly items,
+ * newest first, then the starters), what the pet's kid owns (including items
+ * no longer sold) and wears, their pet coins, and this month's new item
+ * (`newItem`). Headers: X-Device-Id, X-Device-Secret.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -18,7 +20,8 @@ export async function GET(request: NextRequest) {
     const state = await loadShopState(supabase, auth.device.user_id)
     const res = NextResponse.json({
       success: true,
-      items: SHOP_ITEMS.map(({ id, name, price, kind }) => ({ id, name, price, kind })),
+      items: shopItemsForSale().map(({ id, name, price, kind, month }) => ({ id, name, price, kind, ...(month ? { month } : {}) })),
+      newItem: currentMonthlyItem()?.id ?? null,
       ...state,
     })
     res.headers.set("Cache-Control", "no-store")
