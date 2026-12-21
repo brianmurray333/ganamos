@@ -8,7 +8,7 @@ export const revalidate = 0
 
 /**
  * GET /api/device/shop: the shop list with what the pet's kid owns and
- * wears, and their balance. Headers: X-Device-Id, X-Device-Secret.
+ * wears, and their pet coins. Headers: X-Device-Id, X-Device-Secret.
  */
 export async function GET(request: NextRequest) {
   try {

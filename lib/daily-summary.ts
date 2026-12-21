@@ -125,14 +125,7 @@ async function checkVoltageAPI(): Promise<{
       .neq('status', 'deleted')
       .neq('status', 'suspended')
       
-    // Pet shop donations not yet paid out are still on the node but owed to
-    // the recipient, not to any user: count them with the balances
-    const { data: unpaid } = await supabaseClient
-      .from('pet_shop_donations')
-      .select('amount')
-      .neq('status', 'paid')
-    const unpaidDonations = (unpaid ?? []).reduce((sum: number, d: { amount: number }) => sum + Number(d.amount || 0), 0)
-    const appTotalBalance = (profiles?.reduce((sum, profile) => sum + profile.balance, 0) || 0) + unpaidDonations
+    const appTotalBalance = profiles?.reduce((sum, profile) => sum + profile.balance, 0) || 0
     const discrepancy = nodeBalance - appTotalBalance
     
     console.log(`[API HEALTH] Voltage API: Online`)

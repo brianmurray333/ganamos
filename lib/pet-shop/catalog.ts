@@ -1,10 +1,10 @@
 /**
- * The Satoshi Pet shop ("Hats & more" in the pet's Eat menu).
+ * The Satoshi Pet shop (the pet's Shop menu).
  *
- * Kids pay with real sats from their Ganamos balance, and every purchase is
- * a donation to bitcoin developers (lib/pet-shop/donations.ts). Prices come
- * only from this list; the pet sends an item id and never a price. Keep the
- * ids in step with the firmware, which draws each item on the pet.
+ * Hats and accessories sold in the pet's Shop menu for pet coins, like food
+ * (no bitcoin moves). Prices come only from this list; the pet sends an item
+ * id and never a price. Keep the ids and prices in step with the firmware,
+ * which draws each item and shows the price before asking.
  */
 
 export type ShopItemKind = "hat" | "glasses" | "neck"
@@ -28,9 +28,4 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
 export function getShopItem(id: unknown): ShopItem | null {
   if (typeof id !== "string") return null
   return SHOP_ITEMS.find((item) => item.id === id) ?? null
-}
-
-/** The memo on the kid's transaction, which parents see in the history */
-export function shopPurchaseMemo(item: ShopItem): string {
-  return `${item.name} · ${item.price} sats to bitcoin developers`
 }

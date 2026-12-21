@@ -23,10 +23,6 @@
     {
       "path": "/api/cron/sweep-game-rooms",
       "schedule": "*/5 * * * *"
-    },
-    {
-      "path": "/api/cron/pet-shop-donations",
-      "schedule": "* * * * *"
     }
   ]
 }
