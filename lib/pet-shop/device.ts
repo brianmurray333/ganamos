@@ -17,17 +17,39 @@ export function shopError(status: number, error: string, extra: Record<string, u
   return res
 }
 
+// Failed sign-ins per network address in the current minute (per server instance)
+const FAIL_LIMIT = 20
+const failures = new Map<string, { count: number; resetAt: number }>()
+function tooManyFailures(ip: string): boolean {
+  const f = failures.get(ip)
+  return !!f && f.resetAt > Date.now() && f.count >= FAIL_LIMIT
+}
+function noteFailure(ip: string) {
+  const now = Date.now()
+  const f = failures.get(ip)
+  if (!f || f.resetAt <= now) {
+    if (failures.size > 5000) failures.clear()
+    failures.set(ip, { count: 1, resetAt: now + 60_000 })
+  } else f.count++
+}
+
 /** The paired device behind a shop call, or a ready error response */
 export async function authenticateShopDevice(
   request: NextRequest,
   supabase: SupabaseClient
 ): Promise<{ device: GameDevice } | { response: NextResponse }> {
+  // Failed attempts are limited per network address, so guessing is slow and
+  // someone who only knows a pet's id can't use up that pet's own limit
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
+  if (tooManyFailures(ip)) return { response: shopError(429, "Slow down a moment") }
   const creds = readDeviceSecretHeaders(request)
-  if (!creds) return { response: shopError(401, "Update your pet to use the shop") }
-  const rl = checkRateLimit(`pet-shop-${creds.deviceId}`, { maxRequests: 30, windowMs: 60 * 1000 })
+  const device = creds ? await verifyDeviceSecret(supabase, creds) : null
+  if (!creds || !device) {
+    noteFailure(ip)
+    return { response: shopError(401, "Update your pet to use the shop") }
+  }
+  const rl = checkRateLimit(`pet-shop-${device.id}`, { maxRequests: 30, windowMs: 60 * 1000 })
   if (!rl.allowed) return { response: shopError(429, "Slow down a moment") }
-  const device = await verifyDeviceSecret(supabase, creds)
-  if (!device) return { response: shopError(401, "Update your pet to use the shop") }
   return { device }
 }
 

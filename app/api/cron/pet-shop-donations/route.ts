@@ -4,6 +4,8 @@ import { createServerSupabaseClient } from "@/lib/supabase"
 import { payOwedDonations } from "@/lib/pet-shop/donations"
 
 export const dynamic = "force-dynamic"
+// A payment can wait on Lightning routing; an unfinished one is settled next run
+export const maxDuration = 60
 
 /**
  * Every minute (vercel.json): pays the pet shop's owed donations to bitcoin
