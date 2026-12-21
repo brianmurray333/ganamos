@@ -4,6 +4,7 @@ import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter"
 import { getDeviceIdFromRequest, maskDeviceId } from "@/lib/device-identity"
 import { getAskParents, askRecipientsLabel } from "@/lib/job-asks"
 import { sendJobAskEmail } from "@/lib/transaction-emails"
+import { parseStickerId, petKindFromType } from "@/lib/pet-stickers"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -15,6 +16,9 @@ export const revalidate = 0
  * can ask (403 otherwise; the jobs list tells the pet via canAskForJobs).
  * One ask per kid per hour (record_job_ask, counted in the database) → 429
  * with reason "too_soon" and nextAllowedAt.
+ *
+ * Body: { openJobs, sticker? }. sticker is an id from lib/pet-stickers; any
+ * other value is ignored, and the email then shows the pet on its own.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -33,7 +37,7 @@ export async function POST(request: NextRequest) {
     const supabase = createServerSupabaseClient()
     const { data: device, error: deviceError } = await supabase
       .from("devices")
-      .select("id, user_id")
+      .select("id, user_id, pet_type")
       .eq("id", deviceId)
       .eq("status", "paired")
       .single()
@@ -64,10 +68,12 @@ export async function POST(request: NextRequest) {
     // Only shapes the email's wording; the pet sends how many jobs it saw
     const rawOpen = Number((body as { openJobs?: unknown }).openJobs)
     const openJobs = Number.isFinite(rawOpen) ? Math.max(0, Math.min(99, Math.floor(rawOpen))) : 0
+    const sticker = parseStickerId((body as { sticker?: unknown }).sticker)
+    const pet = petKindFromType(device.pet_type)
 
     const sent = await Promise.all(
       parents.map((p) =>
-        sendJobAskEmail({ toEmail: p.email, parentName: p.name, childName: child?.name || "", openJobs })
+        sendJobAskEmail({ toEmail: p.email, parentName: p.name, childName: child?.name || "", openJobs, pet, sticker })
           .then((r: { success?: boolean } | undefined) => !!r?.success)
           .catch((e: unknown) => {
             console.error("[Device Ask For Jobs] Email failed:", e)

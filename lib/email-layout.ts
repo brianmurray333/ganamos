@@ -49,8 +49,8 @@ export interface EmailContent {
   details?: Array<[label: string, value: string]>
   /** Highlighted box, e.g. a fixer's note or a warning */
   callout?: { tone?: CalloutTone; title?: string; html: string }
-  /** An image (e.g. the fix photo) */
-  image?: { src: string; alt: string }
+  /** An image (e.g. the fix photo); pixelArt keeps it crisp at its own width */
+  image?: { src: string; alt: string; width?: number; pixelArt?: boolean }
   /** Two labeled images side by side, e.g. Before / After */
   imagePair?: [EmailImage, EmailImage]
   /** Primary button */
@@ -113,8 +113,10 @@ export function renderEmail(content: EmailContent): string {
   }
 
   if (content.image) {
+    const w = content.image.width ?? 536
+    const pixel = content.image.pixelArt ? "image-rendering:pixelated;background:#000000;" : ""
     parts.push(
-      `<img src="${content.image.src}" alt="${escapeHtml(content.image.alt)}" width="536" style="display:block;width:100%;max-width:536px;height:auto;border-radius:12px;margin:0 0 24px;border:0;">`
+      `<img src="${content.image.src}" alt="${escapeHtml(content.image.alt)}" width="${w}" style="display:block;width:100%;max-width:${w}px;height:auto;border-radius:12px;margin:0 0 24px;border:0;${pixel}">`
     )
   }
 
