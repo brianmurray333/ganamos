@@ -591,6 +591,18 @@ export default function ProfilePage() {
     }
   };
 
+  // (Every hook goes above the early returns below: a hook after them ran
+  // only once the profile had loaded, and React threw error #310, "Rendered
+  // more hooks than during the previous render", on a fresh load.)
+  // Pet settings asked for (old link, desktop menu) but no pet is paired: pair one
+  useEffect(() => {
+    if (showPetSettings && !isDevicesLoading && petStatusKnown && connectedDevices.length === 0 && !cachedPet) {
+      setShowPetSettings(false);
+      setPetSetupFromPet(false);
+      setPetSetupOpen(true);
+    }
+  }, [showPetSettings, isDevicesLoading, petStatusKnown, connectedDevices.length, cachedPet, router]);
+
   // Session guard with early return
   if (sessionLoaded && !session) {
     return null;
@@ -607,14 +619,6 @@ export default function ProfilePage() {
   }
 
   const hasPet = connectedDevices.length > 0 || cachedPet;
-  // Pet settings asked for (old link, desktop menu) but no pet is paired: pair one
-  useEffect(() => {
-    if (showPetSettings && !isDevicesLoading && petStatusKnown && connectedDevices.length === 0 && !cachedPet) {
-      setShowPetSettings(false);
-      setPetSetupFromPet(false);
-      setPetSetupOpen(true);
-    }
-  }, [showPetSettings, isDevicesLoading, petStatusKnown, connectedDevices.length, cachedPet, router]);
 
   return (
     <div className="classic-corners min-h-screen bg-white dark:bg-background">
