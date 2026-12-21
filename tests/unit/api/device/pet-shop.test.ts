@@ -142,6 +142,20 @@ describe('pet shop device routes', () => {
     expect(buyCalls.map((c: any) => c.p_item_id)).toEqual(['newyear'])
   })
 
+  it('returns the first result for a retried purchase of an item that has since left the shop', async () => {
+    setup()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-05-31T23:00:00Z'))  // santa's last month
+    expect((await buy({ itemId: 'santa', purchaseId: uuid(1) })).status).toBe(200)
+    vi.setSystemTime(new Date('2027-06-01T01:00:00Z'))  // gone
+    const again = await buy({ itemId: 'santa', purchaseId: uuid(1) })
+    expect(again.status).toBe(200)
+    expect(again.body).toMatchObject({ success: true, owned: ['santa'] })
+    expect((await buy({ itemId: 'santa', purchaseId: uuid(2) })).status).toBe(410)  // a new purchase
+    vi.useRealTimers()
+    expect(buyCalls).toHaveLength(1)
+  })
+
   it('keeps items bought before they left the shop wearable', async () => {
     setup()
     db.tables.pet_shop_purchases.push({ user_id: KID, item_id: 'tophat', client_purchase_id: uuid(9), price: 500 })
