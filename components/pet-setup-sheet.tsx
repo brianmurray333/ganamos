@@ -525,6 +525,7 @@ export function PetSetupSheet({
           className="h-[calc(var(--sheet-vh,100dvh)*0.92)]"
           header={
             <SheetHeader
+              wide={step === "job"}
               title={
                 step === "done"
                   ? hatched ? "Hatched!" : "Hatching..."

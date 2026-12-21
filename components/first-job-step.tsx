@@ -305,11 +305,13 @@ export function FirstJobStep({
           aria-pressed={ownJob}
           onClick={() => setOwnJob(true)}
           className={cn(
-            "flex items-center gap-1.5 rounded-full border border-dashed px-4 py-2 text-base transition-colors",
-            ownJob ? "border-green-600 bg-green-50 font-medium dark:bg-green-950" : "border-muted-foreground/50",
+            "flex w-full items-center justify-center gap-2 rounded-full border-2 border-dashed px-4 py-3 text-lg font-semibold transition-colors",
+            ownJob
+              ? "border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300"
+              : "border-purple-400/70 text-purple-600 dark:text-purple-300",
           )}
         >
-          <Pencil className="h-4 w-4" aria-hidden="true" />
+          <Pencil className="h-5 w-5" aria-hidden="true" />
           Make your own
         </button>
       </div>
@@ -328,7 +330,7 @@ export function FirstJobStep({
       )}
       <RewardStepper value={reward} onChange={setReward} usd={usd(reward, price)} />
       <Button type="submit" size="xl" className="w-full text-white" disabled={!title}>
-        {short > 0 ? `Fund and post · ${reward.toLocaleString()} sats` : `Post job · ${reward.toLocaleString()} sats`}
+        {short > 0 ? "Add sats and post job" : "Post job"}
       </Button>
       {short > 0 && (
         <p className="text-center text-phi-sm text-muted-foreground">
