@@ -1,7 +1,7 @@
 /**
  * Shared pieces of the pet shop's device routes (app/api/device/shop/*).
  *
- * Shop calls move real sats, so a pet proves itself with its id plus its
+ * Shop calls spend the kid's pet coins, so a pet proves itself with its id plus its
  * claimed device secret (X-Device-Id + X-Device-Secret), like game rooms;
  * the id alone is not enough.
  */
@@ -53,12 +53,12 @@ export async function authenticateShopDevice(
   return { device }
 }
 
-/** What the kid owns, wears and can spend */
+/** What the kid owns, wears and their pet coins */
 export async function loadShopState(supabase: SupabaseClient, userId: string) {
   const [purchases, outfit, profile] = await Promise.all([
     supabase.from("pet_shop_purchases").select("item_id").eq("user_id", userId),
     supabase.from("pet_outfits").select("item_id").eq("user_id", userId).maybeSingle(),
-    supabase.from("profiles").select("balance").eq("id", userId).maybeSingle(),
+    supabase.from("profiles").select("pet_coins").eq("id", userId).maybeSingle(),
   ])
   if (purchases.error || outfit.error || profile.error) throw new Error("Couldn't load the shop")
   const owned = ((purchases.data ?? []) as Array<{ item_id: string }>)
@@ -68,7 +68,7 @@ export async function loadShopState(supabase: SupabaseClient, userId: string) {
   return {
     owned,
     wearing: worn && owned.includes(worn) ? worn : null,
-    balance: Number((profile.data as { balance?: number } | null)?.balance ?? 0),
+    coins: Number((profile.data as { pet_coins?: number } | null)?.pet_coins ?? 0),
   }
 }
 

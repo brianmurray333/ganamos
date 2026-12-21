@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
-import { getShopItem, shopPurchaseMemo } from "@/lib/pet-shop/catalog"
+import { getShopItem } from "@/lib/pet-shop/catalog"
 import { authenticateShopDevice, loadShopState, shopError } from "@/lib/pet-shop/device"
 import { isUuid } from "@/lib/game-rooms"
 
@@ -9,12 +9,11 @@ export const revalidate = 0
 
 /**
  * POST /api/device/shop/buy { itemId, purchaseId }: buys an item with the
- * kid's sats and wears it. The price is the catalog's (the request has none);
- * purchaseId is the pet's own id for this purchase, so a retry after a lost
- * response returns the first result instead of charging again. Every
- * purchase owes a donation to bitcoin developers (lib/pet-shop/donations.ts).
+ * kid's pet coins and wears it. The price is the catalog's (the request has
+ * none); purchaseId is the pet's own id for this purchase, so a retry after a
+ * lost response returns the first result instead of charging again.
  *
- * 404 unknown item · 409 already owned · 402 not enough sats.
+ * 404 unknown item · 409 already owned · 402 not enough coins.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -33,18 +32,18 @@ export async function POST(request: NextRequest) {
       p_device_id: device.id,
       p_item_id: item.id,
       p_price: item.price,
-      p_memo: shopPurchaseMemo(item),
+      p_memo: null,
       p_client_purchase_id: body.purchaseId,
     })
     if (error || !data) {
       console.error("[Pet Shop] Buy failed:", error)
       return shopError(500, "Internal server error")
     }
-    const result = data as { ok: boolean; reason?: string; balance?: number }
+    const result = data as { ok: boolean; reason?: string; coins?: number }
     if (!result.ok) {
       if (result.reason === "owned") return shopError(409, "Already owned")
       if (result.reason === "inactive") return shopError(403, "Account not active")
-      if (result.reason === "insufficient") return shopError(402, "Not enough sats", { balance: result.balance ?? 0 })
+      if (result.reason === "insufficient") return shopError(402, "Not enough coins", { coins: result.coins ?? 0 })
       console.error("[Pet Shop] Buy refused:", result.reason)
       return shopError(500, "Internal server error")
     }

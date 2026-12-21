@@ -21,12 +21,12 @@ let buyCalls: any[]
 
 const uuid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
 
-function setup({ balance = 1000, status = 'paired', secret = SECRET } = {}) {
+function setup({ coins = 1000, status = 'paired', secret = SECRET } = {}) {
   DEVICE = uuid(1000 + ++n)
   buyCalls = []
   db = createFakeSupabase({
     devices: [{ id: DEVICE, user_id: KID, pet_name: 'Biscuit', status, game_secret_hash: hashGameSecret(secret) }],
-    profiles: [{ id: KID, balance, pet_coins: 0 }],
+    profiles: [{ id: KID, balance: 5000, pet_coins: coins }],
     pet_shop_purchases: [],
     pet_shop_donations: [],
     pet_outfits: [],
@@ -36,18 +36,17 @@ function setup({ balance = 1000, status = 'paired', secret = SECRET } = {}) {
     buyCalls.push(a)
     const profile = db.tables.profiles.find((p: any) => p.id === a.p_user_id)!
     const repeat = db.tables.pet_shop_purchases.find((p: any) => p.user_id === a.p_user_id && p.client_purchase_id === a.p_client_purchase_id)
-    if (repeat) return { data: { ok: true, repeat: true, balance: profile.balance }, error: null }
+    if (repeat) return { data: { ok: true, repeat: true, coins: profile.pet_coins }, error: null }
     if (db.tables.pet_shop_purchases.some((p: any) => p.user_id === a.p_user_id && p.item_id === a.p_item_id))
-      return { data: { ok: false, reason: 'owned', balance: profile.balance }, error: null }
-    if (profile.balance < a.p_price) return { data: { ok: false, reason: 'insufficient', balance: profile.balance }, error: null }
-    profile.balance -= a.p_price
+      return { data: { ok: false, reason: 'owned', coins: profile.pet_coins }, error: null }
+    if (profile.pet_coins < a.p_price) return { data: { ok: false, reason: 'insufficient', coins: profile.pet_coins }, error: null }
+    profile.pet_coins -= a.p_price
     db.tables.pet_shop_purchases.push({ id: `p${buyCalls.length}`, user_id: a.p_user_id, item_id: a.p_item_id, client_purchase_id: a.p_client_purchase_id, price: a.p_price })
-    db.tables.pet_shop_donations.push({ user_id: a.p_user_id, amount: a.p_price, status: 'owed' })
     db.tables.transactions.push({ user_id: a.p_user_id, type: 'internal', amount: -a.p_price, memo: a.p_memo })
     const outfit = db.tables.pet_outfits.find((o: any) => o.user_id === a.p_user_id)
     if (outfit) outfit.item_id = a.p_item_id
     else db.tables.pet_outfits.push({ user_id: a.p_user_id, item_id: a.p_item_id })
-    return { data: { ok: true, repeat: false, balance: profile.balance }, error: null }
+    return { data: { ok: true, repeat: false, coins: profile.pet_coins }, error: null }
   }
 }
 
@@ -66,12 +65,12 @@ beforeEach(() => {
 })
 
 describe('pet shop device routes', () => {
-  it('lists the catalog with owned, wearing and balance', async () => {
+  it('lists the catalog with owned, wearing and coins', async () => {
     setup()
     const { status, body } = await json(await GET(req('/api/device/shop')))
     expect(status).toBe(200)
     expect(body.items.map((i: any) => i.id)).toEqual(SHOP_ITEMS.map((i) => i.id))
-    expect(body).toMatchObject({ owned: [], wearing: null, balance: 1000 })
+    expect(body).toMatchObject({ owned: [], wearing: null, coins: 1000 })
   })
 
   it('charges the catalog price, never one from the request, and wears the item', async () => {
@@ -79,9 +78,9 @@ describe('pet shop device routes', () => {
     const { status, body } = await buy({ itemId: 'tophat', purchaseId: uuid(1), price: 1 })
     expect(status).toBe(200)
     expect(buyCalls[0]).toMatchObject({ p_item_id: 'tophat', p_price: 500, p_user_id: KID, p_device_id: DEVICE })
-    expect(buyCalls[0].p_memo).toBe('Top hat · 500 sats to bitcoin developers')
-    expect(body).toMatchObject({ success: true, owned: ['tophat'], wearing: 'tophat', balance: 500 })
-    expect(db.tables.pet_shop_donations).toEqual([expect.objectContaining({ amount: 500, status: 'owed' })])
+    expect(body).toMatchObject({ success: true, owned: ['tophat'], wearing: 'tophat', coins: 500 })
+    expect(db.tables.pet_shop_donations).toEqual([])  // nothing is donated
+    expect(db.tables.profiles[0].balance).toBe(5000)  // and no sats move
   })
 
   it('refuses an unknown item and a missing purchase id', async () => {
@@ -92,10 +91,10 @@ describe('pet shop device routes', () => {
   })
 
   it('returns 402 without enough sats', async () => {
-    setup({ balance: 100 })
+    setup({ coins: 100 })
     const { status, body } = await buy({ itemId: 'crown', purchaseId: uuid(1) })
     expect(status).toBe(402)
-    expect(body.balance).toBe(100)
+    expect(body.coins).toBe(100)
     expect(db.tables.pet_shop_purchases).toHaveLength(0)
   })
 
@@ -110,8 +109,8 @@ describe('pet shop device routes', () => {
     await buy({ itemId: 'party', purchaseId: uuid(1) })
     const again = await buy({ itemId: 'party', purchaseId: uuid(1) })
     expect(again.status).toBe(200)
-    expect(db.tables.profiles[0].balance).toBe(700)
-    expect(db.tables.pet_shop_donations).toHaveLength(1)
+    expect(db.tables.profiles[0].pet_coins).toBe(700)
+    expect(db.tables.profiles[0].balance).toBe(5000)  // sats never move
   })
 
   it('rejects a wrong secret and an unpaired pet', async () => {
