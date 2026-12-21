@@ -7,14 +7,17 @@ vi.mock('@/lib/lightning-validation', () => ({
 }))
 vi.mock('@/lib/lightning', () => ({ payInvoice: vi.fn() }))
 
-import { payOwedDonations, donationBackoffMinutes } from '@/lib/pet-shop/donations'
+import { payOwedDonations, donationBackoffMinutes, MAX_DONATION_SATS, DAILY_DONATION_CAP_SATS } from '@/lib/pet-shop/donations'
 import { createFakeSupabase, type FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
 
 let db: FakeSupabase
 let finished: any[]
 
-function setup(rows: Array<{ id: string; amount: number; status?: string; attempts?: number }>) {
-  db = createFakeSupabase({ pet_shop_donations: rows.map((r) => ({ status: 'owed', attempts: 0, ...r })) }).install()
+function setup(rows: Array<{ id: string; amount: number; status?: string; attempts?: number; paid_at?: string }>, withdrawalsEnabled = true) {
+  db = createFakeSupabase({
+    pet_shop_donations: rows.map((r) => ({ status: 'owed', attempts: 0, ...r })),
+    system_settings: [{ id: 'main', withdrawals_enabled: withdrawalsEnabled }],
+  }).install()
   finished = []
   // Same rules as the SQL: claim owed → paying; finish only from paying
   db.rpcHandlers.pet_shop_claim_donations = () => {
@@ -121,5 +124,42 @@ describe('payOwedDonations', () => {
     expect(donationBackoffMinutes(1)).toBe(5)
     expect(donationBackoffMinutes(4)).toBe(40)
     expect(donationBackoffMinutes(20)).toBe(1440)
+  })
+
+  it('never pays more than the dearest shop item, whatever the row says', async () => {
+    setup([{ id: 'd1', amount: MAX_DONATION_SATS + 1 }])
+    const pay = vi.fn()
+    const r = await payOwedDonations(db.adminClient, { address: 'fund@example.com', pay: pay as any, fetchImpl: lnurl() })
+    expect(pay).not.toHaveBeenCalled()
+    expect(r.failed).toBe(1)
+    expect(db.tables.pet_shop_donations[0].status).toBe('failed')
+  })
+
+  it('stops at the daily cap and leaves the rest owed', async () => {
+    setup([
+      { id: 'old', amount: DAILY_DONATION_CAP_SATS - 300, status: 'paid', paid_at: new Date().toISOString() },
+      { id: 'd1', amount: 500 },
+    ])
+    const pay = vi.fn()
+    const r = await payOwedDonations(db.adminClient, { address: 'fund@example.com', pay: pay as any, fetchImpl: lnurl() })
+    expect(pay).not.toHaveBeenCalled()
+    expect(r.capped).toBe(1)
+    expect(db.tables.pet_shop_donations[1].status).toBe('owed')
+  })
+
+  it('pays nothing while withdrawals are switched off', async () => {
+    setup([{ id: 'd1', amount: 500 }], false)
+    const pay = vi.fn()
+    const r = await payOwedDonations(db.adminClient, { address: 'fund@example.com', pay: pay as any, fetchImpl: lnurl() })
+    expect(r.skipped).toBe('withdrawals_disabled')
+    expect(pay).not.toHaveBeenCalled()
+    expect(db.tables.pet_shop_donations[0].status).toBe('owed')
+  })
+
+  it('caps the routing fee', async () => {
+    setup([{ id: 'd1', amount: 500 }])
+    const pay = vi.fn(async () => ({ success: true, paymentHash: 'h1', data: { payment_preimage: 'p1' } }))
+    await payOwedDonations(db.adminClient, { address: 'fund@example.com', pay: pay as any, fetchImpl: lnurl() })
+    expect(pay).toHaveBeenCalledWith('lnbc5u1pfake', undefined, { feeLimitSats: 5 })
   })
 })

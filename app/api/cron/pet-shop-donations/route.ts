@@ -6,15 +6,13 @@ import { payOwedDonations } from "@/lib/pet-shop/donations"
 export const dynamic = "force-dynamic"
 
 /**
- * Every 10 minutes (vercel.json): pays the pet shop's owed donations to
- * bitcoin developers. Does nothing until OPENSATS_LIGHTNING_ADDRESS is set.
+ * Every minute (vercel.json): pays the pet shop's owed donations to bitcoin
+ * developers (OpenSats; see lib/pet-shop/donations.ts for the address, the
+ * limits and the off switch).
  */
 export async function GET(request: NextRequest) {
   if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-  if (!process.env.OPENSATS_LIGHTNING_ADDRESS?.trim()) {
-    return NextResponse.json({ success: true, skipped: "no_address" })
   }
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SECRET_API_KEY) {
     return NextResponse.json({ error: "Database configuration missing" }, { status: 500 })

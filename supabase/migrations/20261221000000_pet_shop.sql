@@ -97,6 +97,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
 AS $$
 DECLARE
   v_balance INTEGER;
+  v_status TEXT;
+  v_after INTEGER;
   v_pending BIGINT;
   v_existing pet_shop_purchases%ROWTYPE;
   v_tx_id UUID := gen_random_uuid();
@@ -111,9 +113,13 @@ BEGIN
   END IF;
 
   -- Serializes every purchase for this kid (and any other balance change)
-  SELECT balance INTO v_balance FROM profiles WHERE id = p_user_id FOR UPDATE;
+  SELECT balance, status INTO v_balance, v_status FROM profiles WHERE id = p_user_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'no_profile');
+  END IF;
+  -- A suspended or deleted account can't spend
+  IF COALESCE(v_status, 'active') <> 'active' THEN
+    RETURN jsonb_build_object('ok', FALSE, 'reason', 'inactive');
   END IF;
 
   SELECT * INTO v_existing FROM pet_shop_purchases
@@ -142,6 +148,12 @@ BEGIN
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   IF v_rows = 0 THEN
     RAISE EXCEPTION 'pet_shop_buy: balance update failed';
+  END IF;
+  -- The balance guard trigger silently keeps the old balance for callers it
+  -- doesn't trust: make sure the sats really came off before recording anything
+  SELECT balance INTO v_after FROM profiles WHERE id = p_user_id;
+  IF v_after IS DISTINCT FROM v_balance - p_price THEN
+    RAISE EXCEPTION 'pet_shop_buy: balance did not change';
   END IF;
 
   INSERT INTO transactions (id, user_id, type, amount, status, memo, created_at, updated_at)

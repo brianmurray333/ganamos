@@ -16,12 +16,26 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { payInvoice } from "@/lib/lightning"
 import { extractInvoiceAmount, validateLightningInvoice } from "@/lib/lightning-validation"
+import { SHOP_ITEMS } from "./catalog"
 
 type Donation = { id: string; amount: number; attempts: number }
 
 type LnurlPay = { callback: string; minSendable: number; maxSendable: number }
 
 const MAX_ATTEMPTS = 8
+
+/**
+ * Safety limits on what leaves the node, whatever the database says:
+ * - no single donation above the dearest item in the catalog,
+ * - at most DAILY_DONATION_CAP_SATS paid in any 24 hours (the rest waits),
+ * - routing fees capped per payment (Ganamos pays the fee).
+ * And nothing is paid while withdrawals are switched off (system_settings).
+ */
+export const MAX_DONATION_SATS = Math.max(...SHOP_ITEMS.map((i) => i.price))
+export const DAILY_DONATION_CAP_SATS = 50_000
+export function donationFeeLimitSats(amount: number): number {
+  return Math.max(5, Math.ceil(amount * 0.01))
+}
 
 /** Minutes until the next try: 5, 10, 20, ... capped at a day */
 export function donationBackoffMinutes(attempts: number): number {
@@ -76,7 +90,30 @@ export async function invoiceFromAddress(
   return pr
 }
 
-export type DonationRunResult = { skipped?: "no_address"; claimed: number; paid: number; retry: number; failed: number; unclear: number }
+export type DonationRunResult = {
+  skipped?: "no_address" | "withdrawals_disabled"
+  claimed: number
+  paid: number
+  retry: number
+  failed: number
+  unclear: number
+  capped?: number
+}
+
+/** Sats paid out in donations over the last 24 hours */
+async function paidLastDay(supabase: SupabaseClient): Promise<number> {
+  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
+  const { data, error } = await supabase.from("pet_shop_donations").select("amount").eq("status", "paid").gte("paid_at", since)
+  if (error) throw new Error(`Couldn't read today's donations: ${error.message}`)
+  return ((data ?? []) as Array<{ amount: number }>).reduce((s, r) => s + Number(r.amount || 0), 0)
+}
+
+/** False when an admin (or the security monitor) switched withdrawals off */
+async function outflowsEnabled(supabase: SupabaseClient): Promise<boolean> {
+  const { data, error } = await supabase.from("system_settings").select("withdrawals_enabled").eq("id", "main").maybeSingle()
+  if (error) throw new Error(`Couldn't read system settings: ${error.message}`)
+  return (data as { withdrawals_enabled?: boolean } | null)?.withdrawals_enabled !== false
+}
 
 /**
  * Pays owed donations that are due (at most `limit` per run). Safe to run
@@ -99,6 +136,8 @@ export async function payOwedDonations(
   if (!address) return { ...result, skipped: "no_address" }
   const fetchImpl = opts.fetchImpl ?? fetch
   const pay = opts.pay ?? payInvoice
+  if (!(await outflowsEnabled(supabase))) return { ...result, skipped: "withdrawals_disabled" }
+  let paidToday = await paidLastDay(supabase)
 
   const { data: claimed, error } = await supabase.rpc("pet_shop_claim_donations", { p_limit: opts.limit ?? 10 })
   if (error) throw new Error(`Couldn't claim donations: ${error.message}`)
@@ -111,10 +150,27 @@ export async function payOwedDonations(
 
   let lnurl: LnurlPay | null = null
   for (const row of rows) {
+    const amount = Number(row.amount)
+    if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_DONATION_SATS) {
+      // Never pay something the shop can't have charged: a person looks at it
+      await finish(row.id, "failed", { p_error: `Refused: ${row.amount} sats is not a shop price` })
+      result.failed++
+      continue
+    }
+    if (paidToday + amount > DAILY_DONATION_CAP_SATS) {
+      // Over today's limit: wait an hour (and tell whoever reads the logs)
+      console.error("[pet-shop donations] daily cap reached; waiting", { paidToday, cap: DAILY_DONATION_CAP_SATS })
+      await finish(row.id, "owed", {
+        p_error: "Daily donation cap reached",
+        p_next_attempt_at: new Date(Date.now() + 3600 * 1000).toISOString(),
+      })
+      result.capped = (result.capped ?? 0) + 1
+      continue
+    }
     let invoice: string
     try {
       lnurl = lnurl ?? (await lookupLightningAddress(address, fetchImpl))
-      invoice = await invoiceFromAddress(lnurl, row.amount, fetchImpl)
+      invoice = await invoiceFromAddress(lnurl, amount, fetchImpl)
     } catch (e) {
       // Nothing was sent: try again later, or give up after MAX_ATTEMPTS
       const message = e instanceof Error ? e.message : String(e)
@@ -129,7 +185,7 @@ export async function payOwedDonations(
 
     let paid: any
     try {
-      paid = await pay(invoice)
+      paid = await pay(invoice, undefined, { feeLimitSats: donationFeeLimitSats(amount) })
     } catch (e) {
       // Unknown whether LND sent it: leave the row 'paying' for a person
       console.error("[pet-shop donations] payment threw; left for review:", row.id, e)
@@ -138,6 +194,7 @@ export async function payOwedDonations(
     }
     if (paid?.success && paid.paymentHash) {
       const preimage = paid.data?.payment_preimage ?? null
+      paidToday += amount
       await finish(row.id, "paid", { p_payment_request: invoice, p_payment_hash: String(paid.paymentHash), p_payment_preimage: preimage ? String(preimage) : null })
       result.paid++
     } else if (paid?.data?.payment_error || /Payment failed/.test(String(paid?.error ?? ""))) {
