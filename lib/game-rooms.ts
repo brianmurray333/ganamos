@@ -80,28 +80,44 @@ export function consumedPairingCode(): string {
 
 export type GameDevice = { id: string; user_id: string; pet_name: string }
 
+/** The X-Device-Id / X-Device-Secret pair on a request, when well-formed */
+export function readDeviceSecretHeaders(request: NextRequest): { deviceId: string; secret: string } | null {
+  const deviceId = request.headers.get("x-device-id")?.trim() || ""
+  const secret = request.headers.get("x-device-secret")?.trim().toLowerCase() || ""
+  return isUuid(deviceId) && SECRET_RE.test(secret) ? { deviceId, secret } : null
+}
+
+/**
+ * The paired device these headers prove (id plus its claimed secret), or null.
+ * Used by every device call that moves sats (game rooms, the pet shop).
+ */
+export async function verifyDeviceSecret(
+  supabase: SupabaseClient,
+  creds: { deviceId: string; secret: string }
+): Promise<GameDevice | null> {
+  const { data: device } = await supabase
+    .from("devices")
+    .select("id, user_id, pet_name, status, game_secret_hash")
+    .eq("id", creds.deviceId)
+    .maybeSingle()
+  if (!device || device.status !== "paired" || !device.user_id || !device.game_secret_hash) return null
+  if (!secretsMatch(creds.secret, device.game_secret_hash)) return null
+  return { id: device.id, user_id: device.user_id, pet_name: device.pet_name }
+}
+
 /** Authenticate a game call. Returns the device, or a ready error response. */
 export async function authenticateGameDevice(
   request: NextRequest,
   supabase: SupabaseClient
 ): Promise<{ device: GameDevice } | { response: NextResponse }> {
-  const deviceId = request.headers.get("x-device-id")?.trim() || ""
-  const secret = request.headers.get("x-device-secret")?.trim().toLowerCase() || ""
-  if (!isUuid(deviceId) || !SECRET_RE.test(secret)) {
-    return { response: gameError("unauthorized") }
-  }
-  const rl = checkRateLimit(`game-rooms-${deviceId}`, { maxRequests: 120, windowMs: 60 * 1000 })
+  const creds = readDeviceSecretHeaders(request)
+  if (!creds) return { response: gameError("unauthorized") }
+  const rl = checkRateLimit(`game-rooms-${creds.deviceId}`, { maxRequests: 120, windowMs: 60 * 1000 })
   if (!rl.allowed) return { response: gameError("rate_limited") }
 
-  const { data: device } = await supabase
-    .from("devices")
-    .select("id, user_id, pet_name, status, game_secret_hash")
-    .eq("id", deviceId)
-    .maybeSingle()
-  if (!device || device.status !== "paired" || !device.game_secret_hash || !secretsMatch(secret, device.game_secret_hash)) {
-    return { response: gameError("unauthorized") }
-  }
-  return { device: { id: device.id, user_id: device.user_id, pet_name: device.pet_name } }
+  const device = await verifyDeviceSecret(supabase, creds)
+  if (!device) return { response: gameError("unauthorized") }
+  return { device }
 }
 
 // What a device shows for each failure. Short: the screen fits ~21 characters a line.

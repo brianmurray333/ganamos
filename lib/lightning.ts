@@ -279,7 +279,7 @@ function formatInvoiceResponse(data: any) {
  * @param amount Optional amount in sats (for zero-amount invoices)
  * @returns Payment result
  */
-export async function payInvoice(paymentRequest: string, amount?: number) {
+export async function payInvoice(paymentRequest: string, amount?: number, opts: { feeLimitSats?: number } = {}) {
   try {
     // Try to extract amount from the invoice
     const invoiceAmount = extractInvoiceAmount(paymentRequest)
@@ -290,6 +290,10 @@ export async function payInvoice(paymentRequest: string, amount?: number) {
     const body: any = { payment_request: paymentRequest }
     if ((invoiceAmount === null || invoiceAmount === 0) && amount) {
       body.amt = amount // LND expects 'amt' in satoshis
+    }
+    // Most routing fees LND may pay (sats); without it LND uses its default
+    if (opts.feeLimitSats !== undefined) {
+      body.fee_limit = { fixed: String(Math.max(0, Math.floor(opts.feeLimitSats))) }
     }
     console.log("[payInvoice] Body sent to LND API:", JSON.stringify(body, null, 2))
 

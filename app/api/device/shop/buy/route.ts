@@ -1,0 +1,60 @@
+import { NextRequest, NextResponse } from "next/server"
+import { createServerSupabaseClient } from "@/lib/supabase"
+import { getShopItem, shopPurchaseMemo } from "@/lib/pet-shop/catalog"
+import { authenticateShopDevice, loadShopState, shopError } from "@/lib/pet-shop/device"
+import { isUuid } from "@/lib/game-rooms"
+
+export const dynamic = "force-dynamic"
+export const revalidate = 0
+
+/**
+ * POST /api/device/shop/buy { itemId, purchaseId }: buys an item with the
+ * kid's sats and wears it. The price is the catalog's (the request has none);
+ * purchaseId is the pet's own id for this purchase, so a retry after a lost
+ * response returns the first result instead of charging again. Every
+ * purchase owes a donation to bitcoin developers (lib/pet-shop/donations.ts).
+ *
+ * 404 unknown item · 409 already owned · 402 not enough sats.
+ */
+export async function POST(request: NextRequest) {
+  try {
+    const body = (await request.json().catch(() => ({}))) as { itemId?: unknown; purchaseId?: unknown }
+    const supabase = createServerSupabaseClient()
+    const auth = await authenticateShopDevice(request, supabase)
+    if ("response" in auth) return auth.response
+    const { device } = auth
+
+    const item = getShopItem(body.itemId)
+    if (!item) return shopError(404, "Unknown item")
+    if (!isUuid(body.purchaseId)) return shopError(400, "purchaseId required")
+
+    const { data, error } = await supabase.rpc("pet_shop_buy", {
+      p_user_id: device.user_id,
+      p_device_id: device.id,
+      p_item_id: item.id,
+      p_price: item.price,
+      p_memo: shopPurchaseMemo(item),
+      p_client_purchase_id: body.purchaseId,
+    })
+    if (error || !data) {
+      console.error("[Pet Shop] Buy failed:", error)
+      return shopError(500, "Internal server error")
+    }
+    const result = data as { ok: boolean; reason?: string; balance?: number }
+    if (!result.ok) {
+      if (result.reason === "owned") return shopError(409, "Already owned")
+      if (result.reason === "inactive") return shopError(403, "Account not active")
+      if (result.reason === "insufficient") return shopError(402, "Not enough sats", { balance: result.balance ?? 0 })
+      console.error("[Pet Shop] Buy refused:", result.reason)
+      return shopError(500, "Internal server error")
+    }
+
+    const state = await loadShopState(supabase, device.user_id)
+    const res = NextResponse.json({ success: true, ...state })
+    res.headers.set("Cache-Control", "no-store")
+    return res
+  } catch (error) {
+    console.error("[Pet Shop] Buy error:", error)
+    return shopError(500, "Internal server error")
+  }
+}
