@@ -33,7 +33,7 @@ function setup({
 } = {}) {
   DEVICE = `device-${++deviceN}`
   db = createFakeSupabase({
-    devices: [{ id: DEVICE, user_id: owner, status: deviceStatus }],
+    devices: [{ id: DEVICE, user_id: owner, status: deviceStatus, pet_type: 'rabbit' }],
     connected_accounts: parents.map((p, i) => ({ id: `c${i}`, primary_user_id: p, connected_user_id: KID })),
     profiles: [
       { id: KID, name: 'Brynn Murray', email: 'kid@example.com', status: kidStatus },
@@ -143,5 +143,30 @@ describe('askRecipientsLabel', () => {
     expect(askRecipientsLabel([{ name: 'Annie M' }, { name: 'Brian M' }])).toBe('Annie & Brian')
     expect(askRecipientsLabel([{ name: 'A' }, { name: 'B' }, { name: 'C' }])).toBe('your parents')
     expect(askRecipientsLabel([{ name: '' }])).toBe('your parents')
+  })
+})
+
+describe('ask-for-jobs stickers', () => {
+  it('passes a listed sticker and the pet kind to the email', async () => {
+    setup()
+    const { status } = await ask({ openJobs: 1, sticker: 'ma' })
+    expect(status).toBe(200)
+    expect(sendJobAskEmail).toHaveBeenCalledTimes(2)
+    for (const call of sendJobAskEmail.mock.calls as any[]) {
+      expect(call[0]).toMatchObject({ pet: 'bunny', sticker: 'ma', openJobs: 1 })
+    }
+  })
+
+  it('drops a sticker that is not on the list (no free text reaches the email)', async () => {
+    setup()
+    const { status } = await ask({ sticker: '<b>hi mom</b>' })
+    expect(status).toBe(200)
+    for (const call of sendJobAskEmail.mock.calls as any[]) expect(call[0].sticker).toBeNull()
+  })
+
+  it('sends no sticker when the pet sent none', async () => {
+    setup()
+    await ask()
+    for (const call of sendJobAskEmail.mock.calls as any[]) expect(call[0]).toMatchObject({ pet: 'bunny', sticker: null })
   })
 })

@@ -2,6 +2,7 @@ import { sendEmail } from './email'
 import { formatSatsValue } from './utils'
 import { createServerSupabaseClient } from './supabase'
 import { renderEmail, escapeHtml, EMAIL_BASE_URL } from './email-layout'
+import { PLAIN_PET, stickerCaption, stickerImageUrl, type PetKind, type StickerId } from './pet-stickers'
 
 /**
  * Get the current Bitcoin price in USD from the database
@@ -926,24 +927,37 @@ export async function sendJobAskEmail(params: {
   parentName: string
   childName: string
   openJobs: number
+  /** The kid's pet kind, for the picture (see lib/pet-stickers) */
+  pet?: PetKind
+  /** The sticker the kid picked on the pet; none → the pet on its own */
+  sticker?: StickerId | null
 }) {
-  const { toEmail, parentName, childName, openJobs } = params
+  const { toEmail, parentName, childName, openJobs, pet, sticker } = params
   const firstName = (parentName || 'there').split(' ')[0]
   const kid = (childName || 'Your kid').split(' ')[0]
+  const caption = sticker ? stickerCaption(sticker) : ''
   const html = renderEmail({
     title: 'More jobs, please!',
-    preheader: `${kid} is asking for more jobs on Ganamos.`,
+    preheader: caption ? `${kid} sent a sticker: "${caption}"` : `${kid} is asking for more jobs on Ganamos.`,
     greeting: escapeHtml(firstName),
     paragraphs: [
-      `<strong>${escapeHtml(kid)}</strong> asked for more jobs from their Satoshi Pet.`,
+      `<strong>${escapeHtml(kid)}</strong> asked for more jobs from their Satoshi Pet${sticker ? ' and sent this sticker' : ''}.`,
       openJobs > 0
         ? `They have ${openJobs} open ${openJobs === 1 ? 'job' : 'jobs'} right now and want more to choose from.`
         : `They've run out of open jobs.`,
     ],
+    image: pet
+      ? {
+          src: stickerImageUrl(EMAIL_BASE_URL, pet, sticker ?? PLAIN_PET),
+          alt: caption ? `${kid}'s pet: "${caption}"` : `${kid}'s pet`,
+          width: 512,
+          pixelArt: true,
+        }
+      : undefined,
     button: { label: 'Post a job', href: `${EMAIL_BASE_URL}/post/new` },
   })
   return await sendEmail(toEmail, `${kid} is asking for more jobs`, html, {
     type: 'job_ask',
-    metadata: { childName, openJobs },
+    metadata: { childName, openJobs, sticker: sticker ?? null },
   })
 }
