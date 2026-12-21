@@ -34,12 +34,12 @@ export const metadata: Metadata = {
   // PNG first: iOS (Safari and Chrome) can't use SVG icons
   icons: {
     icon: [
-      // ?v=2: the purple paw replaced the old cat icon at the same paths
-      { url: "/satoshi-pet/icon-48.png?v=2", type: "image/png", sizes: "48x48" },
-      { url: "/satoshi-pet-favicon.svg?v=2", type: "image/svg+xml" },
+      // ?v=3: a bigger paw (v=2 replaced the old cat icon at the same paths)
+      { url: "/satoshi-pet/icon-48.png?v=3", type: "image/png", sizes: "48x48" },
+      { url: "/satoshi-pet-favicon.svg?v=3", type: "image/svg+xml" },
     ],
-    shortcut: "/satoshi-pet/favicon.ico?v=2",
-    apple: "/satoshi-pet/apple-touch-icon.png?v=2",
+    shortcut: "/satoshi-pet/favicon.ico?v=3",
+    apple: "/satoshi-pet/apple-touch-icon.png?v=3",
   },
   openGraph: {
     title: "Satoshi Pet - Make Bitcoin Physical & Fun",
