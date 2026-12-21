@@ -9,7 +9,7 @@ import { GET } from '@/app/api/device/shop/route'
 import { POST as BUY } from '@/app/api/device/shop/buy/route'
 import { POST as WEAR } from '@/app/api/device/shop/wear/route'
 import { hashGameSecret } from '@/lib/game-rooms'
-import { SHOP_ITEMS } from '@/lib/pet-shop/catalog'
+import { shopItemsForSale, isForSale, currentMonthlyItem, getShopItem, MONTHLY_ITEMS } from '@/lib/pet-shop/catalog'
 import { createFakeSupabase, type FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
 
 const KID = 'kid-1'
@@ -69,16 +69,16 @@ describe('pet shop device routes', () => {
     setup()
     const { status, body } = await json(await GET(req('/api/device/shop')))
     expect(status).toBe(200)
-    expect(body.items.map((i: any) => i.id)).toEqual(SHOP_ITEMS.map((i) => i.id))
+    expect(body.items.map((i: any) => i.id)).toEqual(shopItemsForSale().map((i) => i.id))
     expect(body).toMatchObject({ owned: [], wearing: null, coins: 1000 })
   })
 
   it('charges the catalog price, never one from the request, and wears the item', async () => {
     setup()
-    const { status, body } = await buy({ itemId: 'tophat', purchaseId: uuid(1), price: 1 })
+    const { status, body } = await buy({ itemId: 'wizard', purchaseId: uuid(1), price: 1 })
     expect(status).toBe(200)
-    expect(buyCalls[0]).toMatchObject({ p_item_id: 'tophat', p_price: 500, p_user_id: KID, p_device_id: DEVICE })
-    expect(body).toMatchObject({ success: true, owned: ['tophat'], wearing: 'tophat', coins: 500 })
+    expect(buyCalls[0]).toMatchObject({ p_item_id: 'wizard', p_price: 800, p_user_id: KID, p_device_id: DEVICE })
+    expect(body).toMatchObject({ success: true, owned: ['wizard'], wearing: 'wizard', coins: 200 })
     expect(db.tables.pet_shop_donations).toEqual([])  // nothing is donated
     expect(db.tables.profiles[0].balance).toBe(5000)  // and no sats move
   })
@@ -86,7 +86,7 @@ describe('pet shop device routes', () => {
   it('refuses an unknown item and a missing purchase id', async () => {
     setup()
     expect((await buy({ itemId: 'jetpack', purchaseId: uuid(1) })).status).toBe(404)
-    expect((await buy({ itemId: 'tophat' })).status).toBe(400)
+    expect((await buy({ itemId: 'wizard' })).status).toBe(400)
     expect(buyCalls).toHaveLength(0)
   })
 
@@ -129,5 +129,50 @@ describe('pet shop device routes', () => {
     expect((await wear({ itemId: 'party' })).body.wearing).toBe('party')
     expect((await wear({ itemId: null })).body.wearing).toBeNull()
     expect((await wear({ itemId: 'jetpack' })).status).toBe(404)
+  })
+
+  it('refuses items no longer sold (retired, or a monthly item past its window) with 410', async () => {
+    setup()
+    expect((await buy({ itemId: 'tophat', purchaseId: uuid(1) })).status).toBe(410)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-06-15T12:00:00Z'))
+    expect((await buy({ itemId: 'santa', purchaseId: uuid(2) })).status).toBe(410)  // Dec 2026 + 6 months
+    expect((await buy({ itemId: 'newyear', purchaseId: uuid(3) })).status).toBe(200)  // Jan 2027, still in
+    vi.useRealTimers()
+    expect(buyCalls.map((c: any) => c.p_item_id)).toEqual(['newyear'])
+  })
+
+  it('returns the first result for a retried purchase of an item that has since left the shop', async () => {
+    setup()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-05-31T23:00:00Z'))  // santa's last month
+    expect((await buy({ itemId: 'santa', purchaseId: uuid(1) })).status).toBe(200)
+    vi.setSystemTime(new Date('2027-06-01T01:00:00Z'))  // gone
+    const again = await buy({ itemId: 'santa', purchaseId: uuid(1) })
+    expect(again.status).toBe(200)
+    expect(again.body).toMatchObject({ success: true, owned: ['santa'] })
+    expect((await buy({ itemId: 'santa', purchaseId: uuid(2) })).status).toBe(410)  // a new purchase
+    vi.useRealTimers()
+    expect(buyCalls).toHaveLength(1)
+  })
+
+  it('keeps items bought before they left the shop wearable', async () => {
+    setup()
+    db.tables.pet_shop_purchases.push({ user_id: KID, item_id: 'tophat', client_purchase_id: uuid(9), price: 500 })
+    expect((await wear({ itemId: 'tophat' })).body.wearing).toBe('tophat')
+  })
+})
+
+describe('shop catalog months', () => {
+  it('sells a monthly item for 6 months from its month, newest first, then the five starters', () => {
+    const at = (d: string) => new Date(d)
+    expect(currentMonthlyItem(at('2026-12-21T00:00:00Z'))?.id).toBe('santa')
+    expect(currentMonthlyItem(at('2027-02-01T00:00:00Z'))?.id).toBe('rose')
+    expect(shopItemsForSale(at('2027-03-10T00:00:00Z')).map((i) => i.id)).toEqual(
+      ['shamrock', 'rose', 'newyear', 'santa', 'party', 'bowtie', 'shades', 'wizard', 'crown'])
+    expect(shopItemsForSale(at('2027-07-01T00:00:00Z')).filter((i) => i.month).map((i) => i.id)).toEqual(
+      ['starglasses', 'sunhat', 'flowercrown', 'bunnyears', 'shamrock', 'rose'])
+    expect(isForSale(getShopItem('santa')!, at('2026-11-30T00:00:00Z'))).toBe(false)  // not yet
+    expect(MONTHLY_ITEMS.every((i) => i.price === 800)).toBe(true)
   })
 })

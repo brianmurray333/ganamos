@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
-import { authenticateGameDevice, callGameRpc, gameError, isUuid, normaliseMac } from "@/lib/game-rooms"
+import { NextResponse } from "next/server"
+import { authenticateGameDevice, callGameRpc, gameError, isUuid, normaliseMac, withPlayerLooks } from "@/lib/game-rooms"
 
 export const dynamic = "force-dynamic"
 
@@ -8,7 +9,8 @@ type Params = { params: Promise<{ roomId: string }> }
 
 /**
  * GET /api/game/rooms/:roomId — room state for this device (polled).
- * Never includes other players' device or account ids.
+ * Never includes other players' device or account ids; each player carries
+ * only its pet name, pet type and worn shop item (for the versus screen).
  */
 export async function GET(request: NextRequest, { params }: Params) {
   const { roomId } = await params
@@ -16,7 +18,11 @@ export async function GET(request: NextRequest, { params }: Params) {
   const supabase = createServerSupabaseClient()
   const auth = await authenticateGameDevice(request, supabase)
   if ("response" in auth) return auth.response
-  return callGameRpc(supabase, "game_room_state", { p_room: roomId, p_device: auth.device.id })
+  const res = await callGameRpc(supabase, "game_room_state", { p_room: roomId, p_device: auth.device.id })
+  if (res.status !== 200) return res
+  // Each player's pet type and worn item, for the pets' versus screen
+  const body = await res.json()
+  return NextResponse.json({ ...body, room: await withPlayerLooks(supabase, roomId, body.room) })
 }
 
 /**

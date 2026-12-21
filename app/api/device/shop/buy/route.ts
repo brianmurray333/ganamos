@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
-import { getShopItem } from "@/lib/pet-shop/catalog"
+import { getShopItem, isForSale } from "@/lib/pet-shop/catalog"
 import { authenticateShopDevice, loadShopState, shopError } from "@/lib/pet-shop/device"
 import { isUuid } from "@/lib/game-rooms"
 
@@ -13,7 +13,8 @@ export const revalidate = 0
  * none); purchaseId is the pet's own id for this purchase, so a retry after a
  * lost response returns the first result instead of charging again.
  *
- * 404 unknown item · 409 already owned · 402 not enough coins.
+ * 404 unknown item · 410 not sold any more (a monthly item past its window,
+ * or retired) · 409 already owned · 402 not enough coins.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -26,6 +27,22 @@ export async function POST(request: NextRequest) {
     const item = getShopItem(body.itemId)
     if (!item) return shopError(404, "Unknown item")
     if (!isUuid(body.purchaseId)) return shopError(400, "purchaseId required")
+    // Not sold any more (a monthly item past its window, or retired); owned ones
+    // stay owned. A retry of a purchase made while it was still sold returns
+    // that purchase's result, like any retry.
+    if (!isForSale(item)) {
+      const { data: earlier } = await supabase
+        .from("pet_shop_purchases")
+        .select("item_id")
+        .eq("user_id", device.user_id)
+        .eq("client_purchase_id", body.purchaseId)
+        .maybeSingle()
+      if (earlier?.item_id !== item.id) return shopError(410, "No longer in the shop")
+      const state = await loadShopState(supabase, device.user_id)
+      const res = NextResponse.json({ success: true, ...state })
+      res.headers.set("Cache-Control", "no-store")
+      return res
+    }
 
     const { data, error } = await supabase.rpc("pet_shop_buy", {
       p_user_id: device.user_id,

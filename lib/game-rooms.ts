@@ -14,6 +14,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createHash, randomBytes, timingSafeEqual } from "crypto"
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { getShopItem } from "@/lib/pet-shop/catalog"
 import { checkRateLimit } from "@/lib/rate-limiter"
 
 export const GAME_TYPES = ["pickleball", "flappy", "satcatcher"] as const
@@ -174,4 +175,39 @@ export function normaliseMac(v: unknown): string | null {
   if (typeof v !== "string") return null
   const m = v.trim().toUpperCase()
   return /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(m) ? m : null
+}
+
+/**
+ * Adds each joined player's pet look (petType, wearing) to a room view, for
+ * the pets' versus screen. Only the pet's type and the shop item it wears are
+ * added; never device or account ids. Players are matched by seat. Returns
+ * the room unchanged if anything can't be read.
+ */
+export async function withPlayerLooks(supabase: SupabaseClient, roomId: string, room: any): Promise<any> {
+  try {
+    if (!room || !Array.isArray(room.players) || room.players.length === 0) return room
+    const { data: seats } = await supabase
+      .from("game_room_players")
+      .select("seat, device_id")
+      .eq("room_id", roomId)
+      .eq("status", "joined")
+    if (!seats?.length) return room
+    const deviceIds = seats.map((s: { device_id: string }) => s.device_id)
+    const { data: devices } = await supabase.from("devices").select("id, user_id, pet_type").in("id", deviceIds)
+    const userIds = [...new Set((devices || []).map((d: { user_id: string }) => d.user_id).filter(Boolean))]
+    const { data: outfits } = userIds.length
+      ? await supabase.from("pet_outfits").select("user_id, item_id").in("user_id", userIds)
+      : { data: [] as Array<{ user_id: string; item_id: string | null }> }
+    const deviceById = new Map((devices || []).map((d: any) => [d.id, d]))
+    const wornByUser = new Map((outfits || []).map((o: any) => [o.user_id, o.item_id]))
+    const lookBySeat = new Map<number, { petType: string | null; wearing: string | null }>()
+    for (const s of seats as Array<{ seat: number; device_id: string }>) {
+      const d: any = deviceById.get(s.device_id)
+      const worn = d ? wornByUser.get(d.user_id) : null
+      lookBySeat.set(s.seat, { petType: d?.pet_type ?? null, wearing: worn && getShopItem(worn) ? worn : null })
+    }
+    return { ...room, players: room.players.map((p: any) => ({ ...p, ...(lookBySeat.get(p.seat) ?? { petType: null, wearing: null }) })) }
+  } catch {
+    return room
+  }
 }

@@ -1,0 +1,32 @@
+import { describe, it, expect } from 'vitest'
+import { listOpenJobPosts, JOBS_SHOWN } from '@/lib/device-jobs'
+import { createFakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
+
+const KID = 'kid-1'
+const post = (id: string, extra: Record<string, unknown> = {}) => ({
+  id, title: id, reward: 100, created_at: `2026-12-${String(10 + Number(id.replace(/\D/g, '')) % 20).padStart(2, '0')}T00:00:00Z`,
+  fixed: false, claimed: false, under_review: false, deleted_at: null, group_id: null, assigned_to: null, ...extra,
+})
+
+describe('listOpenJobPosts (the jobs list and the menu count)', () => {
+  it('counts group jobs plus jobs assigned to the kid, open only, without duplicates', async () => {
+    const db = createFakeSupabase({
+      posts: [
+        post('p1', { group_id: 'g1' }),
+        post('p2', { assigned_to: KID }),
+        post('p3', { group_id: 'g1', assigned_to: KID }),  // in both: counted once
+        post('p4', { group_id: 'g1', fixed: true }),
+        post('p5', { group_id: 'g1', under_review: true }),
+        post('p6', { group_id: 'g2' }),  // not the kid's group
+      ],
+      groups: [],
+    }).install()
+    const posts = await listOpenJobPosts(db.adminClient as any, KID, ['g1'])
+    expect(posts.map((p) => p.id).sort()).toEqual(['p1', 'p2', 'p3'])
+  })
+
+  it(`shows at most ${JOBS_SHOWN}`, async () => {
+    const db = createFakeSupabase({ posts: Array.from({ length: 15 }, (_, i) => post(`p${i}`, { assigned_to: KID })), groups: [] }).install()
+    expect(await listOpenJobPosts(db.adminClient as any, KID, [])).toHaveLength(JOBS_SHOWN)
+  })
+})
