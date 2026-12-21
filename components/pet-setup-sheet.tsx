@@ -783,7 +783,7 @@ export function PetSetupSheet({
 
           {/* Docked: the step's main action, always in reach */}
           {step !== "name" && step !== "job" && (
-            <div className="shrink-0 space-y-phi-2 bg-background px-5 pb-phi-2 pt-phi-3">
+            <div className="shrink-0 space-y-phi-3 bg-background px-5 pb-phi-5 pt-phi-3">
               {step === "done" ? (
                 <>
                   <Button size="xl" className="w-full text-white" onClick={() => setStep("job")}>
