@@ -244,7 +244,7 @@ export function PetSetupSheet({
   const linked = (connectedAccounts || []).filter((a) => a && a.id !== user?.id)
   const kids = linked.filter((a) => !parentIds?.includes(a.id))
   const otherParents = linked.filter((a) => parentIds?.includes(a.id))
-  // The first kid (or the one given in forUserId) is picked once per opening
+  // Set once they tap someone: from then on the default never changes it
   const pickedFor = useRef(false)
   const [step, setStep] = useState<Step>("intro")
   const [petType, setPetType] = useState<PetType>("cat")
@@ -289,27 +289,32 @@ export function PetSetupSheet({
     if (!open || !asksWho) return
     let live = true
     setParentIds(null)
+    // A slow answer doesn't hold the list up for long
+    const giveUp = setTimeout(() => live && setParentIds((p) => p ?? []), 4000)
     fetch("/api/family", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (!live) return
         const members = (json?.family?.members || []) as Array<{ id: string; role: string }>
-        setParentIds(members.filter((m) => m.role === "parent").map((m) => m.id))
+        // Too late (the list already showed): keep it as it is
+        setParentIds((p) => p ?? members.filter((m) => m.role === "parent").map((m) => m.id))
       })
       .catch(() => live && setParentIds([]))
     return () => {
       live = false
+      clearTimeout(giveUp)
     }
   }, [open, asksWho])
 
   // Never a parent by default: the kid being viewed, else the first kid,
-  // else a new kid
+  // else a new kid. Follows the list as it loads, until they tap someone.
+  const defaultKidId = (kids.find((k) => k.id === forUserId) || kids[0])?.id ?? null
   useEffect(() => {
     if (!open || !asksWho || pickedFor.current || parentIds === null) return
-    pickedFor.current = true
-    const kid = kids.find((k) => k.id === forUserId) || kids[0]
+    const kid = kids.find((k) => k.id === defaultKidId)
     setOwner(kid ? { kind: "kid", id: kid.id, name: kid.name || kid.username || "" } : { kind: "new" })
-  }, [open, asksWho, forUserId, kids, parentIds])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, asksWho, defaultKidId, parentIds])
 
   const PET_CHECK_MS = 1500
   const openPair = async () => {
@@ -578,7 +583,14 @@ export function PetSetupSheet({
               </>
             )}
 
-            {step === "who" && (
+            {/* Until the family has loaded nobody is known to be a kid or a
+                parent: the list waits rather than reshuffling under a tap */}
+            {step === "who" && parentIds === null && (
+              <div className="flex justify-center py-phi-5" aria-busy="true">
+                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              </div>
+            )}
+            {step === "who" && parentIds !== null && (
               <div role="radiogroup" aria-label="Who's this pet for?" className="space-y-phi-2">
                 {[
                   ...kids.map((k) => ({
@@ -604,7 +616,10 @@ export function PetSetupSheet({
                       type="button"
                       role="radio"
                       aria-checked={on}
-                      onClick={() => setOwner(o.pick)}
+                      onClick={() => {
+                        pickedFor.current = true  // their pick stands
+                        setOwner(o.pick)
+                      }}
                       className={cn(
                         "flex w-full items-center justify-between rounded-[13px] border-2 px-4 py-3 text-left text-lg transition-colors",
                         on ? "border-purple-500 bg-purple-50 dark:bg-purple-950" : "border-border",

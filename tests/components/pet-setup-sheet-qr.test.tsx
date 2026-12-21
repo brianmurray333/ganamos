@@ -64,7 +64,7 @@ describe('PetSetupSheet from the pet QR code', () => {
     render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="ab12cd" onPaired={onPaired} />)
 
     expect(screen.getByText("Who's this pet for?")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('radio', { name: /My kid/ }))
+    fireEvent.click(await screen.findByRole('radio', { name: /My kid/ }))
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
     fireEvent.change(screen.getByLabelText("Your kid's first name"), { target: { value: 'Brynn' } })
     clickButton('Continue')
@@ -85,7 +85,7 @@ describe('PetSetupSheet from the pet QR code', () => {
     mockFetch({ '/api/device/register': { body: { success: true } } })
     render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
 
-    fireEvent.click(screen.getByRole('radio', { name: /Marlowe/ }))
+    fireEvent.click(await screen.findByRole('radio', { name: /Marlowe/ }))
     clickButton('Continue')
     await nameAndHatch('Pip')
 
@@ -151,7 +151,7 @@ describe('PetSetupSheet from the pet QR code', () => {
       return base(url, init)
     }) as any
     render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
-    fireEvent.click(screen.getByRole('radio', { name: /Marlowe/ }))
+    fireEvent.click(await screen.findByRole('radio', { name: /Marlowe/ }))
     clickButton('Continue')
     await nameAndHatch('Pip')
     await screen.findByText(/Pip is hatching on Marlowe's pet/)
@@ -174,5 +174,29 @@ describe('PetSetupSheet from the pet QR code', () => {
     await waitFor(() => expect(screen.getByRole('radio', { name: /Brynn/ })).toHaveAttribute('aria-checked', 'true'))
     const names = screen.getAllByRole('radio').map((r) => r.textContent?.trim())
     expect(names).toEqual(['Brynn', 'Charlotte', 'Another kid', 'Me', 'Annie'])
+  })
+
+  it("waits for the family before showing the list, and a tap isn't undone", async () => {
+    auth.current.connectedAccounts = [
+      { id: 'annie', name: 'Annie' },
+      { id: 'kid-b', name: 'Brynn' },
+      { id: 'kid-m', name: 'Marlowe' },
+    ]
+    let answer: (v: any) => void = () => {}
+    global.fetch = vi.fn((url: any) => {
+      if (String(url).includes('/api/family')) {
+        return new Promise((r) => { answer = r }) as any
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) }) as any
+    }) as any
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    expect(screen.queryByRole('radio')).toBeNull()  // loading, nothing to tap yet
+    answer({ ok: true, status: 200, json: async () => ({ family: { members: [{ id: 'annie', role: 'parent' }] } }) })
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Brynn/ })).toHaveAttribute('aria-checked', 'true'))
+    fireEvent.click(screen.getByRole('radio', { name: /Marlowe/ }))
+    // The accounts list refreshing doesn't move the pick back
+    auth.current.connectedAccounts = [...auth.current.connectedAccounts]
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.getByRole('radio', { name: /Marlowe/ })).toHaveAttribute('aria-checked', 'true')
   })
 })
