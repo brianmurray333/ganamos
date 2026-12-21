@@ -41,12 +41,15 @@ export function FirstJobStep({
   kidName,
   petName,
   onDone,
+  onAnother,
 }: {
   kidId: string
   /** First name */
   kidName: string
   petName: string
   onDone: () => void
+  /** "Create another job": back to picking one (the sheet's title follows) */
+  onAnother?: () => void
 }) {
   const { user, profile, refreshProfile } = useAuth()
   const [stage, setStage] = useState<Stage>("pick")
@@ -54,6 +57,8 @@ export function FirstJobStep({
   // "Make your own": the field to type a job opens (starts empty)
   const [ownJob, setOwnJob] = useState(false)
   const [ownText, setOwnText] = useState("")
+  // The job just posted, for "View job"
+  const [postedId, setPostedId] = useState<string | null>(null)
   const [reward, setReward] = useState(1000)
   const [price, setPrice] = useState<number | null>(null)
   const [invoice, setInvoice] = useState<string | null>(null)
@@ -104,6 +109,7 @@ export function FirstJobStep({
         memo: `Post reward for: ${title.substring(0, 50)}`,
       })
       if (!result.success) throw new Error(result.error || "The job wasn't posted.")
+      setPostedId(postId)
       setStage("posted")
       void refreshProfile?.()
       // The kid gets the usual "new job" email; their pet announces it on its next check-in
@@ -180,14 +186,35 @@ export function FirstJobStep({
         {stage === "posted" && (
           <>
             <p className="text-phi-sm text-muted-foreground">
-              {petName} will tell {kidName} in a moment. You&apos;ll get a note when it&apos;s done, to approve and pay.
+              {petName} will tell {kidName}, and you&apos;ll approve and pay once it&apos;s done.
             </p>
-            <Button size="xl" className="w-full text-white" onClick={onDone}>
-              Done
-            </Button>
-            <a href="/wallet/deposit" className="block text-phi-sm text-muted-foreground underline">
-              Add sats for more jobs
-            </a>
+            <div className="space-y-phi-3 pt-phi-2">
+              {postedId ? (
+                <Button asChild size="xl" className="w-full text-white">
+                  <a href={`/post/${postedId}`} onClick={onDone}>
+                    View job
+                  </a>
+                </Button>
+              ) : (
+                <Button size="xl" className="w-full text-white" onClick={onDone}>
+                  Done
+                </Button>
+              )}
+              <Button
+                size="xl"
+                variant="outline"
+                className="w-full"
+                onClick={() => {
+                  setOwnJob(false)
+                  setOwnText("")
+                  setPostedId(null)
+                  setStage("pick")
+                  onAnother?.()
+                }}
+              >
+                Create another job
+              </Button>
+            </div>
           </>
         )}
       </div>
@@ -305,11 +332,13 @@ export function FirstJobStep({
           aria-pressed={ownJob}
           onClick={() => setOwnJob(true)}
           className={cn(
-            "flex items-center gap-1.5 rounded-full border border-dashed px-4 py-2 text-base transition-colors",
-            ownJob ? "border-green-600 bg-green-50 font-medium dark:bg-green-950" : "border-muted-foreground/50",
+            "flex w-full items-center justify-center gap-2 rounded-full border-2 border-dashed px-4 py-3 text-lg font-semibold transition-colors",
+            ownJob
+              ? "border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300"
+              : "border-purple-400/70 text-purple-600 dark:text-purple-300",
           )}
         >
-          <Pencil className="h-4 w-4" aria-hidden="true" />
+          <Pencil className="h-5 w-5" aria-hidden="true" />
           Make your own
         </button>
       </div>
@@ -328,7 +357,7 @@ export function FirstJobStep({
       )}
       <RewardStepper value={reward} onChange={setReward} usd={usd(reward, price)} />
       <Button type="submit" size="xl" className="w-full text-white" disabled={!title}>
-        {short > 0 ? `Fund and post · ${reward.toLocaleString()} sats` : `Post job · ${reward.toLocaleString()} sats`}
+        {short > 0 ? "Add sats and post job" : "Post job"}
       </Button>
       {short > 0 && (
         <p className="text-center text-phi-sm text-muted-foreground">

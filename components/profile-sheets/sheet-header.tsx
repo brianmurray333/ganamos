@@ -12,11 +12,15 @@ import { cn } from "@/lib/utils"
  * nothing tappable goes in it: buttons beside the title are SheetCornerButtons,
  * placed in the sheet's body and positioned over the header row like the X.
  */
-export function SheetHeader({ title }: { title: string }) {
+export function SheetHeader({ title, wide = false }: { title: string; wide?: boolean }) {
+  // wide: no corner buttons but the X, so a longer title gets the room up to
+  // it and wraps instead of being cut off
   return (
     <div className="px-5 pb-3 lg:pt-3">
-      <div className="flex min-h-[40px] items-center justify-center px-24">
-        <BottomSheetTitle className="truncate text-center text-lg font-semibold">{title}</BottomSheetTitle>
+      <div className={cn("flex min-h-[40px] items-center justify-center", wide ? "px-12" : "px-24")}>
+        <BottomSheetTitle className={cn("text-center text-lg font-semibold", wide ? "text-balance leading-snug" : "truncate")}>
+          {title}
+        </BottomSheetTitle>
       </div>
     </div>
   )

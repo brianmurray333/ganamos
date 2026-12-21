@@ -39,7 +39,7 @@ describe('FirstJobStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Feed the dog' }))
     fireEvent.click(screen.getByRole('button', { name: '500 sats more' }))
     fireEvent.click(screen.getByRole('button', { name: '500 sats more' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Post job · 2,000 sats' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Post job' }))
 
     await screen.findByText('Job sent to Brynn!')
     expect(ln.createDepositInvoice).not.toHaveBeenCalled()
@@ -55,7 +55,7 @@ describe('FirstJobStep', () => {
     ln.checkDepositStatus.mockResolvedValueOnce({ success: true, settled: false }).mockResolvedValue({ success: true, settled: true })
     view()
     expect(screen.getByText(/You have 300 sats/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Fund and post · 1,000 sats' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add sats and post job' }))
 
     expect(await screen.findByTestId('qr')).toHaveTextContent('lnbc700n1test')
     expect(ln.createDepositInvoice).toHaveBeenCalledWith(700, 'parent-1')
@@ -78,14 +78,14 @@ describe('FirstJobStep: leaving the invoice', () => {
     ln.createDepositInvoice.mockResolvedValue({ success: true, paymentRequest: 'lnbc1old', rHash: 'old' })
     ln.checkDepositStatus.mockResolvedValue({ success: true, settled: true })
     view()
-    fireEvent.click(screen.getByRole('button', { name: 'Fund and post · 1,000 sats' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add sats and post job' }))
     await screen.findByTestId('qr')
     fireEvent.click(screen.getByRole('button', { name: 'Change the job' }))
     await act(async () => {
       await vi.advanceTimersByTimeAsync(9000)
     })
     expect(posts.createPostWithRewardAction).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'Fund and post · 1,000 sats' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add sats and post job' })).toBeInTheDocument()
   })
 
   it('"Make your own" opens an empty field and posts what was typed', async () => {
@@ -95,15 +95,29 @@ describe('FirstJobStep: leaving the invoice', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Make your own' }))
     const field = screen.getByLabelText('Your job')
     expect(field).toHaveValue('')
-    expect(screen.getByRole('button', { name: 'Post job · 1,000 sats' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Post job' })).toBeDisabled()
     fireEvent.change(field, { target: { value: 'Rake the leaves' } })
     fireEvent.click(screen.getByRole('button', { name: '500 sats less' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Post job · 500 sats' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Post job' }))
     await screen.findByText('Job sent to Brynn!')
     expect(posts.createPostWithRewardAction).toHaveBeenCalledWith(
       expect.objectContaining({ reward: 500, description: 'Rake the leaves' }),
     )
     // 500 is the least
     expect(screen.queryByRole('button', { name: '500 sats less' })).toBeNull()
+  })
+
+  it('after posting: View job opens it, Create another job starts over', async () => {
+    auth.current.profile.balance = 5000
+    const onAnother = vi.fn()
+    render(<FirstJobStep kidId="kid-9" kidName="Brynn" petName="Mochi" onDone={vi.fn()} onAnother={onAnother} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Post job' }))
+    await screen.findByText('Job sent to Brynn!')
+    const postId = (posts.createPostWithRewardAction as any).mock.calls.at(-1)[0].postId
+    expect(screen.getByRole('link', { name: 'View job' })).toHaveAttribute('href', `/post/${postId}`)
+    expect(screen.queryByText(/Add sats for more jobs/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Create another job' }))
+    expect(onAnother).toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Post job' })).toBeInTheDocument()
   })
 })
