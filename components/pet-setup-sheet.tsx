@@ -310,11 +310,12 @@ export function PetSetupSheet({
   // else a new kid. Follows the list as it loads, until they tap someone.
   const defaultKidId = (kids.find((k) => k.id === forUserId) || kids[0])?.id ?? null
   useEffect(() => {
-    if (!open || !asksWho || pickedFor.current || parentIds === null) return
+    // Only on this step: once they've moved on, who it's for is settled
+    if (!open || !asksWho || step !== "who" || pickedFor.current || parentIds === null) return
     const kid = kids.find((k) => k.id === defaultKidId)
     setOwner(kid ? { kind: "kid", id: kid.id, name: kid.name || kid.username || "" } : { kind: "new" })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, asksWho, defaultKidId, parentIds])
+  }, [open, asksWho, defaultKidId, parentIds, step])
 
   const PET_CHECK_MS = 1500
   const openPair = async () => {
@@ -505,7 +506,8 @@ export function PetSetupSheet({
             : step === "pair"
               ? "name"
               : undefined
-  const whoReady = owner.kind !== "new" || kidName.trim().length > 0
+  // Not while the list is still loading: nobody has been shown to pick
+  const whoReady = parentIds !== null && (owner.kind !== "new" || kidName.trim().length > 0)
   const next = () => {
     if (step === "intro") setStep(asksWho ? "who" : "choose")
     else if (step === "who") setStep("choose")

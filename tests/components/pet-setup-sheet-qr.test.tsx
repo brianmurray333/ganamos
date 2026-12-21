@@ -191,6 +191,7 @@ describe('PetSetupSheet from the pet QR code', () => {
     }) as any
     render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
     expect(screen.queryByRole('radio')).toBeNull()  // loading, nothing to tap yet
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()  // and no skipping past it
     answer({ ok: true, status: 200, json: async () => ({ family: { members: [{ id: 'annie', role: 'parent' }] } }) })
     await waitFor(() => expect(screen.getByRole('radio', { name: /Brynn/ })).toHaveAttribute('aria-checked', 'true'))
     fireEvent.click(screen.getByRole('radio', { name: /Marlowe/ }))
