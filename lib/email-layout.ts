@@ -71,6 +71,23 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, "&#39;")
 }
 
+/**
+ * Gmail's dark mode (iOS and Android apps) inverts text colors, so white text
+ * on a colored button turns dark. Gmail leaves blend modes alone, so text
+ * wrapped in whiteText() goes through a screen + difference blend that brings
+ * it back to white. Only Gmail matches the selectors (it puts a <u> right
+ * before the body, which carries class="body"); everywhere else the wrappers
+ * do nothing. See Rémi Parmentier's write-up of the technique.
+ */
+export const GMAIL_DARK_MODE_CSS =
+  "u + .body .gmail-blend-screen { background:#000000; mix-blend-mode:screen; }" +
+  " u + .body .gmail-blend-difference { background:#000000; mix-blend-mode:difference; }"
+
+/** White text that stays white in Gmail's dark mode (needs GMAIL_DARK_MODE_CSS and body class="body") */
+export function whiteText(html: string): string {
+  return `<span class="gmail-blend-screen" style="display:inline-block;"><span class="gmail-blend-difference" style="display:inline-block;color:#ffffff;">${html}</span></span>`
+}
+
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
 
 const p = (html: string) =>
@@ -135,7 +152,7 @@ export function renderEmail(content: EmailContent): string {
     parts.push(`
       <table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 24px;">
         <tr><td style="border-radius:10px;background:${theme.button};">
-          <a href="${content.button.href}" style="display:inline-block;padding:14px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;">${content.button.label}</a>
+          <a href="${content.button.href}" style="display:inline-block;padding:14px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;">${whiteText(content.button.label)}</a>
         </td></tr>
       </table>`)
   }
@@ -153,8 +170,9 @@ export function renderEmail(content: EmailContent): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light">
   <title>${escapeHtml(content.title)}</title>
+  <style>${GMAIL_DARK_MODE_CSS}</style>
 </head>
-<body style="margin:0;padding:0;background:#f3f4f6;font-family:${FONT};">
+<body class="body" style="margin:0;padding:0;background:#f3f4f6;font-family:${FONT};">
   ${content.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(content.preheader)}</div>` : ""}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;">
     <tr><td align="center" style="padding:24px 12px;">

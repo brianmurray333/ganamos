@@ -28,7 +28,7 @@ import {
 import QRCode from "@/components/qr-code"
 import { getCurrentLocationWithName, getPlaceLabel } from "@/lib/geocoding" // Import the geocoding utility
 import { loadGoogleMaps } from "@/lib/google-maps-loader"
-import { ChevronLeft, Search, User, Users, Globe, Lock } from "lucide-react"
+import { ChevronLeft, Search, User, Users, Globe, Lock, X } from "lucide-react"
 import { BottomSheet, BottomSheetContent, BottomSheetTitle } from "@/components/ui/bottom-sheet"
 import { Separator } from "@/components/ui/separator"
 import { LoadingSpinner } from "@/components/loading-spinner"
@@ -953,6 +953,19 @@ export default function NewPostPage() {
         <>
           {!showCreateAccountPrompt && (
             <form onSubmit={handleSubmit} className="space-y-6">
+              {!image && (
+                // No photo (skipped): the back and close buttons that sit on the photo otherwise
+                <div className="flex items-center justify-between -mt-2 -mb-2">
+                  <Button type="button" variant="ghost" size="icon" className="rounded-full" onClick={handleBack}>
+                    <ChevronLeft className="h-6 w-6" />
+                    <span className="sr-only">Back to the camera</span>
+                  </Button>
+                  <Button type="button" variant="ghost" size="icon" className="rounded-full" onClick={() => router.push("/")}>
+                    <X className="h-6 w-6" />
+                    <span className="sr-only">Close</span>
+                  </Button>
+                </div>
+              )}
               {image && (
                 <div className="relative w-full h-48 overflow-hidden rounded-lg">
                   <img src={image || "/placeholder.svg"} alt="Issue preview" className="object-cover w-full h-full" />

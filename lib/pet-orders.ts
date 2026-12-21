@@ -12,7 +12,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "crypto"
 import { Resend } from "resend"
 import { checkInvoice } from "@/lib/lightning"
-import { escapeHtml } from "@/lib/email-layout"
+import { escapeHtml, whiteText, GMAIL_DARK_MODE_CSS } from "@/lib/email-layout"
 import {
   GANAMOS_SIGNUP_FOR_PET_URL,
   PET_INVOICE_EXPIRY_SECONDS,
@@ -315,8 +315,9 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
 <html>
 <head>
   <meta charset="utf-8">
+  <style>${GMAIL_DARK_MODE_CSS}</style>
 </head>
-<body style="margin:0;padding:0;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6;color:#333333;">
+<body class="body" style="margin:0;padding:0;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6;color:#333333;">
   <div style="max-width:600px;margin:0 auto;padding:20px;">
     <div style="text-align:center;margin-bottom:30px;">
       <div style="width:80px;height:80px;background:linear-gradient(135deg,#a855f7,#3b82f6);border-radius:50%;margin:0 auto 16px;"></div>
@@ -354,7 +355,7 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
     </ul>
 
     <p style="text-align:center;">
-      <a href="${GANAMOS_SIGNUP_FOR_PET_URL}" style="display:inline-block;background:#16a34a;color:#ffffff;padding:12px 32px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:16px;">Create Your Account</a>
+      <a href="${GANAMOS_SIGNUP_FOR_PET_URL}" style="display:inline-block;background:#16a34a;color:#ffffff;padding:12px 32px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:16px;">${whiteText("Create Your Account")}</a>
     </p>
 
     <div style="text-align:center;margin-top:40px;color:#6b7280;font-size:14px;">
