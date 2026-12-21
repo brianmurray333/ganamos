@@ -75,11 +75,15 @@ export async function GET(request: NextRequest) {
     console.log(`[Device Jobs] Returning ${jobs.length} jobs for device ${maskDeviceId(deviceId)}`)
 
     // Update last_jobs_seen_at to mark that device has seen current jobs
-    // This prevents repeated "new job" notifications
-    await supabase
-      .from("devices")
-      .update({ last_jobs_seen_at: new Date().toISOString() })
-      .eq("id", deviceId)
+    // This prevents repeated "new job" notifications. Not for a pet's
+    // background refresh (?background=1): nobody is looking at the list, and
+    // a job posted just before it must still be announced.
+    if (request.nextUrl.searchParams.get("background") !== "1") {
+      await supabase
+        .from("devices")
+        .update({ last_jobs_seen_at: new Date().toISOString() })
+        .eq("id", deviceId)
+    }
 
     // Kids with a linked parent get an "Ask for more jobs" card on the pet
     const canAskForJobs = (await getAskParents(supabase, userId)).length > 0
