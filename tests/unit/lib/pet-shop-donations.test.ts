@@ -45,6 +45,16 @@ beforeEach(() => {
 })
 
 describe('payOwedDonations', () => {
+  it('defaults to the OpenSats address and can be switched off', async () => {
+    const { DEFAULT_DONATION_ADDRESS } = await import('@/lib/pet-shop/donations')
+    expect(DEFAULT_DONATION_ADDRESS).toBe('opensats@npub.cash')
+    setup([{ id: 'd1', amount: 500 }])
+    const pay = vi.fn()
+    const r = await payOwedDonations(db.adminClient, { address: 'OFF', pay: pay as any })
+    expect(r.skipped).toBe('no_address')
+    expect(pay).not.toHaveBeenCalled()
+  })
+
   it('does nothing without an address', async () => {
     setup([{ id: 'd1', amount: 500 }])
     const pay = vi.fn()

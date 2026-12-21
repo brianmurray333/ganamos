@@ -2,8 +2,8 @@
  * Pays the pet shop's donations to bitcoin developers (OpenSats General Fund).
  *
  * Every purchase records a donation as 'owed' (pet_shop_buy). This pays them
- * oldest first over Lightning to OPENSATS_LIGHTNING_ADDRESS; with no address
- * set it pays nothing, and the donations wait. Each payment:
+ * oldest first over Lightning to OpenSats' address (DEFAULT_DONATION_ADDRESS, or
+ * OPENSATS_LIGHTNING_ADDRESS; "off" pauses it and the donations wait). Each payment:
  *   1. claims its rows (owed → paying) so two runs can never pay one twice,
  *   2. asks the Lightning address (LNURL-pay) for an invoice for the amount,
  *      within the address's own min/max,
@@ -82,11 +82,19 @@ export type DonationRunResult = { skipped?: "no_address"; claimed: number; paid:
  * Pays owed donations that are due (at most `limit` per run). Safe to run
  * from several places at once: rows are claimed before anything is paid.
  */
+/**
+ * OpenSats' Lightning address, published in its FAQ ("How can I donate to
+ * OpenSats?"). OPENSATS_LIGHTNING_ADDRESS overrides it; "off" pauses payments
+ * (the donations wait as owed).
+ */
+export const DEFAULT_DONATION_ADDRESS = "opensats@npub.cash"
+
 export async function payOwedDonations(
   supabase: SupabaseClient,
   opts: { address?: string | null; limit?: number; fetchImpl?: typeof fetch; pay?: typeof payInvoice } = {}
 ): Promise<DonationRunResult> {
-  const address = (opts.address ?? process.env.OPENSATS_LIGHTNING_ADDRESS ?? "").trim()
+  const configured = (opts.address ?? process.env.OPENSATS_LIGHTNING_ADDRESS ?? DEFAULT_DONATION_ADDRESS).trim()
+  const address = configured.toLowerCase() === "off" ? "" : configured
   const result: DonationRunResult = { claimed: 0, paid: 0, retry: 0, failed: 0, unclear: 0 }
   if (!address) return { ...result, skipped: "no_address" }
   const fetchImpl = opts.fetchImpl ?? fetch
