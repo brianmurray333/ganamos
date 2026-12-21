@@ -27,7 +27,7 @@ export type ClientRole = 'session' | 'admin'
 export interface LoggedOp {
   role: ClientRole
   table: string
-  op: 'select' | 'insert' | 'update' | 'delete' | 'rpc'
+  op: 'select' | 'insert' | 'update' | 'delete' | 'rpc' | 'upsert'
   payload?: any
   filters: Array<[string, string, any]>
   rowsAffected: number
@@ -155,6 +155,7 @@ export function createFakeSupabase(initial: Tables = {}) {
     let payload: any
     let returning = false
     let limitN: number | null = null
+    let upsertKey = 'id'
 
     const run = async (): Promise<{ data: any; error: any }> => {
       const entry: LoggedOp = { role, table, op, payload, filters: [...filters], rowsAffected: 0 }
@@ -183,6 +184,16 @@ export function createFakeSupabase(initial: Tables = {}) {
         entry.rowsAffected = changed.length
         return { data: returning ? changed.map(r => ({ ...r })) : null, error: null }
       }
+      if (op === 'upsert') {
+        const list = Array.isArray(payload) ? payload : [payload]
+        for (const p of list) {
+          const hit = rows.find(r => r[upsertKey] === p[upsertKey])
+          if (hit) Object.assign(hit, p)
+          else rows.push({ id: p.id ?? nextId(table), ...p })
+        }
+        entry.rowsAffected = list.length
+        return { data: null, error: null }
+      }
       if (op === 'delete') {
         const keep = rows.filter(r => !matches(r, filters))
         entry.rowsAffected = rows.length - keep.length
@@ -203,6 +214,7 @@ export function createFakeSupabase(initial: Tables = {}) {
       insert: (p: any) => { op = 'insert'; payload = p; return q },
       update: (p: any) => { op = 'update'; payload = p; return q },
       delete: () => { op = 'delete'; return q },
+      upsert: (p: any, o?: { onConflict?: string }) => { op = 'upsert'; payload = p; upsertKey = o?.onConflict ?? 'id'; return q },
       eq: (c: string, v: any) => { filters.push(['eq', c, v]); return q },
       neq: (c: string, v: any) => { filters.push(['neq', c, v]); return q },
       is: (c: string, v: any) => { filters.push(['is', c, v]); return q },

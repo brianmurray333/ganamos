@@ -1,6 +1,7 @@
 import { claimGameSecret, consumedPairingCode } from "@/lib/game-rooms"
 import { familyGameLimitFor, gameDayFor, isUsableGameDay } from "@/lib/game-time"
 import { quietHoursFor } from "@/lib/quiet-hours"
+import { getWornItem } from "@/lib/pet-shop/device"
 import { NextRequest, NextResponse } from "next/server"
 import { recordBattery } from "@/lib/device-battery"
 import { createServerSupabaseClient } from "@/lib/supabase"
@@ -570,6 +571,8 @@ export async function GET(request: NextRequest) {
       deviceId: device.id,
       petName: device.pet_name,
       petType: device.pet_type,
+      // The shop item the pet wears (lib/pet-shop), or null
+      wearing: await getWornItem(supabase, device.user_id),
       userId: device.user_id,
       userName: profile?.name || "User",
       balance: profile?.balance || 0,
