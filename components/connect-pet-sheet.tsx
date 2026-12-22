@@ -195,9 +195,9 @@ export function ConnectPetSheet({
               </BottomSheetTitle>
               <BottomSheetDescription className="mt-1 text-phi-sm text-muted-foreground">
                 {again
-                  ? `${replaceWhose ? `${replaceWhose}'s pet ` : ""}${replacePetName} hasn't checked in since ${replaceQuietSince}.`
+                  ? `Last seen ${replaceQuietSince}.`
                   : confirming
-                  ? `Replace it with ${newName}? ${replacePetName} will go back to its setup screen.`
+                  ? `Replace it with ${newName}?`
                   : stage === "code"
                   ? `Enter the code on ${name}'s screen.`
                   : stage === "help"

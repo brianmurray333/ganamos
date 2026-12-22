@@ -825,7 +825,7 @@ export function PetSetupSheet({
                 Joining that family brings them in, instead of a second copy. */}
             {step === "who" && parentIds !== null && !kids.length && (
               <p className="-mb-phi-3 text-phi-sm text-muted-foreground">
-                Is your kid already on Ganamos with another parent? Ask them for the family invite link first.
+                Kid already on Ganamos? Ask the other parent for a family invite.
               </p>
             )}
             {step === "who" && parentIds !== null && (
@@ -924,7 +924,7 @@ export function PetSetupSheet({
                     <p className="text-xl font-semibold">{petName} is hatching on {pairedFor}&apos;s pet<WaitingDots /></p>
                     <p className="mt-1 text-phi-sm text-muted-foreground">
                       {hatchSlow
-                        ? `${petName} is connected to ${pairedFor}. It'll hatch as soon as the pet is back online.`
+                        ? `${petName} will hatch when the pet is back online.`
                         : "This can take a minute or two."}
                     </p>
                   </div>
