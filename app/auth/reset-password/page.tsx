@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { toast } from "@/components/ui/toast"
 import { KeyRound, CheckCircle2, AlertCircle, Loader2, Eye, EyeOff } from "lucide-react"
+import { safeRedirectPath, withRedirect } from "@/lib/safe-redirect"
 
 function ResetPasswordContent() {
   const [password, setPassword] = useState("")
@@ -27,6 +28,9 @@ function ResetPasswordContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const supabase = createBrowserSupabaseClient()
+  // Where they were headed before "Forgot password?" (e.g. /pet/CODE). Read once:
+  // the code exchange can rewrite this page's URL.
+  const [redirect] = useState(() => safeRedirectPath(searchParams.get("redirect")))
 
   useEffect(() => {
     // Prevent double execution (React StrictMode, component re-mounts, etc.)
@@ -192,11 +196,10 @@ function ResetPasswordContent() {
         description: "Your password has been successfully changed.",
       })
 
-      // Redirect to dashboard after a short delay
-      console.log('[RESET-PWD] Will navigate to dashboard in 2 seconds...')
+      // Back to where they were headed (or home) after a short delay
+      console.log('[RESET-PWD] Will navigate in 2 seconds to', redirect)
       setTimeout(() => {
-        console.log('[RESET-PWD] Now navigating to /dashboard')
-        router.push("/")
+        router.push(redirect)
       }, 2000)
     } catch (error: any) {
       toast.error("Error", {
@@ -269,7 +272,7 @@ function ResetPasswordContent() {
               <p className="text-gray-600 dark:text-gray-400">{error}</p>
             </div>
 
-            <Link href="/auth/forgot-password" className="block">
+            <Link href={withRedirect("/auth/forgot-password", redirect)} className="block">
               <Button className="w-full bg-green-600 hover:bg-green-700 text-white">
                 Request new reset link
               </Button>
@@ -277,7 +280,7 @@ function ResetPasswordContent() {
 
             <div className="text-center">
               <Link 
-                href="/auth/login" 
+                href={withRedirect("/auth/login", redirect)} 
                 className="text-sm text-green-600 hover:underline"
               >
                 Back to login
@@ -317,13 +320,13 @@ function ResetPasswordContent() {
               </div>
               <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Password updated!</h2>
               <p className="text-gray-600 dark:text-gray-400">
-                Your password has been successfully changed. Redirecting you to the dashboard...
+                Your password has been successfully changed. {redirect === "/" ? "Redirecting you to the dashboard..." : "Taking you back..."}
               </p>
             </div>
 
-            <Link href="/" className="block">
+            <Link href={redirect} className="block">
               <Button className="w-full bg-green-600 hover:bg-green-700 text-white">
-                Go to dashboard
+                {redirect === "/" ? "Go to dashboard" : "Continue"}
               </Button>
             </Link>
           </div>

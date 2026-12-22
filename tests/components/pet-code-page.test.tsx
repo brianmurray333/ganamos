@@ -7,7 +7,7 @@
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 
 const replace = vi.hoisted(() => vi.fn())
 const auth = vi.hoisted(() => ({ current: {} as any }))
@@ -55,6 +55,17 @@ describe('/pet/CODE', () => {
     auth.current = { user: { id: 'parent' }, sessionLoaded: true, accountResolved: false, activeUserId: KID, resetToMainAccount: vi.fn() }
     render(<PetCodePage />)
     await new Promise((r) => setTimeout(r, 20))
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('signed out, leads with Sign in (so families don\'t make a second account) and comes back here', () => {
+    auth.current = { user: null, sessionLoaded: true, accountResolved: true, activeUserId: null, resetToMainAccount: vi.fn() }
+    render(<PetCodePage />)
+    const links = screen.getAllByRole('link')
+    expect(links.map((a) => a.textContent)).toEqual(['Sign in', 'Create account'])
+    expect(links[0]).toHaveAttribute('href', '/auth/login?redirect=%2Fpet%2FAB12CD')
+    expect(links[1]).toHaveAttribute('href', '/auth/register?redirect=%2Fpet%2FAB12CD')
+    expect(screen.getByText(/sign in here with the same account/i)).toBeInTheDocument()
     expect(replace).not.toHaveBeenCalled()
   })
 })

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { LoadingSpinner } from "@/components/loading-spinner"
-import { safeRedirectPath } from "@/lib/safe-redirect"
+import { safeRedirectPath, takeRememberedRedirect, withRedirect } from "@/lib/safe-redirect"
 
 export default function AuthCallbackPage() {
   const router = useRouter()
@@ -24,24 +24,12 @@ export default function AuthCallbackPage() {
         console.log("Auth callback - Error present:", !!error, error ? `Error: ${error}` : "")
         console.log("Auth callback - Full URL:", window.location.href)
 
-        // Get the redirect path - check localStorage first (for OAuth flows), then URL params
-        let redirect: string | null = null
-        if (typeof window !== 'undefined') {
-          redirect = localStorage.getItem('auth_redirect')
-          if (redirect) {
-            console.log("Auth callback - Found redirect in localStorage:", redirect)
-            localStorage.removeItem('auth_redirect') // Clean up after use
-          }
-        }
-        // Fall back to URL param if localStorage was empty
-        if (!redirect) {
-          redirect = searchParams.get("redirect")
-          if (redirect) {
-            console.log("Auth callback - Found redirect in URL params:", redirect)
-          }
-        }
-        // Default to dashboard if no redirect found; only allow-listed in-app paths
-        redirect = safeRedirectPath(redirect)
+        // Where to go after: the link's own ?redirect= (email confirmation), else
+        // the one remembered before Google sign-in (only if from the last hour).
+        // Always take (clear) the remembered one so it can't hijack a later sign-in.
+        const remembered = takeRememberedRedirect()
+        // Only allow-listed in-app paths; home if none
+        const redirect = safeRedirectPath(searchParams.get("redirect") || remembered)
         console.log("Auth callback - Final redirect destination:", redirect)
 
         if (code) {
@@ -52,7 +40,7 @@ export default function AuthCallbackPage() {
           if (error) {
             console.error("Error exchanging code for session:", error)
             setStatus("error")
-            router.push(`/auth/login?error=${encodeURIComponent(error.message)}`)
+            router.push(withRedirect(`/auth/login?error=${encodeURIComponent(error.message)}`, redirect))
             return
           }
 
@@ -107,7 +95,7 @@ export default function AuthCallbackPage() {
         } else {
           // No code found, redirect to login
           console.log("Auth callback - No code found, redirecting to login")
-          router.push("/auth/login")
+          router.push(withRedirect("/auth/login", redirect))
         }
       } catch (error: any) {
         console.error("Authentication error:", error)
