@@ -147,7 +147,7 @@ export async function POST(request: NextRequest) {
     // already has a different one, the app must confirm replacing it.
     const { data: userDevice, error: userDeviceError } = await supabase
       .from('devices')
-      .select('id, pet_name')
+      .select('id, pet_name, pet_type, last_seen_at')
       .eq('user_id', deviceOwnerId)
       .single()
 
@@ -166,6 +166,11 @@ export async function POST(request: NextRequest) {
             success: false,
             code: "HAS_PET",
             existingPetName: userDevice.pet_name,
+            // So the app can tell a pet that went quiet (most likely this
+            // same pet, wiped) from one still in use, and offer to keep its
+            // name and animal. Only this account's (or its kid's) own pet.
+            existingPetType: userDevice.pet_type ?? null,
+            existingLastSeenAt: userDevice.last_seen_at ?? null,
             error: `This account already has ${userDevice.pet_name}. Each account has one pet.`,
           },
           { status: 409 }

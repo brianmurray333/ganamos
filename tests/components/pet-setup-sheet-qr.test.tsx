@@ -6,8 +6,8 @@
  * to that account without anyone typing the code.
  */
 import React from 'react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 
 const auth = vi.hoisted(() => ({
   current: {
@@ -90,7 +90,8 @@ describe('PetSetupSheet from the pet QR code', () => {
     await nameAndHatch('Pip')
 
     await screen.findByText('Pip hatched!')
-    expect(calls.map((c) => c.url).filter((u) => u !== '/api/family')).toEqual(['/api/device/register'])
+    // (plus a look at whether Marlowe has a pet already)
+    expect(calls.map((c) => c.url).filter((u) => u !== '/api/family' && !u.startsWith('/api/device/list'))).toEqual(['/api/device/register'])
     expect(calls.find((c) => c.url.includes('register'))?.body.targetUserId).toBe('kid-2')
   })
 
@@ -199,7 +200,7 @@ describe('PetSetupSheet from the pet QR code', () => {
     expect(screen.queryByText(/is hatching on/)).toBeNull()
   })
 
-  it('puts kids first with the first kid picked, and parents at the bottom', async () => {
+  it('puts kids first and parents at the bottom; with two kids and no pets, nobody is picked for them', async () => {
     auth.current.connectedAccounts = [
       { id: 'annie', name: 'Annie' },
       { id: 'kid-b', name: 'Brynn' },
@@ -207,9 +208,14 @@ describe('PetSetupSheet from the pet QR code', () => {
     ]
     mockFetch({ '/api/family': { body: { family: { members: [{ id: 'annie', role: 'parent' }, { id: 'kid-b', role: 'kid' }, { id: 'kid-c', role: 'kid' }] } } } })
     render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Brynn/ })).toHaveAttribute('aria-checked', 'true'))
-    const names = screen.getAllByRole('radio').map((r) => r.textContent?.trim())
-    expect(names).toEqual(['Brynn', 'Charlotte', 'Another kid', 'Me', 'Annie'])
+    await waitFor(() => expect(screen.getAllByRole('radio').map((r) => r.textContent?.trim())).toEqual(['Brynn', 'Charlotte', 'Another kid', 'Me', 'Annie']))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.getAllByRole('radio').filter((r) => r.getAttribute('aria-checked') === 'true')).toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('radio', { name: /Charlotte/ }))
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+    // They have kids here: no "ask the other parent" line
+    expect(screen.queryByText(/already on Ganamos with another parent/)).toBeNull()
   })
 
   it("waits for the family before showing the list, and a tap isn't undone", async () => {
@@ -229,7 +235,7 @@ describe('PetSetupSheet from the pet QR code', () => {
     expect(screen.queryByRole('radio')).toBeNull()  // loading, nothing to tap yet
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()  // and no skipping past it
     answer({ ok: true, status: 200, json: async () => ({ family: { members: [{ id: 'annie', role: 'parent' }] } }) })
-    await waitFor(() => expect(screen.getByRole('radio', { name: /Brynn/ })).toHaveAttribute('aria-checked', 'true'))
+    await screen.findByRole('radio', { name: /Brynn/ })
     fireEvent.click(screen.getByRole('radio', { name: /Marlowe/ }))
     // The accounts list refreshing doesn't move the pick back
     auth.current.connectedAccounts = [...auth.current.connectedAccounts]
@@ -297,5 +303,153 @@ describe('PetSetupSheet from the pet QR code', () => {
     await screen.findByText(/Skippy is hatching on Brynn's pet/)
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.queryByLabelText('Pet name')).toBeNull()
+  })
+
+  it("with no kids listed, asks whether the kid is already on another parent's account, and keeps My kid usable", async () => {
+    mockFetch({})
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    expect(await screen.findByText('Is your kid already on Ganamos with another parent? Ask them for the family invite link first.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('radio', { name: /My kid/ })).toHaveAttribute('aria-checked', 'true'))
+    fireEvent.change(screen.getByLabelText("Your kid's first name"), { target: { value: 'Ava' } })
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+  })
+})
+
+describe('PetSetupSheet: kids who already have a pet', () => {
+  /** /api/device/list answers per kid; register answers with `register` */
+  type Reply = { status?: number; body: any }
+  function petsFetch(pets: Record<string, any>, register: Reply | ((body: any) => Reply | Promise<Reply>)) {
+    calls = []
+    global.fetch = vi.fn(async (url: any, init?: any) => {
+      const u = String(url)
+      const body = init?.body ? JSON.parse(init.body) : null
+      calls.push({ url: u, body })
+      if (u.includes('/api/device/list')) {
+        const id = new URL(u, 'http://x').searchParams.get('activeUserId') || ''
+        return { ok: true, status: 200, json: async () => ({ success: true, devices: pets[id] ? [pets[id]] : [] }) } as any
+      }
+      if (u.includes('/api/device/register')) {
+        const r = typeof register === 'function' ? await register(body) : register
+        return { ok: (r.status ?? 200) < 400, status: r.status ?? 200, json: async () => r.body } as any
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as any
+    }) as any
+  }
+  const recent = () => new Date(Date.now() - 60 * 1000).toISOString()
+
+  it("shows each kid's pet and starts on the kid without one", async () => {
+    auth.current.connectedAccounts = [
+      { id: 'kid-a', name: 'Ava' },
+      { id: 'kid-b', name: 'Ben' },
+    ]
+    petsFetch({ 'kid-a': { id: 'dev-1', pet_name: 'Skippy', last_seen_at: recent() } }, { body: { success: true } })
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    expect(await screen.findByText('Has Skippy')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Ben/ })).toHaveAttribute('aria-checked', 'true'))
+    expect(screen.getByRole('radio', { name: /Ava/ })).toHaveAttribute('aria-checked', 'false')
+    // Only asked about this family's own kids
+    expect(calls.filter((c) => c.url.startsWith('/api/device/list')).map((c) => c.url).sort()).toEqual([
+      '/api/device/list?activeUserId=kid-a',
+      '/api/device/list?activeUserId=kid-b',
+    ])
+  })
+
+  it('names the kid when replacing, without flashing the egg, and Cancel goes back to who it is for', async () => {
+    auth.current.connectedAccounts = [{ id: 'kid-a', name: 'Ava Murray' }]
+    let answer: () => void = () => {}
+    petsFetch(
+      { 'kid-a': { id: 'dev-1', pet_name: 'Skippy', last_seen_at: recent() } },
+      () =>
+        new Promise<Reply>((r) => {
+          answer = () => r({ status: 409, body: { success: false, code: 'HAS_PET', existingPetName: 'Skippy', existingPetType: 'rabbit', existingLastSeenAt: recent() } })
+        }),
+    )
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    await screen.findByText('Has Skippy')
+    fireEvent.click(screen.getByRole('radio', { name: /Ava/ }))
+    clickButton('Continue')
+    await nameAndHatch('Biscuit')
+    // While it's asking, no egg: Ava already has a pet, so this may need a question first
+    await waitFor(() => expect(calls.some((c) => c.url.includes('register'))).toBe(true))
+    expect(screen.queryByText(/is hatching on/)).toBeNull()
+    answer()
+    expect(await screen.findByText('Ava already has Skippy')).toBeInTheDocument()
+    expect(screen.getByText('Replace it with Biscuit? Skippy will go back to its setup screen.')).toBeInTheDocument()
+    expect(screen.queryByText(/is hatching on/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Replace with Biscuit' })).toBeInTheDocument()
+    clickButton('Cancel')
+    expect(await screen.findByText("Who's this pet for?")).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Ava already has Skippy')).toBeNull())
+  })
+
+  it('replaces when confirmed', async () => {
+    auth.current.connectedAccounts = [{ id: 'kid-a', name: 'Ava' }]
+    petsFetch({ 'kid-a': { id: 'dev-1', pet_name: 'Skippy', last_seen_at: recent() } }, (body) =>
+      body.replace
+        ? { body: { success: true } }
+        : { status: 409, body: { success: false, code: 'HAS_PET', existingPetName: 'Skippy', existingLastSeenAt: recent() } },
+    )
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    await screen.findByText('Has Skippy')
+    fireEvent.click(screen.getByRole('radio', { name: /Ava/ }))
+    clickButton('Continue')
+    await nameAndHatch('Biscuit')
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace with Biscuit' }))
+    await screen.findByText('Biscuit hatched!')
+    expect(calls.filter((c) => c.url.includes('register')).at(-1)?.body).toMatchObject({ replace: true, petName: 'Biscuit', targetUserId: 'kid-a' })
+  })
+
+  it("offers to set a pet that went quiet up again, keeping its name and animal", async () => {
+    auth.current.connectedAccounts = [{ id: 'kid-a', name: 'Ava' }]
+    const quiet = '2026-12-03T18:00:00.000Z'
+    petsFetch({ 'kid-a': { id: 'dev-1', pet_name: 'Skippy', last_seen_at: quiet } }, (body) =>
+      body.replace
+        ? { body: { success: true } }
+        : { status: 409, body: { success: false, code: 'HAS_PET', existingPetName: 'Skippy', existingPetType: 'rabbit', existingLastSeenAt: quiet } },
+    )
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    await screen.findByText('Has Skippy')
+    fireEvent.click(screen.getByRole('radio', { name: /Ava/ }))
+    clickButton('Continue')
+    await nameAndHatch('Biscuit')
+    expect(await screen.findByText('Setting Skippy up again?')).toBeInTheDocument()
+    expect(screen.getByText(/Ava's pet Skippy hasn't checked in since Dec 3\./)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Replace with Biscuit' })).toBeInTheDocument()
+    clickButton('Set up Skippy again')
+    await screen.findByText('Skippy hatched!')
+    expect(calls.filter((c) => c.url.includes('register')).at(-1)?.body).toMatchObject({ replace: true, petName: 'Skippy', petType: 'rabbit', targetUserId: 'kid-a' })
+  })
+})
+
+describe('PetSetupSheet: a pet that does not hatch', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('after a minute says it is connected and lets the parent move on', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    auth.current.connectedAccounts = [{ id: 'kid-2', name: 'Ava' }]
+    const pairedAt = new Date().toISOString()
+    mockFetch({ '/api/device/register': { body: { success: true, deviceId: 'dev-1', pairedAt } } })
+    const base = global.fetch as any
+    global.fetch = vi.fn(async (url: any, init?: any) => {
+      if (String(url).includes('/api/device/list')) {
+        // Never checks in after pairing
+        return { ok: true, status: 200, json: async () => ({ devices: [{ id: 'dev-1', last_seen_at: pairedAt }] }) } as any
+      }
+      return base(url, init)
+    }) as any
+    const onOpenChange = vi.fn()
+    render(<PetSetupSheet open onOpenChange={onOpenChange} pairCode="AB12CD" onPaired={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('radio', { name: /Ava/ }))
+    clickButton('Continue')
+    await nameAndHatch('Biscuit')
+    await screen.findByText(/Biscuit is hatching on Ava's pet/)
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(61_000)
+    })
+    expect(await screen.findByText("Biscuit is connected to Ava. It'll hatch as soon as the pet is back online.")).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Give Ava a job/ })).toBeInTheDocument()
+    clickButton('Done')
+    expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 })

@@ -3,9 +3,11 @@
 /**
  * The first job, right after a kid's pet is paired (the last step of
  * PetSetupSheet): pick a chore and a reward, and it's posted to the kid.
+ * The reward starts at what the parent can already cover (up to 1,000 sats).
  * A parent whose balance is short pays a Lightning invoice for exactly the
- * difference (a deposit to their own wallet, as on the wallet page); once it
- * is paid the job posts by itself. Nothing else is shown on the way: no
+ * difference (a deposit to their own wallet, as on the wallet page), only
+ * once they choose to; once it is paid the job posts by itself. "Later"
+ * leaves it for now. Nothing else is shown on the way: no
  * location, group or photo.
  */
 
@@ -35,12 +37,14 @@ type Stage = "pick" | "fund" | "posting" | "posted"
 
 // Invoices last an hour (lib/lightning.ts); checked every 3 s until then
 const INVOICE_CHECKS = 1200
+const DEFAULT_REWARD = 1000
 
 export function FirstJobStep({
   kidId,
   kidName,
   petName,
   onDone,
+  onLater,
   onAnother,
 }: {
   kidId: string
@@ -48,6 +52,8 @@ export function FirstJobStep({
   kidName: string
   petName: string
   onDone: () => void
+  /** "Later": no job for now (closes the setup) */
+  onLater?: () => void
   /** "Create another job": back to picking one (the sheet's title follows) */
   onAnother?: () => void
 }) {
@@ -59,7 +65,9 @@ export function FirstJobStep({
   const [ownText, setOwnText] = useState("")
   // The job just posted, for "View job"
   const [postedId, setPostedId] = useState<string | null>(null)
-  const [reward, setReward] = useState(1000)
+  const [reward, setReward] = useState(DEFAULT_REWARD)
+  // Changed the reward themselves: the balance loading later doesn't move it
+  const rewardTouched = useRef(false)
   const [price, setPrice] = useState<number | null>(null)
   const [invoice, setInvoice] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -87,6 +95,13 @@ export function FirstJobStep({
 
   const title = (ownJob ? ownText : chore).trim()
   const balance = profile?.balance ?? 0
+
+  // Start at what they can already pay, so the first job needn't need a
+  // top-up; with nothing in the wallet it stays at the usual amount
+  useEffect(() => {
+    if (rewardTouched.current || stage !== "pick") return
+    setReward(balance > 0 ? Math.min(DEFAULT_REWARD, balance) : DEFAULT_REWARD)
+  }, [balance, stage])
   const short = Math.max(0, reward - balance)
 
   const post = async () => {
@@ -366,7 +381,14 @@ export function FirstJobStep({
       )}
       {/* Room between the job picks and the reward, so they don't run together */}
       <div className="pt-phi-4">
-        <RewardStepper value={reward} onChange={setReward} usd={usd(reward, price)} />
+        <RewardStepper
+          value={reward}
+          onChange={(v) => {
+            rewardTouched.current = true
+            setReward(v)
+          }}
+          usd={usd(reward, price)}
+        />
       </div>
       <Button type="submit" size="xl" className="w-full text-white" disabled={!title}>
         {short > 0 ? "Add sats and post job" : "Post job"}
@@ -375,6 +397,11 @@ export function FirstJobStep({
         <p className="text-center text-phi-sm text-muted-foreground">
           You have {balance.toLocaleString()} sats. You&apos;ll add {short.toLocaleString()} to post it.
         </p>
+      )}
+      {onLater && (
+        <Button type="button" size="xl" variant="outline" className="w-full" onClick={onLater}>
+          Later
+        </Button>
       )}
     </form>
   )

@@ -8,6 +8,8 @@
  *  - help: still nothing after a while: what each pet screen means.
  * Over the code step, a confirm replaces it when the account already has a
  * different pet (register answered 409 HAS_PET): each account has one pet.
+ * It names whose pet it is. If that pet hasn't checked in for a while it's
+ * most likely this same pet, wiped, so it offers to set it up again as it was.
  *
  * "Online" comes from /api/device/nearby, which says whether an unpaired pet
  * called in from this phone's own network (lib/pet-sightings.ts). It's only a
@@ -52,7 +54,10 @@ export function ConnectPetSheet({
   isConnecting,
   codeError,
   replacePetName,
+  replaceWhose,
+  replaceQuietSince,
   onConfirmReplace,
+  onSetUpAgain,
   onCancelReplace,
   startOnCode = false,
 }: {
@@ -69,7 +74,13 @@ export function ConnectPetSheet({
   codeError?: string | null
   /** Set when the account already has this other pet: ask before replacing it */
   replacePetName?: string | null
+  /** Whose that pet is (a kid's first name), or null for the signed-in account */
+  replaceWhose?: string | null
+  /** When that pet last checked in (e.g. "Dec 3"), if it's been quiet a while */
+  replaceQuietSince?: string | null
   onConfirmReplace?: () => void
+  /** Pair this pet as the quiet one again (its old name and animal) */
+  onSetUpAgain?: () => void
   onCancelReplace?: () => void
   /** The opener already saw the pet online: open straight on the code step */
   startOnCode?: boolean
@@ -129,6 +140,16 @@ export function ConnectPetSheet({
   const complete = code.length === PAIRING_CODE_LENGTH
   const confirming = stage === "code" && !!replacePetName
   const newName = petName.trim() || "your new pet"
+  // The quiet pet is probably this one, wiped: offer to set it up again
+  const again = confirming && !!replaceQuietSince && !!onSetUpAgain
+  // Already named the same: setting it up again is the only choice needed
+  const sameName = !!replacePetName && newName.toLowerCase() === replacePetName.toLowerCase()
+  const spinner = (label: string) => (
+    <span className="flex items-center gap-2">
+      <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+      {label}
+    </span>
+  )
 
   return (
     <BottomSheet open={open} onOpenChange={(o) => !isConnecting && onOpenChange(o)}>
@@ -166,11 +187,17 @@ export function ConnectPetSheet({
             </div>
             <div>
               <BottomSheetTitle className="text-xl font-bold">
-                {confirming ? `Replace ${replacePetName} with ${newName}?` : stage === "code" ? (online ? `${petName || "Your pet"} is online` : `Connect ${petName || "your pet"}`) : stage === "help" ? `Still waiting for ${name}` : `Get ${name} online`}
+                {again
+                  ? `Setting ${replacePetName} up again?`
+                  : confirming
+                    ? `${replaceWhose || "You"} already ${replaceWhose ? "has" : "have"} ${replacePetName}`
+                    : stage === "code" ? (online ? `${petName || "Your pet"} is online` : `Connect ${petName || "your pet"}`) : stage === "help" ? `Still waiting for ${name}` : `Get ${name} online`}
               </BottomSheetTitle>
               <BottomSheetDescription className="mt-1 text-phi-sm text-muted-foreground">
-                {confirming
-                  ? `Each account has one pet. ${replacePetName} will go back to its setup screen.`
+                {again
+                  ? `${replaceWhose ? `${replaceWhose}'s pet ` : ""}${replacePetName} hasn't checked in since ${replaceQuietSince}.`
+                  : confirming
+                  ? `Replace it with ${newName}? ${replacePetName} will go back to its setup screen.`
                   : stage === "code"
                   ? `Enter the code on ${name}'s screen.`
                   : stage === "help"
@@ -239,17 +266,24 @@ export function ConnectPetSheet({
             </>
           )}
 
-          {confirming ? (
+          {again ? (
+            <div className="space-y-phi-2">
+              <Button size="xl" onClick={onSetUpAgain} disabled={isConnecting} className="w-full text-white">
+                {isConnecting ? spinner("Connecting...") : `Set up ${replacePetName} again`}
+              </Button>
+              {!sameName && (
+                <Button size="xl" variant="outline" onClick={onConfirmReplace} disabled={isConnecting} className="w-full">
+                  {`Replace with ${newName}`}
+                </Button>
+              )}
+              <Button variant="ghost" onClick={onCancelReplace} disabled={isConnecting} className="mx-auto flex text-muted-foreground">
+                Cancel
+              </Button>
+            </div>
+          ) : confirming ? (
             <div className="space-y-phi-2">
               <Button size="xl" onClick={onConfirmReplace} disabled={isConnecting} className="w-full text-white">
-                {isConnecting ? (
-                  <span className="flex items-center gap-2">
-                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                    Replacing...
-                  </span>
-                ) : (
-                  "Replace"
-                )}
+                {isConnecting ? spinner("Replacing...") : `Replace with ${newName}`}
               </Button>
               <Button size="xl" variant="outline" onClick={onCancelReplace} disabled={isConnecting} className="w-full">
                 Cancel

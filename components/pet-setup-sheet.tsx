@@ -21,7 +21,7 @@ import { toast } from "@/components/ui/toast"
 import { PetIcon } from "@/components/icons/pet-icon"
 import { useAuth } from "@/components/auth-provider"
 import { ConnectPetSheet, PAIRING_CODE_LENGTH, cleanPairingCode } from "@/components/connect-pet-sheet"
-import { PET_TYPES, type PetType } from "@/lib/pet-types"
+import { PET_TYPES, isPetType, type PetType } from "@/lib/pet-types"
 import { SATOSHI_PET_STORE_URL } from "@/lib/pet-order-constants"
 import { cn } from "@/lib/utils"
 import { FirstJobStep } from "@/components/first-job-step"
@@ -39,8 +39,29 @@ const TITLES: Record<Step, string> = {
   job: "Their first job",
 }
 
-/** Whose pet it becomes: the signed-in account, a kid already linked, or a new kid */
-type Owner = { kind: "me" } | { kind: "kid"; id: string; name: string } | { kind: "new" }
+/** Whose pet it becomes: the signed-in account, a kid already linked, a new
+ * kid, or nobody picked yet (no obvious default: they must tap someone) */
+type Owner = { kind: "me" } | { kind: "kid"; id: string; name: string } | { kind: "new" } | { kind: "none" }
+
+/** A kid's current pet, as shown under their name ("Has Skippy") */
+type KidPet = { name: string }
+
+/** The pet an account already has, from register's 409 HAS_PET */
+type ReplaceAsk = { petName: string; petType: string | null; lastSeenAt: string | null; whose: string | null }
+
+// A pet that hasn't checked in for this long is probably off, or this same
+// pet wiped and being set up again
+const QUIET_PET_MS = 60 * 60 * 1000
+// After this long hatching, the parent can move on (the pet hatches when it's back)
+const HATCH_MOVE_ON_SECS = 60
+
+/** "Dec 3", or the time if it was today */
+function lastSeenLabel(iso: string) {
+  const d = new Date(iso)
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    : d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+}
 
 // A new kid's picture, from the same gallery as Family > Add kid, matched to
 // the pet where there's one that fits
@@ -317,7 +338,11 @@ export function PetSetupSheet({
   const [showPair, setShowPair] = useState(false)
   const [isConnecting, setIsConnecting] = useState(false)
   const [codeError, setCodeError] = useState<string | null>(null)
-  const [replacePetName, setReplacePetName] = useState<string | null>(null)
+  const [replaceAsk, setReplaceAsk] = useState<ReplaceAsk | null>(null)
+  // Each kid's pet, so the list can say who has one (and not default to them).
+  // Only from /api/device/list, which checks the kid is this parent's.
+  const [kidPets, setKidPets] = useState<Record<string, KidPet | null>>({})
+  const [petsChecked, setPetsChecked] = useState(false)
   const autoOpenedPair = useRef(false)
   // "Pair my pet" looks for the pet for a moment first (button spinning), so
   // a pet that's already online opens straight on the code instead of
@@ -339,11 +364,11 @@ export function PetSetupSheet({
     setPetType("cat")
     setPetName("")
     setCode(pairCode ? cleanPairingCode(pairCode) : "")
-    setOwner({ kind: "me" })
+    setOwner(asksWho ? { kind: "none" } : { kind: "me" })
     setKidName("")
     setPairedFor(null)
     setCodeError(null)
-    setReplacePetName(null)
+    setReplaceAsk(null)
     setMoreJobs(false)
     autoOpenedPair.current = false
     pickedFor.current = false
@@ -371,16 +396,55 @@ export function PetSetupSheet({
     }
   }, [open, asksWho])
 
-  // Never a parent by default: the kid being viewed, else the first kid,
-  // else a new kid. Follows the list as it loads, until they tap someone.
-  const defaultKidId = (kids.find((k) => k.id === forUserId) || kids[0])?.id ?? null
+  // Each kid's pet, once the kids are known
+  const kidIdsKey = parentIds === null ? null : kids.map((k) => k.id).join(",")
+  useEffect(() => {
+    if (!open || !asksWho || kidIdsKey === null) return
+    const ids = kidIdsKey ? kidIdsKey.split(",") : []
+    let live = true
+    setPetsChecked(false)
+    if (!ids.length) {
+      setPetsChecked(true)
+      return
+    }
+    // A slow answer doesn't hold the default up for long
+    const giveUp = setTimeout(() => live && setPetsChecked(true), 4000)
+    Promise.all(
+      ids.map(async (id): Promise<[string, KidPet | null]> => {
+        try {
+          const res = await fetch(`/api/device/list?activeUserId=${encodeURIComponent(id)}`, { cache: "no-store" })
+          const json = res.ok ? await res.json() : null
+          const pet = ((json?.devices || []) as Array<{ pet_name?: string | null }>).find((d) => d?.pet_name)
+          return [id, pet?.pet_name ? { name: pet.pet_name } : null]
+        } catch {
+          return [id, null]
+        }
+      }),
+    ).then((entries) => {
+      if (!live) return
+      setKidPets(Object.fromEntries(entries))
+      setPetsChecked(true)
+    })
+    return () => {
+      live = false
+      clearTimeout(giveUp)
+    }
+  }, [open, asksWho, kidIdsKey])
+
+  // Never a parent by default: the kid being viewed; else the one kid
+  // without a pet; with no kids, a new kid; otherwise nobody, so they tap
+  // who it's for. Follows the list as it loads, until they tap someone.
+  const viewedKid = kids.find((k) => k.id === forUserId)
+  const petless = kids.filter((k) => !kidPets[k.id])
+  const defaultKid = viewedKid || (petsChecked && petless.length === 1 ? petless[0] : undefined)
+  const defaultKey = defaultKid ? defaultKid.id : kids.length ? "none" : "new"
   useEffect(() => {
     // Only on this step: once they've moved on, who it's for is settled
     if (!open || !asksWho || step !== "who" || pickedFor.current || parentIds === null) return
-    const kid = kids.find((k) => k.id === defaultKidId)
-    setOwner(kid ? { kind: "kid", id: kid.id, name: kid.name || kid.username || "" } : { kind: "new" })
+    const kid = kids.find((k) => k.id === defaultKey)
+    setOwner(kid ? { kind: "kid", id: kid.id, name: kid.name || kid.username || "" } : defaultKey === "new" ? { kind: "new" } : { kind: "none" })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, asksWho, defaultKidId, parentIds, step])
+  }, [open, asksWho, defaultKey, parentIds, step])
 
   const PET_CHECK_MS = 1500
   const openPair = async () => {
@@ -467,6 +531,7 @@ export function PetSetupSheet({
   /** The account the pet goes to (making the new kid first if need be), or null */
   const resolveOwner = async (): Promise<{ id: string; name: string | null } | null> => {
     if (!asksWho) return { id: activeUserId || user?.id || "", name: null }
+    if (owner.kind === "none") return null
     if (owner.kind === "me") return { id: user?.id || "", name: null }
     if (owner.kind === "kid") return { id: owner.id, name: owner.name }
     const name = kidName.trim()
@@ -487,8 +552,11 @@ export function PetSetupSheet({
     return { id, name }
   }
 
-  const connect = async (replace = false) => {
-    if (code.length !== PAIRING_CODE_LENGTH || !petName.trim()) return
+  /** Pair the pet; `as` pairs it under another name and animal (setting a quiet pet up again) */
+  const connect = async (replace = false, as?: { name: string; type: PetType }) => {
+    const name = (as?.name ?? petName).trim()
+    const type = as?.type ?? petType
+    if (code.length !== PAIRING_CODE_LENGTH || !name) return
     // Whose pet this becomes isn't known until a restored "viewing as"
     // account is verified
     if (user && !accountResolved) {
@@ -499,10 +567,12 @@ export function PetSetupSheet({
     setCodeError(null)
     // Hatching a kid's pet from its QR code: go straight to the egg while the
     // pairing is sent, rather than leave the button spinning. If it fails,
-    // it's back to the name step with the reason.
+    // it's back to the name step with the reason. Not for a kid who already
+    // has a pet: that asks about replacing it first, so the egg would only
+    // flash and go.
     const hatchFor =
       pairCode && !showPair && asksWho
-        ? owner.kind === "kid" ? owner.name : owner.kind === "new" ? kidName.trim() : null
+        ? owner.kind === "kid" ? (kidPets[owner.id] ? null : owner.name) : owner.kind === "new" ? kidName.trim() : null
         : null
     const early = !!hatchFor
     if (early) {
@@ -515,12 +585,11 @@ export function PetSetupSheet({
     }
     let paired = false
     let target: { id: string; name?: string | null } | null | undefined
-    const name = petName.trim()
     const startedAt = Date.now()
     const onRegistered = (result: { deviceId?: string; pairedAt?: string; message?: string }) => {
       if (!target) return
       paired = true
-      setReplacePetName(null)
+      setReplaceAsk(null)
       setShowPair(false)
       setCodeError(null)
       onPaired()
@@ -594,7 +663,7 @@ export function PetSetupSheet({
           body: JSON.stringify({
             deviceCode: code.toUpperCase(),
             petName: name,
-            petType,
+            petType: type,
             targetUserId: target.id,
             replace,
           }),
@@ -607,15 +676,25 @@ export function PetSetupSheet({
       if (result.success) {
         onRegistered(result)
       } else if (response.status === 409 && result.code === "HAS_PET") {
-        // Each account has one pet: confirm before replacing it
-        setReplacePetName(result.existingPetName || "your current pet")
+        // Each account has one pet: confirm before replacing it, saying whose
+        const whose = target.name
+          ? firstName(target.name)
+          : !asksWho
+            ? firstName(linked.find((a) => a.id === target?.id)?.name) || null
+            : null
+        setReplaceAsk({
+          petName: result.existingPetName || "your current pet",
+          petType: typeof result.existingPetType === "string" ? result.existingPetType : null,
+          lastSeenAt: typeof result.existingLastSeenAt === "string" ? result.existingLastSeenAt : null,
+          whose,
+        })
         if (pairCode) {
           setPetSeen(true)
           setShowPair(true)
         }
       } else if (response.status === 400 || response.status === 409) {
         // Wrong code, or a pet that's someone else's: say so under the field
-        setReplacePetName(null)
+        setReplaceAsk(null)
         setCodeError(
           pairCode && result.code === "CODE_NOT_SEEN"
             ? "Your pet may have fallen asleep. Press its button to wake it, then tap Connect."
@@ -626,7 +705,7 @@ export function PetSetupSheet({
           setShowPair(true)
         }
       } else if (!(await pairedAnyway())) {
-        setReplacePetName(null)
+        setReplaceAsk(null)
         toast.error("Couldn't connect", { description: result.error })
       }
     } catch {
@@ -651,7 +730,7 @@ export function PetSetupSheet({
               ? "name"
               : undefined
   // Not while the list is still loading: nobody has been shown to pick
-  const whoReady = parentIds !== null && (owner.kind !== "new" || kidName.trim().length > 0)
+  const whoReady = parentIds !== null && owner.kind !== "none" && (owner.kind !== "new" || kidName.trim().length > 0)
   const next = () => {
     if (step === "intro") setStep(asksWho ? "who" : "choose")
     else if (step === "who") setStep("choose")
@@ -660,6 +739,11 @@ export function PetSetupSheet({
     else setStep("pair")
   }
   const forName = owner.kind === "kid" ? firstName(owner.name) : owner.kind === "new" ? firstName(kidName) : ""
+  // Paired, but the pet hasn't hatched in a minute (off, or out of Wi-Fi):
+  // the parent can move on
+  const hatchSlow = step === "done" && !hatched && !!pairedDevice && !!pairedKidId && hatchSecs >= HATCH_MOVE_ON_SECS
+  const replaceQuietSince =
+    replaceAsk?.lastSeenAt && Date.now() - Date.parse(replaceAsk.lastSeenAt) > QUIET_PET_MS ? lastSeenLabel(replaceAsk.lastSeenAt) : null
 
   return (
     <>
@@ -737,20 +821,29 @@ export function PetSetupSheet({
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
             )}
+            {/* No kids here yet: they may be on the other parent's account.
+                Joining that family brings them in, instead of a second copy. */}
+            {step === "who" && parentIds !== null && !kids.length && (
+              <p className="-mb-phi-3 text-phi-sm text-muted-foreground">
+                Is your kid already on Ganamos with another parent? Ask them for the family invite link first.
+              </p>
+            )}
             {step === "who" && parentIds !== null && (
               <div role="radiogroup" aria-label="Who's this pet for?" className="space-y-phi-2">
                 {[
                   ...kids.map((k) => ({
                     key: k.id,
                     label: firstName(k.name) || k.username || "Kid",
+                    pet: kidPets[k.id]?.name ?? null,
                     avatar: k.avatar_url ?? null,
                     pick: { kind: "kid", id: k.id, name: k.name || k.username || "" } as Owner,
                   })),
-                  { key: "new", label: kids.length ? "Another kid" : "My kid", avatar: null, pick: { kind: "new" } as Owner },
-                  { key: "me", label: "Me", avatar: profile?.avatar_url ?? null, pick: { kind: "me" } as Owner },
+                  { key: "new", label: kids.length ? "Another kid" : "My kid", pet: null, avatar: null, pick: { kind: "new" } as Owner },
+                  { key: "me", label: "Me", pet: null, avatar: profile?.avatar_url ?? null, pick: { kind: "me" } as Owner },
                   ...otherParents.map((k) => ({
                     key: k.id,
                     label: firstName(k.name) || k.username || "Parent",
+                    pet: null,
                     avatar: k.avatar_url ?? null,
                     pick: { kind: "kid", id: k.id, name: k.name || k.username || "" } as Owner,
                   })),
@@ -785,7 +878,10 @@ export function PetSetupSheet({
                             </AvatarFallback>
                           </Avatar>
                         )}
-                        {o.label}
+                        <span className="flex flex-col">
+                          {o.label}
+                          {o.pet && <span className="text-phi-sm text-muted-foreground">Has {o.pet}</span>}
+                        </span>
                       </span>
                       {on && <Check className="h-5 w-5 text-purple-600 dark:text-purple-300" aria-hidden="true" />}
                     </button>
@@ -827,9 +923,9 @@ export function PetSetupSheet({
                   <div>
                     <p className="text-xl font-semibold">{petName} is hatching on {pairedFor}&apos;s pet<WaitingDots /></p>
                     <p className="mt-1 text-phi-sm text-muted-foreground">
-                      {hatchSecs < 120
-                        ? "This can take a minute or two."
-                        : "Still waiting for the pet. Make sure it's on and connected to Wi-Fi."}
+                      {hatchSlow
+                        ? `${petName} is connected to ${pairedFor}. It'll hatch as soon as the pet is back online.`
+                        : "This can take a minute or two."}
                     </p>
                   </div>
                 )}
@@ -842,6 +938,7 @@ export function PetSetupSheet({
                 kidName={pairedFor || "your kid"}
                 petName={petName}
                 onDone={() => onOpenChange(false)}
+                onLater={() => onOpenChange(false)}
                 onAnother={() => setMoreJobs(true)}
               />
             )}
@@ -929,7 +1026,7 @@ export function PetSetupSheet({
 
           {/* Docked: the step's main action, always in reach */}
           {/* While the egg is still hatching there's nothing to do yet but wait */}
-          {step !== "name" && step !== "job" && !(step === "done" && !hatched) && (
+          {step !== "name" && step !== "job" && !(step === "done" && !hatched && !hatchSlow) && (
             <div
               className={cn(
                 "shrink-0 space-y-phi-3 bg-background px-5 pb-phi-5 pt-phi-3",
@@ -943,6 +1040,12 @@ export function PetSetupSheet({
                   <Button size="xl" variant="outline" className="spark-border relative w-full" onClick={() => setStep("job")}>
                     Give {pairedFor} a job
                   </Button>
+                  {/* Still waiting on the pet: they needn't stay to watch */}
+                  {!hatched && (
+                    <Button size="xl" variant="outline" className="w-full" onClick={() => onOpenChange(false)}>
+                      Done
+                    </Button>
+                  )}
                 </>
               ) : step === "pair" ? (
                 <>
@@ -977,7 +1080,7 @@ export function PetSetupSheet({
         onOpenChange={(o) => {
           setShowPair(o)
           if (!o) {
-            setReplacePetName(null)
+            setReplaceAsk(null)
             setCodeError(null)
           }
         }}
@@ -991,9 +1094,25 @@ export function PetSetupSheet({
         onConnect={() => connect()}
         isConnecting={isConnecting}
         codeError={codeError}
-        replacePetName={replacePetName}
+        replacePetName={replaceAsk?.petName ?? null}
+        replaceWhose={replaceAsk?.whose ?? null}
+        replaceQuietSince={replaceQuietSince}
         onConfirmReplace={() => connect(true)}
-        onCancelReplace={() => setReplacePetName(null)}
+        onSetUpAgain={() => {
+          if (!replaceAsk) return
+          // Same pet, wiped: keep its name and animal
+          const again = { name: replaceAsk.petName, type: isPetType(replaceAsk.petType) ? replaceAsk.petType : petType }
+          setPetName(again.name)
+          setPetType(again.type)
+          void connect(true, again)
+        }}
+        onCancelReplace={() => {
+          // Not replacing: back to choosing who it's for
+          setReplaceAsk(null)
+          setCodeError(null)
+          setShowPair(false)
+          if (asksWho) setStep("who")
+        }}
         startOnCode={petSeen}
       />
     </>
