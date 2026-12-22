@@ -208,7 +208,7 @@ describe('sign up', () => {
     at('/auth/register?redirect=%2Fpet%2FAB12CD')
     auth.current.signUpWithEmail.mockResolvedValue({ session: null, alreadyRegistered: true })
     await signUp()
-    expect(await screen.findByText(/you already have an account with mom@example.com/i)).toBeInTheDocument()
+    expect(await screen.findByText(/mom@example.com already has an account/i)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/auth/login?redirect=%2Fpet%2FAB12CD')
     expect(screen.getByRole('link', { name: 'Reset password' })).toHaveAttribute(
       'href',

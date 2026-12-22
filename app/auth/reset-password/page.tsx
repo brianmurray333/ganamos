@@ -193,7 +193,7 @@ function ResetPasswordContent() {
 
       setResetComplete(true)
       toast.success("Password updated!", {
-        description: "Your password has been successfully changed.",
+        description: "Password changed.",
       })
 
       // Back to where they were headed (or home) after a short delay
@@ -320,7 +320,7 @@ function ResetPasswordContent() {
               </div>
               <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Password updated!</h2>
               <p className="text-gray-600 dark:text-gray-400">
-                Your password has been successfully changed. {redirect === "/" ? "Redirecting you to the dashboard..." : "Taking you back..."}
+                Password changed.
               </p>
             </div>
 

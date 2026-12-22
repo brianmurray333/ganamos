@@ -58,14 +58,14 @@ describe('/pet/CODE', () => {
     expect(replace).not.toHaveBeenCalled()
   })
 
-  it('signed out, leads with Sign in (so families don\'t make a second account) and comes back here', () => {
+  it('signed out, offers Create account and "Have a Ganamos account? Sign in", both coming back here', () => {
     auth.current = { user: null, sessionLoaded: true, accountResolved: true, activeUserId: null, resetToMainAccount: vi.fn() }
     render(<PetCodePage />)
     const links = screen.getAllByRole('link')
-    expect(links.map((a) => a.textContent)).toEqual(['Sign in', 'Create account'])
-    expect(links[0]).toHaveAttribute('href', '/auth/login?redirect=%2Fpet%2FAB12CD')
-    expect(links[1]).toHaveAttribute('href', '/auth/register?redirect=%2Fpet%2FAB12CD')
-    expect(screen.getByText(/sign in here with the same account/i)).toBeInTheDocument()
+    expect(links.map((a) => a.textContent)).toEqual(['Create account', 'Sign in'])
+    expect(links[0]).toHaveAttribute('href', '/auth/register?redirect=%2Fpet%2FAB12CD')
+    expect(links[1]).toHaveAttribute('href', '/auth/login?redirect=%2Fpet%2FAB12CD')
+    expect(screen.getByText(/have a ganamos account\?/i)).toBeInTheDocument()
     expect(replace).not.toHaveBeenCalled()
   })
 })

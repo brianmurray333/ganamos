@@ -69,21 +69,20 @@ export default function PetCodePage() {
         <div>
           <h1 className="text-xl font-bold">Let&apos;s hatch your pet</h1>
           <p className="mt-1 text-phi-sm text-muted-foreground">
-            Sign in to Ganamos, or make a free account. Your kid earns bitcoin by doing jobs you post, and their pet
-            lights up when they do. You&apos;ll come straight back here.
+            Your kid earns bitcoin by doing jobs.
           </p>
         </div>
       </div>
       <div className="space-y-phi-2">
-        {/* Sign in first: most families already have an account, and a second one would hide their kids */}
         <Button asChild size="xl" className="w-full text-white">
-          <a href={auth("/auth/login")}>Sign in</a>
-        </Button>
-        <Button asChild size="xl" variant="outline" className="w-full">
           <a href={auth("/auth/register")}>Create account</a>
         </Button>
-        <p className="text-center text-phi-sm text-muted-foreground">
-          Already use the Ganamos app? Sign in here with the same account.
+        {/* Most families already have an account (a second one would hide their kids) */}
+        <p className="text-center text-phi-base">
+          Have a Ganamos account?{" "}
+          <a href={auth("/auth/login")} className="font-semibold text-primary underline-offset-4 hover:underline">
+            Sign in
+          </a>
         </p>
       </div>
     </div>

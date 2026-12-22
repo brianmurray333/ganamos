@@ -174,8 +174,7 @@ export default function RegisterPage() {
             <form onSubmit={handleEmailSignUp} className="space-y-4">
               {existingAccount && (
                 <div role="alert" className="rounded-md border border-green-600/30 bg-green-50 p-4 text-sm dark:bg-green-900/20">
-                  <p className="font-medium">You already have an account with {email}.</p>
-                  <p className="mt-1 text-muted-foreground">Sign in to it instead, or reset your password if you forgot it.</p>
+                  <p className="font-medium">{email} already has an account.</p>
                   <div className="mt-3 flex gap-2">
                     <Button asChild size="sm" className="flex-1">
                       <Link href={withRedirect("/auth/login")}>Sign in</Link>
