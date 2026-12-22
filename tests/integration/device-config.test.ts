@@ -26,6 +26,14 @@ function createConfigRequest(params: { deviceId?: string; pairingCode?: string }
   return new NextRequest(url, { method: 'GET' })
 }
 
+/** A fresh 6-character code, like the ones pets show */
+function uniqueCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  let s = ''
+  for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)]
+  return s
+}
+
 // Mock rate limiter to control test behavior
 const rateLimitState = {
   allowed: true,
@@ -118,7 +126,7 @@ describe('GET /api/device/config', () => {
   describe('Device Authentication with pairingCode', () => {
     it('should return device configuration when authenticated with valid pairingCode', async () => {
       const { id: userId } = await seedUser({ balance: 25000, petCoins: 50 })
-      const pairingCode = `TEST-${Date.now()}`
+      const pairingCode = uniqueCode()
       await seedDevice(userId, {
         status: 'paired',
         petName: 'Buddy',
@@ -146,6 +154,45 @@ describe('GET /api/device/config', () => {
       const data = await response.json()
       expect(data.success).toBe(false)
       expect(data.error).toBe('Device not found or not paired')
+    })
+  })
+
+  describe('One-shot pairing code', () => {
+    const stored = async (id: string) =>
+      (await getServiceClient().from('devices').select('pairing_code').eq('id', id).single()).data?.pairing_code as string
+
+    it('works alone until the pet asks by its device id, then never again', async () => {
+      const { id: userId } = await seedUser()
+      const code = uniqueCode()
+      const device = await seedDevice(userId, { status: 'paired', pairingCode: code })
+
+      // Just paired: the pet asks with its code and learns its id (and may ask again)
+      for (let i = 0; i < 2; i++) {
+        const res = await GET(createConfigRequest({ pairingCode: code }))
+        expect(res.status).toBe(200)
+        expect((await res.json()).config.deviceId).toBe(device.id)
+      }
+      expect(await stored(device.id)).toBe(code)
+
+      // The pet uses its id: the code is used up
+      expect((await GET(createConfigRequest({ deviceId: device.id, pairingCode: code }))).status).toBe(200)
+      expect(await stored(device.id)).toMatch(/^LINK-[0-9a-f]{64}$/)
+
+      // The bare code now finds nothing; the id still works
+      const res = await GET(createConfigRequest({ pairingCode: code }))
+      expect(res.status).toBe(404)
+      expect(JSON.stringify(await res.json())).not.toContain(device.id)
+      expect((await GET(createConfigRequest({ deviceId: device.id }))).status).toBe(200)
+    })
+
+    it("a stored LINK-/USED- value can't be used as a code", async () => {
+      const { id: userId } = await seedUser()
+      const code = uniqueCode()
+      const device = await seedDevice(userId, { status: 'paired', pairingCode: code })
+      await GET(createConfigRequest({ deviceId: device.id }))
+      const link = await stored(device.id)
+      expect(link).toMatch(/^LINK-/)
+      expect((await GET(createConfigRequest({ pairingCode: link }))).status).toBe(404)
     })
   })
 
@@ -572,7 +619,7 @@ describe('GET /api/device/config', () => {
       const { checkRateLimit } = await import('@/lib/rate-limiter')
       
       const { id: userId } = await seedUser()
-      const pairingCode = `CODE-${Date.now()}`
+      const pairingCode = uniqueCode()
       await seedDevice(userId, { status: 'paired', pairingCode })
 
       const request = createConfigRequest({ pairingCode })

@@ -105,8 +105,10 @@ describe('game rooms: authentication', () => {
     const mine = randomBytes(32).toString('hex')
     const thief = randomBytes(32).toString('hex')
 
-    // Old firmware doesn't claim: nothing stored
+    // Old firmware doesn't claim: nothing stored. Having used its id, the
+    // pet's code no longer works alone, but stays good for linking with it
     expect((await fetchConfig({ 'X-Device-Id': device.id })).gameSecretAccepted).toBeUndefined()
+    expect((await queryOne<{ pairing_code: string }>(`SELECT pairing_code FROM devices WHERE id = $1`, [device.id])).pairing_code).toMatch(/^LINK-/)
     // The device id alone can't set the first secret
     expect((await fetchConfig({ 'X-Device-Id': device.id, 'X-Game-Secret-Claim': thief })).gameSecretAccepted).toBe(false)
     // Nor can a wrong pairing code

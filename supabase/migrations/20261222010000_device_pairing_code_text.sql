@@ -1,0 +1,11 @@
+-- A pet's pairing code is one-shot (app/api/device/config/route.ts): once the
+-- pet has used its device id, the stored code is replaced by
+--   LINK-<sha256 of device id and code>  (the bare code finds nothing; the pet
+--                                          can still link its game secret), or
+--   USED-<random>                         (after the game secret is linked).
+-- In production the column was VARCHAR(6), so neither fitted and every such
+-- update failed: paired pets' codes stayed usable on their own. Widen it.
+--
+-- VARCHAR -> TEXT needs no table rewrite, and the unique and lookup indexes
+-- on pairing_code are kept.
+ALTER TABLE public.devices ALTER COLUMN pairing_code TYPE TEXT;

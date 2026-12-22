@@ -1,4 +1,4 @@
-import { claimGameSecret, consumedPairingCode } from "@/lib/game-rooms"
+import { claimGameSecret, consumedPairingCode, isLivePairingCode, isOwnerLinkCode, linkedPairingCode } from "@/lib/game-rooms"
 import { familyGameLimitFor, gameDayFor, isUsableGameDay } from "@/lib/game-time"
 import { quietHoursFor } from "@/lib/quiet-hours"
 import { getWornItem } from "@/lib/pet-shop/device"
@@ -72,8 +72,13 @@ export async function GET(request: NextRequest) {
 
     if (deviceId) {
       deviceQuery = deviceQuery.eq("id", deviceId)
-    } else {
+    } else if (isLivePairingCode(pairingCode)) {
+      // Only a code the pet still shows: once the pet has used its device id
+      // the stored code is used up (see below), so the code alone finds nothing
       deviceQuery = deviceQuery.eq("pairing_code", pairingCode)
+    } else {
+      // Not a code a pet shows (nor a stored LINK-/USED- value): nothing to find
+      return NextResponse.json({ success: false, error: "Device not found or not paired", scanned: false }, { status: 404 })
     }
 
     const { data: device, error: deviceError } = await deviceQuery.single()
@@ -222,20 +227,6 @@ export async function GET(request: NextRequest) {
 
     const syncStartedAt = new Date().toISOString()
     
-    // If authenticated with pairingCode, make it one-shot by clearing it now
-    if (!deviceId && pairingCode) {
-      const { error: clearPairingError } = await supabase
-        .from("devices")
-        .update({ pairing_code: null, updated_at: new Date().toISOString() })
-        .eq("id", device.id)
-        .eq("pairing_code", pairingCode)
-      if (clearPairingError) {
-        console.warn("[Device Config] Failed to clear pairing code (one-shot):", clearPairingError)
-      } else {
-        console.log("[Device Config] Pairing code consumed (one-shot) for device", maskDeviceId(device.id))
-      }
-    }
-
     // Get the last transaction message and determine notification type
     let lastMessage = ""
     let lastMessageType = "" // "fix" for fix rewards, "transfer" for internal transfers
@@ -554,17 +545,35 @@ export async function GET(request: NextRequest) {
     // code the owner entered in the app (stored on the device row). That code
     // is then used up. Otherwise only a repeat of the stored secret is accepted.
     let gameSecretAccepted: boolean | undefined
+    let linkedNow = false
     const claim = request.headers.get("x-game-secret-claim")?.trim().toLowerCase()
     if (claim) {
-      const storedCode = typeof device.pairing_code === "string" ? device.pairing_code.toUpperCase() : ""
-      const ownerLinked = !!deviceId && !!pairingCode && storedCode.length === 6 && storedCode === pairingCode
+      const ownerLinked = !!deviceId && isOwnerLinkCode(device.pairing_code, device.id, pairingCode)
       gameSecretAccepted = await claimGameSecret(supabase, device.id, claim, { ownerLinked })
-      if (ownerLinked && gameSecretAccepted) {
-        await supabase
+      linkedNow = ownerLinked && gameSecretAccepted
+    }
+
+    // The pairing code is one-shot. Until the pet first asks by its device id
+    // the code alone still works (the pet learns its id from that answer, and
+    // may need to ask again if the answer was lost). Once it has used its id:
+    // - a game secret just linked with the code: the code is used up for good
+    // - otherwise it's stored hashed with the id, so the bare code finds
+    //   nothing but this pet can still link its game secret with it later
+    // (Before migration 20261222010000 the column only fits 6 characters and
+    // these updates fail, leaving things as they were.)
+    if (deviceId) {
+      const next = linkedNow
+        ? consumedPairingCode()
+        : isLivePairingCode(device.pairing_code)
+          ? linkedPairingCode(device.id, device.pairing_code)
+          : null
+      if (next) {
+        const { error: consumeError } = await supabase
           .from("devices")
-          .update({ pairing_code: consumedPairingCode() })
+          .update({ pairing_code: next })
           .eq("id", device.id)
           .eq("pairing_code", device.pairing_code)
+        if (consumeError) console.warn("[Device Config] Could not use up the pairing code:", consumeError.message)
       }
     }
 
