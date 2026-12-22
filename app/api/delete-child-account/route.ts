@@ -3,6 +3,7 @@ import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { removeKidAccount } from "@/lib/remove-kid"
+import { checkRateLimit } from "@/lib/rate-limiter"
 
 export async function POST(request: Request) {
   try {
@@ -25,6 +26,8 @@ export async function POST(request: Request) {
     }
 
     const userId = session.user.id
+    const limit = checkRateLimit(`delete-child-account:${userId}`, { windowMs: 60_000, maxRequests: 10 })
+    if (!limit.allowed) return NextResponse.json({ error: "Too many requests" }, { status: 429 })
 
     // Check if the child account belongs to this user
     const { data: connectionData, error: connectionError } = await supabase

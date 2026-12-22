@@ -8,8 +8,9 @@ export type KidRemovalPreviewView = {
   kidName: string
   balance: number
   openJobs: number
+  givenJobs?: number
   petName: string | null
-  blocker: "payout_in_flight" | "fix_in_review" | null
+  blocker: "payout_in_flight" | "fix_in_review" | "reward_pending" | "not_active" | "negative_balance" | null
 }
 
 const sats = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "sat" : "sats"}`
@@ -25,8 +26,12 @@ export function kidRemovalLines(p: KidRemovalPreviewView): string[] {
   if (p.petName) lines.push(`Their pet ${p.petName} goes back to its setup screen.`)
   if (p.openJobs > 0) {
     lines.push(
-      `${p.openJobs === 1 ? "Their open job is" : `Their ${p.openJobs} open jobs are`} cancelled, and the sats go back to whoever posted ${p.openJobs === 1 ? "it" : "them"}.`,
+      `${p.openJobs === 1 ? "The job they posted is" : `The ${p.openJobs} jobs they posted are`} cancelled, and the sats go to you too.`,
     )
+  }
+  const given = p.givenJobs || 0
+  if (given > 0) {
+    lines.push(`${given === 1 ? "The job given to them stays" : `The ${given} jobs given to them stay`} posted for anyone in the family.`)
   }
   return lines
 }
@@ -35,6 +40,8 @@ export function kidRemovalLines(p: KidRemovalPreviewView): string[] {
 export function kidRemovalBlocker(p: KidRemovalPreviewView): string | null {
   if (p.blocker === "payout_in_flight") return `${p.kidName} has a withdrawal that hasn't finished yet. Try again once it's done.`
   if (p.blocker === "fix_in_review") return `${p.kidName} has a job waiting for review. Approve or reject it first.`
+  if (p.blocker === "reward_pending") return `${p.kidName} was just paid for a job and it hasn't gone through yet. Try again in a minute.`
+  if (p.blocker) return `${p.kidName}'s account can't be removed right now.`
   return null
 }
 

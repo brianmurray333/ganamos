@@ -17,11 +17,12 @@ describe('kid removal confirmation', () => {
       'Removing Toots deletes their account.',
       "Toots's 2,400 sats will go to you.",
       'Their pet Mooshoo goes back to its setup screen.',
-      'Their 2 open jobs are cancelled, and the sats go back to whoever posted them.',
+      'The 2 jobs they posted are cancelled, and the sats go to you too.',
     ])
-    expect(kidRemovalLines({ ...base, balance: 0, openJobs: 1 })).toEqual([
+    expect(kidRemovalLines({ ...base, balance: 0, openJobs: 1, givenJobs: 1 })).toEqual([
       'Removing Toots deletes their account.',
-      'Their open job is cancelled, and the sats go back to whoever posted it.',
+      'The job they posted is cancelled, and the sats go to you too.',
+      'The job given to them stays posted for anyone in the family.',
     ])
   })
 
@@ -37,6 +38,8 @@ describe('kid removal confirmation', () => {
       "Toots has a withdrawal that hasn't finished yet. Try again once it's done.",
     )
     expect(kidRemovalBlocker({ ...base, blocker: 'fix_in_review' })).toBe('Toots has a job waiting for review. Approve or reject it first.')
+    expect(kidRemovalBlocker({ ...base, blocker: 'reward_pending' })).toMatch(/just paid for a job/)
+    expect(kidRemovalBlocker({ ...base, blocker: 'not_active' })).toBe("Toots's account can't be removed right now.")
   })
 
   it('the toast after says how many sats moved', () => {

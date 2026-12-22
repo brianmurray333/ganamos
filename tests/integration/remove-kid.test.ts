@@ -109,26 +109,22 @@ describe('Removing a kid deletes their account', () => {
     expect(await queryDB('SELECT id FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, kid.id])).toHaveLength(0)
   })
 
-  it('cancels their open jobs and refunds whoever posted them', async () => {
+  it('a job someone else gave them stays posted, unassigned, with its reward', async () => {
     const { parent, kid } = await family()
     const postId = await fundedJobFor(parent.id, kid.id, 500)
     authState.userId = parent.id
 
     const res = await remove(kid.id)
     expect(res.status).toBe(200)
-    expect(await res.json()).toMatchObject({ moved: 2400, refundedJobs: 1 })
+    expect(await res.json()).toMatchObject({ moved: 2400, refundedJobs: 0 })
 
-    expect(await balanceOf(parent.id)).toBe(1000 + 500 + 2400)
-    const post = await queryOne<{ deleted_at: string | null; reward_refunded_at: string | null }>(
-      'SELECT deleted_at, reward_refunded_at FROM posts WHERE id = $1',
+    // Nothing refunded: the reward stays on the job
+    expect(await balanceOf(parent.id)).toBe(1000 + 2400)
+    const post = await queryOne<{ deleted_at: string | null; assigned_to: string | null; reward_refunded_at: string | null }>(
+      'SELECT deleted_at, assigned_to, reward_refunded_at FROM posts WHERE id = $1',
       [postId],
     )
-    expect(post!.deleted_at).not.toBeNull()
-    expect(post!.reward_refunded_at).not.toBeNull()
-    // Refunded exactly once, and never also swept from the kid
-    expect(
-      await queryDB(`SELECT amount FROM transactions WHERE user_id = $1 AND memo LIKE 'Refund:%'`, [parent.id]),
-    ).toEqual([{ amount: 500 }])
+    expect(post).toEqual({ deleted_at: null, assigned_to: null, reward_refunded_at: null })
   })
 
   it("the kid's own open job is refunded to them once and then swept, not paid twice", async () => {
@@ -210,7 +206,7 @@ describe('Removing a kid deletes their account', () => {
     expect(res.status).toBe(409)
     expect(await res.json()).toMatchObject({ code: 'payout_in_flight' })
     expect(await balanceOf(kid.id)).toBe(2400)
-    expect((await queryOne<{ deleted_at: string | null }>('SELECT deleted_at FROM posts WHERE id = $1', [postId]))!.deleted_at).toBeNull()
+    expect(await queryOne('SELECT deleted_at, assigned_to FROM posts WHERE id = $1', [postId])).toEqual({ deleted_at: null, assigned_to: kid.id })
   })
 
   it('the preview says what will happen', async () => {
@@ -225,7 +221,8 @@ describe('Removing a kid deletes their account', () => {
       kind: 'managed',
       kidName: 'Toots',
       balance: 2400,
-      openJobs: 1,
+      openJobs: 0,
+      givenJobs: 1,
       petName: 'Mooshoo',
       blocker: null,
     })
@@ -298,5 +295,126 @@ describe('Removing a kid deletes their account', () => {
     authState.userId = parent.id
 
     expect((await preview(adult.id)).status).toBe(403)
+  })
+
+  it('a reward paid after the kid was removed reaches the parent who removed them', async () => {
+    // Approving a fix and paying its reward are two steps: the removal can land in between
+    const { parent, kid } = await family()
+    const service = getServiceClient()
+    const { data: post } = await service
+      .from('posts')
+      .insert({ user_id: parent.id, title: 'Rake leaves', description: 'Rake leaves', reward: 400, fixed: false, under_review: false } as any)
+      .select('id')
+      .single()
+    const postId = (post as any).id as string
+    authState.userId = parent.id
+    expect((await remove(kid.id)).status).toBe(200)
+    expect(await balanceOf(parent.id)).toBe(1000 + 2400)
+
+    const { error } = await service.rpc('pay_fix_reward', { p_post_id: postId, p_fixer_id: kid.id, p_memo: 'Reward: Rake leaves' })
+    expect(error).toBeNull()
+    expect(await balanceOf(kid.id)).toBe(0)
+    expect(await balanceOf(parent.id)).toBe(1000 + 2400 + 400)
+  })
+
+  it("is refused while a reward they were just approved for hasn't been paid, before anything is touched", async () => {
+    const { parent, kid } = await family()
+    const service = getServiceClient()
+    await service
+      .from('posts')
+      .insert({ user_id: parent.id, title: 'Rake leaves', description: 'Rake leaves', reward: 400, fixed: true, fixed_by: kid.id, fixed_at: new Date().toISOString(), under_review: false } as any)
+    authState.userId = parent.id
+
+    const res = await remove(kid.id)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ code: 'reward_pending' })
+    expect(await balanceOf(kid.id)).toBe(2400)
+  })
+
+  it('a deposit paid to the kid after the removal reaches the parent who removed them', async () => {
+    const { parent, kid } = await family()
+    const service = getServiceClient()
+    const { data: tx } = await service
+      .from('transactions')
+      .insert({ user_id: kid.id, type: 'deposit', amount: 0, status: 'pending', memo: 'Deposit' })
+      .select('id')
+      .single()
+    authState.userId = parent.id
+    expect((await remove(kid.id)).status).toBe(200)
+
+    const { error } = await service.rpc('credit_deposit', { p_transaction_id: (tx as any).id, p_user_id: kid.id, p_amount: 55 })
+    expect(error).toBeNull()
+    expect(await balanceOf(kid.id)).toBe(0)
+    expect(await balanceOf(parent.id)).toBe(1000 + 2400 + 55)
+  })
+
+  it("sats can't be sent to a removed kid", async () => {
+    const { parent, kid } = await family()
+    const sender = await seedUser({ name: 'Out Sider', balance: 500 })
+    authState.userId = parent.id
+    expect((await remove(kid.id)).status).toBe(200)
+
+    const service = getServiceClient()
+    const senderTx = crypto.randomUUID()
+    const receiverTx = crypto.randomUUID()
+    await service.from('transactions').insert([
+      { id: senderTx, user_id: sender.id, type: 'internal', amount: -10, status: 'pending', memo: 'Transfer' },
+      { id: receiverTx, user_id: kid.id, type: 'internal', amount: 10, status: 'pending', memo: 'Transfer' },
+    ])
+    const { data } = await service.rpc('atomic_transfer', {
+      p_sender_id: sender.id, p_receiver_id: kid.id, p_amount: 10, p_sender_tx_id: senderTx, p_receiver_tx_id: receiverTx,
+    })
+    expect(data).toMatchObject({ success: false })
+    expect(await balanceOf(sender.id)).toBe(500)
+    expect(await balanceOf(kid.id)).toBe(0)
+  })
+
+  it("is refused for an account that isn't active, before their posts are touched", async () => {
+    const { parent, kid } = await family()
+    const service = getServiceClient()
+    const { data: post } = await service
+      .from('posts')
+      .insert({ user_id: kid.id, title: 'Wash the car', description: 'Wash the car', reward: 0, fixed: false, under_review: false } as any)
+      .select('id')
+      .single()
+    // As the service role (a plain SQL status change is undone by prevent_status_self_update)
+    expect((await service.from('profiles').update({ status: 'suspended' }).eq('id', kid.id)).error).toBeNull()
+    expect((await queryOne<{ status: string }>('SELECT status FROM profiles WHERE id = $1', [kid.id])).status).toBe('suspended')
+    authState.userId = parent.id
+
+    const res = await remove(kid.id)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ code: 'not_active' })
+    expect((await queryOne<{ deleted_at: string | null }>('SELECT deleted_at FROM posts WHERE id = $1', [(post as any).id])).deleted_at).toBeNull()
+  })
+
+  it('a refund to a deleted account with no removing parent is credited as before (no retry loop)', async () => {
+    const owner = await seedUser({ name: 'Old Kid', email: `kid-${crypto.randomUUID().slice(0, 8)}@ganamos.app`, balance: 0 })
+    const service = getServiceClient()
+    expect((await service.from('profiles').update({ status: 'deleted' }).eq('id', owner.id)).error).toBeNull()
+    expect((await queryOne<{ status: string }>('SELECT status FROM profiles WHERE id = $1', [owner.id])).status).toBe('deleted')
+    const { data: tx } = await service
+      .from('transactions')
+      .insert({ user_id: owner.id, type: 'internal', amount: -70, status: 'completed', memo: 'Post reward for: Old job' })
+      .select('id')
+      .single()
+    const { data: post } = await service
+      .from('posts')
+      .insert({ user_id: owner.id, title: 'Old job', description: 'Old job', reward: 70, fixed: false, under_review: false, funding_transaction_id: (tx as any).id } as any)
+      .select('id')
+      .single()
+    await service.from('posts').update({ deleted_at: new Date().toISOString() }).eq('id', (post as any).id)
+
+    const { error } = await service.rpc('refund_post_reward', { p_post_id: (post as any).id, p_memo: 'Refund' })
+    expect(error).toBeNull()
+    expect(await balanceOf(owner.id)).toBe(70)
+  })
+
+  it('the money functions run with a fixed search_path', async () => {
+    const rows = await queryDB<{ proname: string; proconfig: string[] }>(
+      `SELECT proname, proconfig FROM pg_proc WHERE proname IN ('remove_kid_account','_sweep_removed_kid','refund_post_reward','pay_fix_reward','credit_deposit','atomic_transfer')`,
+    )
+    expect(rows).toHaveLength(6)
+    for (const r of rows) expect(r.proconfig).toContain('search_path=public, pg_temp')
   })
 })

@@ -3,6 +3,7 @@ import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { isManagedKidEmail, removeKidAccount } from "@/lib/remove-kid"
+import { checkRateLimit } from "@/lib/rate-limiter"
 
 export const dynamic = "force-dynamic"
 
@@ -29,6 +30,8 @@ export async function POST(request: Request) {
     data: { user },
   } = await supabase.auth.getUser()
   if (!user) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
+  const limit = checkRateLimit(`family-member:${user.id}`, { windowMs: 60_000, maxRequests: 10 })
+  if (!limit.allowed) return NextResponse.json({ success: false, error: "Too many requests" }, { status: 429 })
 
   let body: any
   try {

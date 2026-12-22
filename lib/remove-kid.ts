@@ -4,18 +4,20 @@
  *
  * A kid here is a managed child account (an @ganamos.app login nobody signs
  * into). Removing one:
- *   1. cancels the kid's open jobs, refunding each poster (lib/post-cancel:
- *      atomic, once-only, funded rewards only); the kid's own posts refund to
- *      the kid, so step 2 hands those sats on too
+ *   1. cancels the kid's own open posts, refunding each to the kid
+ *      (lib/post-cancel: atomic, once-only, funded rewards only); step 2 then
+ *      hands those sats on with the rest
  *   2. remove_kid_account (one database transaction, with the kid's and the
- *      parent's rows locked): moves the kid's sats to the removing parent,
- *      soft-deletes the kid, drops every parent's link to them and their
- *      family rows, and removes their pets
+ *      parent's rows locked): unassigns jobs someone else gave the kid (they
+ *      stay posted, with their reward, for anyone in the family), removes the
+ *      kid's pets, moves the kid's sats to the removing parent, soft-deletes
+ *      the kid, and drops every parent's link to them and their family rows
  *   3. records the pets as unpaired, so each goes back to its setup screen
  *
  * Refused while money is moving for the kid (a withdrawal not finished, a fix
- * waiting for review). Checked before any job is touched, and again under the
- * row locks in step 2.
+ * waiting for review, a reward just approved but not yet paid), or for an
+ * account that isn't active or has a negative balance. All of it is checked
+ * before any post is touched, and again under the row locks in step 2.
  *
  * A soft delete keeps the auth user and all history, so the account can be
  * restored by hand (status back to 'active' and a parent link added). A
@@ -33,13 +35,16 @@ type SupabaseClient = ReturnType<typeof createServerSupabaseClient>
 
 export type KidAccountKind = "managed" | "linked"
 
-export type RemoveKidBlocker = "payout_in_flight" | "fix_in_review"
+export type RemoveKidBlocker = "payout_in_flight" | "fix_in_review" | "reward_pending" | "not_active" | "negative_balance"
 
 export type KidRemovalPreview = {
   kind: KidAccountKind
   kidName: string
   balance: number
+  /** Their own open posts: cancelled, the sats refunded to them (then to you) */
   openJobs: number
+  /** Jobs someone else gave them: unassigned, still posted for the family */
+  givenJobs: number
   petName: string | null
   blocker: RemoveKidBlocker | null
 }
@@ -110,6 +115,10 @@ export async function isParentOfKid(admin: SupabaseClient, parentId: string, kid
 }
 
 async function findBlocker(admin: SupabaseClient, kidId: string): Promise<RemoveKidBlocker | null> {
+  // The same refusals remove_kid_account makes, so nothing is touched first
+  const { data: kid } = await admin.from("profiles").select("status, balance").eq("id", kidId).maybeSingle()
+  if (!kid || (kid.status || "active") !== "active") return "not_active"
+  if ((kid.balance || 0) < 0) return "negative_balance"
   const { data: withdrawals } = await admin
     .from("transactions")
     .select("id")
@@ -126,18 +135,42 @@ async function findBlocker(admin: SupabaseClient, kidId: string): Promise<Remove
     .or(`submitted_fix_by_id.eq.${kidId},assigned_to.eq.${kidId},user_id.eq.${kidId}`)
     .limit(1)
   if ((reviews || []).length) return "fix_in_review"
+  const { data: unpaid } = await admin
+    .from("posts")
+    .select("id")
+    .is("deleted_at", null)
+    .eq("fixed", true)
+    .eq("fixed_by", kidId)
+    .is("reward_paid_at", null)
+    .is("anonymous_reward_paid_at", null)
+    .gt("reward", 0)
+    .gt("fixed_at", new Date(Date.now() - 86_400_000).toISOString())
+    .limit(1)
+  if ((unpaid || []).length) return "reward_pending"
   return null
 }
 
-/** The kid's jobs still open: assigned to them, or posted by them */
+/** The kid's own open posts (cancelled and refunded on removal) */
 async function openJobs(admin: SupabaseClient, kidId: string) {
   const { data } = await admin
     .from("posts")
     .select("id, user_id, title, reward")
     .is("deleted_at", null)
     .eq("fixed", false)
-    .or(`assigned_to.eq.${kidId},user_id.eq.${kidId}`)
+    .eq("user_id", kidId)
   return (data || []) as { id: string; user_id: string | null; title: string | null; reward: number | null }[]
+}
+
+/** How many open jobs someone else gave them (unassigned on removal) */
+async function givenJobCount(admin: SupabaseClient, kidId: string): Promise<number> {
+  const { count } = await admin
+    .from("posts")
+    .select("id", { count: "exact", head: true })
+    .is("deleted_at", null)
+    .eq("fixed", false)
+    .eq("assigned_to", kidId)
+    .neq("user_id", kidId)
+  return count || 0
 }
 
 /** What removing the kid would do, for the confirmation. Null: not allowed. */
@@ -156,11 +189,12 @@ export async function previewKidRemoval(
   if (!kid || kid.status === "deleted") return null
   const kidName = firstName(kid.name, kid.username || "Your kid")
   if (!isManagedKidEmail(kid.email)) {
-    return { kind: "linked", kidName, balance: 0, openJobs: 0, petName: null, blocker: null }
+    return { kind: "linked", kidName, balance: 0, openJobs: 0, givenJobs: 0, petName: null, blocker: null }
   }
-  const [{ data: pet }, jobs, blocker] = await Promise.all([
+  const [{ data: pet }, jobs, given, blocker] = await Promise.all([
     admin.from("devices").select("pet_name").eq("user_id", kidId).limit(1).maybeSingle(),
     openJobs(admin, kidId),
+    givenJobCount(admin, kidId),
     findBlocker(admin, kidId),
   ])
   return {
@@ -168,6 +202,7 @@ export async function previewKidRemoval(
     kidName,
     balance: Math.max(0, kid.balance || 0),
     openJobs: jobs.length,
+    givenJobs: given,
     petName: (pet as any)?.pet_name ?? null,
     blocker,
   }
@@ -176,10 +211,15 @@ export async function previewKidRemoval(
 const BLOCKER_TEXT: Record<string, string> = {
   payout_in_flight: "has a withdrawal that hasn't finished yet. Try again once it's done.",
   fix_in_review: "has a job waiting for review. Approve or reject it first.",
+  reward_pending: "was just paid for a job and it hasn't gone through yet. Try again in a minute.",
+  not_active: "'s account can't be removed right now.",
+  negative_balance: "'s account can't be removed right now.",
 }
 
 export function blockerMessage(kidName: string, code: string): string {
-  return BLOCKER_TEXT[code] ? `${kidName} ${BLOCKER_TEXT[code]}` : "Something went wrong. Please try again."
+  const text = BLOCKER_TEXT[code]
+  if (!text) return "Something went wrong. Please try again."
+  return text.startsWith("'") ? `${kidName}${text}` : `${kidName} ${text}`
 }
 
 /** Remove (delete) a managed kid's account, as described above */
@@ -215,7 +255,7 @@ export async function removeKidAccount(admin: SupabaseClient, parentId: string, 
           error:
             res.code === "not_cancellable"
               ? blockerMessage(kidName, "fix_in_review")
-              : "Couldn't refund one of their jobs. Nothing else was changed; please try again.",
+              : "Couldn't refund one of their posts. Please try again.",
         }
       }
       refundedJobs++
@@ -244,12 +284,12 @@ async function finish(
     if (reason === "not_allowed" || reason === "not_found") {
       return { ok: false, status: 403, code: "not_allowed", error: "Only a parent of this kid can remove them" }
     }
-    if (reason === "payout_in_flight" || reason === "fix_in_review") {
+    if (["payout_in_flight", "fix_in_review", "reward_pending", "not_active", "negative_balance"].includes(reason)) {
       return { ok: false, status: 409, code: reason, error: blockerMessage(kidName, reason) }
     }
     if (reason === "open_jobs") {
       // A job was added while this ran: the parent can just try again
-      return { ok: false, status: 409, code: reason, error: `${kidName} got a new job just now. Please try again.` }
+      return { ok: false, status: 409, code: reason, error: `${kidName} posted a new job just now. Please try again.` }
     }
     return { ok: false, status: 400, code: reason, error: "This account can't be removed" }
   }

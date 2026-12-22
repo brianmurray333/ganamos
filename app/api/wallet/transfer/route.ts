@@ -114,11 +114,12 @@ export async function POST(request: Request) {
     // Find recipient by username
     const { data: receiver, error: receiverError } = await adminSupabase
       .from('profiles')
-      .select('id, balance, name, email')
+      .select('id, balance, name, email, status')
       .eq('username', toUsername)
       .single()
 
-    if (receiverError || !receiver) {
+    // A removed (deleted) account can't receive sats: it answers as not found
+    if (receiverError || !receiver || receiver.status === 'deleted') {
       return NextResponse.json({ 
         success: false, 
         error: `User not found: No user with username "${toUsername}"` 

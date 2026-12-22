@@ -29,6 +29,8 @@ async function signedIn() {
 export async function GET(request: Request) {
   const user = await signedIn()
   if (!user) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
+  const limit = checkRateLimit(`remove-kid-preview:${user.id}`, { windowMs: 60_000, maxRequests: 30 })
+  if (!limit.allowed) return NextResponse.json({ success: false, error: "Too many requests" }, { status: 429 })
   const kidId = new URL(request.url).searchParams.get("kidId")
   if (!isUuid(kidId)) return NextResponse.json({ success: false, error: "Invalid request" }, { status: 400 })
 
