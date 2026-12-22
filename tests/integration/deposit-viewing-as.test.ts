@@ -38,7 +38,7 @@ vi.mock('@/lib/lightning', () => ({ createInvoice: vi.fn(), checkInvoice: vi.fn(
 import { createDepositInvoice, checkDepositStatus } from '@/app/actions/lightning-actions'
 import { createInvoice, checkInvoice } from '@/lib/lightning'
 import { settlePendingDeposits } from '@/lib/deposit-settlement'
-import { getAnonClient } from './helpers/db-client'
+import { getAnonClient, getAuthenticatedClient } from './helpers/db-client'
 
 const hash = () => crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '')
 const balance = async (id: string) => Number((await queryOne<{ balance: number }>('SELECT balance FROM profiles WHERE id = $1', [id]))!.balance)
@@ -224,11 +224,28 @@ describe('deposits while viewing as a kid (real database)', () => {
   })
 
   it('credit_deposit_checked is server-only', async () => {
-    const { error } = await getAnonClient().rpc('credit_deposit_checked', {
-      p_transaction_id: crypto.randomUUID(),
-      p_amount: 1,
-    })
-    expect(error).not.toBeNull()
+    // The grants themselves
+    const privs = await queryOne<any>(
+      `SELECT has_function_privilege('anon', 'public.credit_deposit_checked(uuid,integer)', 'execute') AS anon,
+              has_function_privilege('authenticated', 'public.credit_deposit_checked(uuid,integer)', 'execute') AS authd,
+              has_function_privilege('service_role', 'public.credit_deposit_checked(uuid,integer)', 'execute') AS service,
+              has_function_privilege('anon', 'public.credit_deposit(uuid,uuid,integer)', 'execute') AS anon_old,
+              (SELECT proacl::text FROM pg_proc WHERE proname = 'credit_deposit_checked') AS acl`,
+    )
+    console.log('[credit_deposit_checked grants]', privs)
+    expect(privs).toMatchObject({ anon: false, authd: false, service: true, anon_old: false })
+
+    // And through the API, as a signed-in user and with no session
+    const { parent, kid } = await family()
+    const rHash = await kidInvoice(parent.id, kid.id)
+    const txId = (await queryOne<any>('SELECT id FROM transactions WHERE r_hash_str = $1', [rHash]))!.id
+    const asUser = await getAuthenticatedClient(parent.id).rpc('credit_deposit_checked' as any, { p_transaction_id: txId, p_amount: 1 })
+    const asAnon = await getAnonClient().rpc('credit_deposit_checked' as any, { p_transaction_id: txId, p_amount: 1 })
+    console.log('[credit_deposit_checked via API]', { asUser, asAnon })
+    expect(asUser.error).not.toBeNull()
+    expect(asAnon.error).not.toBeNull()
+    expect((await queryOne<any>('SELECT status FROM transactions WHERE id = $1', [txId]))!.status).toBe('pending')
+    expect(await balance(kid.id)).toBe(200)
   })
 
   it('the cron credits a deposit paid after the screen closed, to the kid, once', async () => {
