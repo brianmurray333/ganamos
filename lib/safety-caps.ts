@@ -179,7 +179,7 @@ export async function checkLivePostsCap(): Promise<CapCheckResult> {
 /**
  * Send admin email notification for cap violation
  */
-async function sendCapViolationEmail(params: {
+export async function sendCapViolationEmail(params: {
   userId: string
   capType: 'balance' | 'reward' | 'live_posts'
   capLevel: string

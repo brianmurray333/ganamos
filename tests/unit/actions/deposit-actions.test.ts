@@ -20,13 +20,15 @@ vi.mock('next/headers', () => ({ cookies: vi.fn(() => Promise.resolve(mockCookie
 vi.mock('@/lib/lightning', () => ({ checkInvoice: vi.fn(), createInvoice: vi.fn(), payInvoice: vi.fn() }))
 vi.mock('@/lib/transaction-emails', () => ({ sendBitcoinReceivedEmail: vi.fn(() => Promise.resolve({ success: true })) }))
 vi.mock('@/lib/sms-alerts', () => ({ alertLargeDeposit: vi.fn(() => Promise.resolve()) }))
-vi.mock('@/lib/safety-caps', () => ({ checkBalanceCap: vi.fn() }))
+vi.mock('@/lib/safety-caps', () => ({ checkBalanceCap: vi.fn(), sendCapViolationEmail: vi.fn(() => Promise.resolve()) }))
+vi.mock('@/lib/rate-limiter', () => ({ checkRateLimit: vi.fn(() => ({ allowed: true })) }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 
 import { checkDepositStatus, createDepositInvoice } from '@/app/actions/lightning-actions'
 import { checkInvoice, createInvoice } from '@/lib/lightning'
 import { createServerSupabaseClient } from '@/lib/supabase'
-import { checkBalanceCap } from '@/lib/safety-caps'
+import { checkBalanceCap, sendCapViolationEmail } from '@/lib/safety-caps'
+import { checkRateLimit } from '@/lib/rate-limiter'
 import { sendBitcoinReceivedEmail } from '@/lib/transaction-emails'
 import { revalidatePath } from 'next/cache'
 
@@ -38,8 +40,6 @@ const STRANGER = 'stranger-1'
 const R_HASH = 'a1b2c3d4e5f6789012345678901234567890abcdef1234567890abcdef123456'
 const TX_ID = 'tx-deposit-1'
 const DEPOSIT = 1000
-const AFTER_CUTOFF = '2026-12-23T10:00:00.000Z'
-const BEFORE_CUTOFF = '2026-12-01T10:00:00.000Z'
 
 type Row = Record<string, any>
 type Tables = Record<string, Row[]>
@@ -58,6 +58,8 @@ function createFakeDb(initial: Tables) {
     failCredit: false,
     // Balance limit the locked credit enforces (check_balance_cap's hard cap)
     capLimit: Infinity,
+    // Kids removed by a parent (the remove-kid migration's table); null: no such table
+    removedKids: null as null | Record<string, string>,
     failInsert: null as null | { message: string },
   }
   const matches = (row: Row, filters: [string, any][]) => filters.every(([c, v]) => row[c] === v)
@@ -127,13 +129,31 @@ function createFakeDb(initial: Tables) {
     if (!row || !owner || row.type !== 'deposit') return { data: { result: 'not_found' }, error: null }
     if (row.status === 'completed') return { data: { result: 'already' }, error: null }
     if (row.status !== 'pending') return { data: { result: 'not_found' }, error: null }
-    if (!(owner.status == null || owner.status === 'active') || owner.deleted_at) return { data: { result: 'owner_inactive' }, error: null }
-    if ((owner.balance || 0) + a.p_amount > opts.capLimit) return { data: { result: 'capped', cap_level: 'hard' }, error: null }
+    const live = (p: Row | undefined) => !!p && (p.status == null || p.status === 'active') && !p.deleted_at
+    let receiver = owner
+    let next = (owner.balance || 0) + a.p_amount
+    if (!live(owner)) {
+      const parentId = opts.removedKids?.[owner.id]
+      const parent = parentId ? tables.profiles.find(p => p.id === parentId) : undefined
+      if (!parent || !live(parent)) return { data: { result: 'owner_inactive' }, error: null }
+      receiver = parent
+      next = (parent.balance || 0) + (owner.balance || 0) + a.p_amount
+    }
+    if (next > opts.capLimit) {
+      const first = row.held_reason !== 'balance_cap'
+      row.held_reason = 'balance_cap'
+      return { data: { result: 'capped', first, receiver: receiver.id, attempted: next, limit: opts.capLimit }, error: null }
+    }
     if (opts.failCredit) return { data: null, error: { message: 'profile_not_found' } }
     row.status = 'completed'
     row.amount = a.p_amount
     owner.balance = (owner.balance || 0) + a.p_amount
-    return { data: { result: 'credited', balance: owner.balance, user_id: owner.id }, error: null }
+    if (receiver !== owner) {
+      // credit_deposit's hand-on (remove-kid migration)
+      receiver.balance = (receiver.balance || 0) + owner.balance
+      owner.balance = 0
+    }
+    return { data: { result: 'credited', balance: owner.balance, user_id: owner.id, receiver: receiver.id }, error: null }
   }
 
   const client = {
@@ -164,7 +184,7 @@ function seed(tx: Partial<Row> = {}, extra: Partial<Tables> = {}): Tables {
       { primary_user_id: OTHER_PARENT, connected_user_id: OTHER_KID },
     ],
     transactions: [
-      { id: TX_ID, user_id: KID, type: 'deposit', amount: DEPOSIT, status: 'pending', r_hash_str: R_HASH, created_at: AFTER_CUTOFF, ...tx },
+      { id: TX_ID, user_id: KID, type: 'deposit', amount: DEPOSIT, status: 'pending', r_hash_str: R_HASH, created_by: PARENT, ...tx },
     ],
     activities: [],
     ...extra,
@@ -214,7 +234,17 @@ describe('createDepositInvoice', () => {
     useDb(seed({}, { transactions: [] }))
     const r = await createDepositInvoice(0, KID)
     expect(r.success).toBe(true)
-    expect(db.tables.transactions[0]).toMatchObject({ user_id: KID, amount: 0, memo: 'Deposit to Ganamos!' })
+    // Recorded on the kid; who made it is kept, which marks it as a new-rules row
+    expect(db.tables.transactions[0]).toMatchObject({ user_id: KID, amount: 0, memo: 'Deposit to Ganamos!', created_by: PARENT })
+  })
+
+  it('is rate-limited per signed-in user, before the node is asked', async () => {
+    useDb(seed({}, { transactions: [] }))
+    vi.mocked(checkRateLimit).mockReturnValueOnce({ allowed: false } as any)
+    expect(await createDepositInvoice(100, PARENT)).toMatchObject({ success: false, error: expect.stringMatching(/Too many/) })
+    expect(checkRateLimit).toHaveBeenCalledWith(`deposit-invoice:${PARENT}`, expect.anything())
+    expect(createInvoice).not.toHaveBeenCalled()
+    expect(db.tables.transactions).toEqual([])
   })
 
   it('converts a binary payment hash to hex', async () => {
@@ -336,6 +366,12 @@ describe('checkDepositStatus', () => {
     expect(r.error).toMatch(/balance limit/)
     expect(balances()).toEqual(before)
     expect(tx().status).toBe('pending')
+    // The admin is told once, not on every retry
+    expect(sendCapViolationEmail).toHaveBeenCalledTimes(1)
+    expect(sendCapViolationEmail).toHaveBeenCalledWith(expect.objectContaining({ userId: KID, capLevel: 'hard' }))
+    await checkDepositStatus(R_HASH)
+    await checkDepositStatus(R_HASH)
+    expect(sendCapViolationEmail).toHaveBeenCalledTimes(1)
   })
 
   it('the cap is per account: the parent being near it does not block the kid', async () => {
@@ -347,7 +383,7 @@ describe('checkDepositStatus', () => {
   it('two different paid invoices checked at once cannot both pass the cap', async () => {
     const R2 = 'b'.repeat(64)
     useDb(seed({}, {}))
-    db.tables.transactions.push({ id: 'tx-2', user_id: KID, type: 'deposit', amount: DEPOSIT, status: 'pending', r_hash_str: R2, created_at: AFTER_CUTOFF })
+    db.tables.transactions.push({ id: 'tx-2', user_id: KID, type: 'deposit', amount: DEPOSIT, status: 'pending', r_hash_str: R2, created_by: PARENT })
     db.opts.capLimit = 200 + DEPOSIT // room for exactly one
     db.opts.latency = () => 1
     const results: any[] = await Promise.all([checkDepositStatus(R_HASH), checkDepositStatus(R2)])
@@ -553,7 +589,7 @@ describe('checkDepositStatus', () => {
     })
 
     it('a deposit made before the new rules: the parent may not check it (no node call, no credit)', async () => {
-      useDb(seed({ created_at: BEFORE_CUTOFF }), PARENT)
+      useDb(seed({ created_by: undefined }), PARENT)
       const before = balances()
       expect(await checkDepositStatus(R_HASH)).toEqual({ success: false, error: 'Transaction not found or already processed' })
       expect(checkInvoice).not.toHaveBeenCalled()
@@ -561,14 +597,14 @@ describe('checkDepositStatus', () => {
       expect(tx().status).toBe('pending')
     })
 
-    it.each([undefined, null, 'garbage'])('a deposit with created_at %s counts as old (parent refused)', async created_at => {
-      useDb(seed({ created_at }), PARENT)
+    it.each([undefined, null, ''])('a deposit with created_by %s counts as old (parent refused)', async created_by => {
+      useDb(seed({ created_by }), PARENT)
       expect(await checkDepositStatus(R_HASH)).toMatchObject({ success: false })
       expect(checkInvoice).not.toHaveBeenCalled()
     })
 
     it('a deposit made before the new rules: the account itself may still check it', async () => {
-      useDb(seed({ created_at: BEFORE_CUTOFF }), KID)
+      useDb(seed({ created_by: undefined }), KID)
       expect(await checkDepositStatus(R_HASH)).toMatchObject({ success: true, settled: true })
       expect(bal(KID)).toBe(200 + DEPOSIT)
     })

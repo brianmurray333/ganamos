@@ -4,7 +4,8 @@ import { createServerSupabaseClient } from "@/lib/supabase"
 import { createInvoice } from "@/lib/lightning"
 import { revalidatePath } from "next/cache"
 import { isActiveChildOf, isActiveProfileStatus } from "@/lib/connected-account-access"
-import { isAfterDepositCutoff, settlePendingDeposit } from "@/lib/deposit-settlement"
+import { isNewRulesDeposit, settlePendingDeposit } from "@/lib/deposit-settlement"
+import { checkRateLimit } from "@/lib/rate-limiter"
 
 /*
  * Deposits (Lightning invoices that add sats to an account).
@@ -22,8 +23,9 @@ import { isAfterDepositCutoff, settlePendingDeposit } from "@/lib/deposit-settle
  *   child that is still active), may make or check its invoices. Anyone else
  *   gets the same answer as for an invoice that doesn't exist, so the check
  *   can't be used to learn about other accounts.
- * - Deposits made before DEPOSIT_RULES_CUTOFF keep the old rule: only the
- *   account itself may check them.
+ * - Each new invoice records who made it (created_by). Older deposits, made
+ *   before this rule, don't have it and keep the old rule: only the account
+ *   itself may check them.
  * - The amount credited is what the Lightning node says was paid, nothing else.
  * - credit_deposit_checked (lib/deposit-settlement.ts), with the account
  *   locked, re-checks the deposit is pending, the account is live and the
@@ -113,6 +115,11 @@ export async function createDepositInvoice(amount: number, userId: string) {
       return { success: false, error: "Not authenticated" }
     }
 
+    // Every invoice is a request to the Lightning node
+    if (!checkRateLimit(`deposit-invoice:${callerId}`, { windowMs: 60_000, maxRequests: 10 }).allowed) {
+      return { success: false, error: "Too many invoices. Please wait a minute and try again." }
+    }
+
     const admin = adminClient()
     if (!(await mayActForDeposit(admin, callerId, userId))) {
       console.error("SECURITY ALERT: deposit invoice refused for another account", {
@@ -151,6 +158,8 @@ export async function createDepositInvoice(amount: number, userId: string) {
         r_hash_str: rHashStr,
         payment_request: invoiceResult.paymentRequest || null,
         memo,
+        // Marks the row as made under these rules (see the top of this file)
+        created_by: callerId,
       })
       .select()
 
@@ -196,7 +205,7 @@ export async function checkDepositStatus(rHash: string) {
     // aren't theirs.
     const { data: rows, error: txError } = await admin
       .from("transactions")
-      .select("id, user_id, amount, status, type, created_at")
+      .select("id, user_id, amount, status, type, created_by")
       .eq("r_hash_str", rHash)
       .eq("type", "deposit")
       .limit(2)
@@ -205,13 +214,13 @@ export async function checkDepositStatus(rHash: string) {
       if (rows && rows.length > 1) console.error("SECURITY ALERT: more than one deposit with the same payment hash", { rHash })
       return { success: false, error: NOT_FOUND }
     }
-    const transaction = rows[0] as { id: string; user_id: string; amount: number; status: string; created_at?: string }
+    const transaction = rows[0] as { id: string; user_id: string; amount: number; status: string; created_by?: string | null }
     const ownerId = transaction.user_id
 
     // Someone else's (a parent's) check is only for deposits made under the
     // current rules; older ones stay owner-only
     const allowed =
-      (callerId === ownerId || isAfterDepositCutoff(transaction.created_at)) &&
+      (callerId === ownerId || isNewRulesDeposit(transaction)) &&
       (await mayActForDeposit(admin, callerId, ownerId))
     if (!allowed) {
       // Not yours (or the account is no longer live / linked): same answer as

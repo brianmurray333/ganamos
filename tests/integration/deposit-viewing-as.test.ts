@@ -39,6 +39,7 @@ import { createDepositInvoice, checkDepositStatus } from '@/app/actions/lightnin
 import { createInvoice, checkInvoice } from '@/lib/lightning'
 import { settlePendingDeposits } from '@/lib/deposit-settlement'
 import { getAnonClient, getAuthenticatedClient } from './helpers/db-client'
+import { getPool } from '../setup-db'
 
 const hash = () => crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '')
 const balance = async (id: string) => Number((await queryOne<{ balance: number }>('SELECT balance FROM profiles WHERE id = $1', [id]))!.balance)
@@ -183,7 +184,8 @@ describe('deposits while viewing as a kid (real database)', () => {
   it('a deposit made before the new rules: the parent may not check it; the kid still may', async () => {
     const { parent, kid } = await family()
     const rHash = await kidInvoice(parent.id, kid.id)
-    await queryDB(`UPDATE transactions SET created_at = '2026-12-01T00:00:00Z' WHERE r_hash_str = $1`, [rHash])
+    // As the old code left it: no created_by
+    await queryDB(`UPDATE transactions SET created_by = NULL WHERE r_hash_str = $1`, [rHash])
     paid(1000)
 
     state.userId = parent.id
@@ -262,5 +264,36 @@ describe('deposits while viewing as a kid (real database)', () => {
     expect(await balance(kid.id)).toBe(1200)
     expect(await balance(parent.id)).toBe(5000)
     expect((await queryOne<any>('SELECT status FROM transactions WHERE r_hash_str = $1', [rHash]))!.status).toBe('completed')
+  })
+
+  it("a removed kid's deposit: refused without removed_kids; with it, routed to the parent and capped on the parent", async () => {
+    const { parent, kid } = await family()
+    const rHash = await kidInvoice(parent.id, kid.id)
+    const txId = (await queryOne<any>('SELECT id FROM transactions WHERE r_hash_str = $1', [rHash]))!.id
+    const { error } = await getServiceClient().from('profiles').update({ status: 'deleted' }).eq('id', kid.id)
+    expect(error).toBeNull()
+
+    // This branch has no removed_kids table (the remove-kid migration adds it): refused
+    const plain = await getServiceClient().rpc('credit_deposit_checked' as any, { p_transaction_id: txId, p_amount: 1000 })
+    expect(plain.data).toEqual({ result: 'owner_inactive' })
+
+    // With the table and a removal on record, inside a transaction that's rolled back
+    const client = await getPool().connect()
+    try {
+      await client.query('BEGIN')
+      await client.query(`CREATE TABLE IF NOT EXISTS public.removed_kids (kid_id uuid PRIMARY KEY, parent_id uuid NOT NULL, removed_at timestamptz NOT NULL DEFAULT now())`)
+      await client.query('INSERT INTO public.removed_kids (kid_id, parent_id) VALUES ($1, $2)', [kid.id, parent.id])
+      // The parent (5000) is the one checked against the 40,000 cap
+      await client.query('UPDATE profiles SET balance = 39500 WHERE id = $1', [parent.id])
+      const capped = await client.query('SELECT public.credit_deposit_checked($1, 1000) AS r', [txId])
+      expect(capped.rows[0].r).toMatchObject({ result: 'capped', receiver: parent.id, first: true })
+      await client.query('UPDATE profiles SET balance = 5000 WHERE id = $1', [parent.id])
+      const ok = await client.query('SELECT public.credit_deposit_checked($1, 1000) AS r', [txId])
+      expect(ok.rows[0].r).toMatchObject({ result: 'credited', receiver: parent.id, user_id: kid.id })
+    } finally {
+      await client.query('ROLLBACK')
+      client.release()
+    }
+    expect((await queryOne<any>('SELECT status FROM transactions WHERE id = $1', [txId]))!.status).toBe('pending')
   })
 })
