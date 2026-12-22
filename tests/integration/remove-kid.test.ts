@@ -191,11 +191,16 @@ describe('Removing a kid deletes their account', () => {
       `INSERT INTO group_members (group_id, user_id, role, status) VALUES ($1, $2, 'admin', 'approved')`,
       [familyId, coParent.id],
     )
-    // Linked to the kid through the family too (as family sync does)
+    // Joining the family links them to the kid through the family (family
+    // sync, via_family set); make sure that link is there either way
     await queryDB(
-      `INSERT INTO connected_accounts (primary_user_id, connected_user_id, via_family) VALUES ($1, $2, $3)`,
+      `INSERT INTO connected_accounts (primary_user_id, connected_user_id, via_family) VALUES ($1, $2, $3)
+       ON CONFLICT (primary_user_id, connected_user_id) DO NOTHING`,
       [coParent.id, kid.id, familyId],
     )
+    expect(
+      await queryDB('SELECT via_family FROM connected_accounts WHERE primary_user_id = $1 AND connected_user_id = $2', [coParent.id, kid.id]),
+    ).toEqual([{ via_family: familyId }])
     authState.userId = coParent.id
 
     const p = await preview(kid.id)
