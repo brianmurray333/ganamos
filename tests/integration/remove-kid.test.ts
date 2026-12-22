@@ -125,6 +125,31 @@ describe('Removing a kid deletes their account', () => {
     )
     expect(post!.deleted_at).not.toBeNull()
     expect(post!.reward_refunded_at).not.toBeNull()
+    // Refunded exactly once, and never also swept from the kid
+    expect(
+      await queryDB(`SELECT amount FROM transactions WHERE user_id = $1 AND memo LIKE 'Refund:%'`, [parent.id]),
+    ).toEqual([{ amount: 500 }])
+  })
+
+  it("the kid's own open job is refunded to them once and then swept, not paid twice", async () => {
+    const { parent, kid } = await family()
+    const service = getServiceClient()
+    // The kid posted a 300 job; create_post_atomic took it off their balance
+    await queryDB(`UPDATE profiles SET balance = balance - 300 WHERE id = $1`, [kid.id])
+    const { data: tx } = await service
+      .from('transactions')
+      .insert({ user_id: kid.id, type: 'internal', amount: -300, status: 'completed', memo: 'Post reward for: Wash the car' })
+      .select('id')
+      .single()
+    await service
+      .from('posts')
+      .insert({ user_id: kid.id, title: 'Wash the car', description: 'Wash the car', reward: 300, fixed: false, under_review: false, funding_transaction_id: (tx as any).id } as any)
+    expect(await balanceOf(kid.id)).toBe(2100)
+    authState.userId = parent.id
+
+    expect(await (await remove(kid.id)).json()).toMatchObject({ success: true, moved: 2400, refundedJobs: 1 })
+    expect(await balanceOf(parent.id)).toBe(1000 + 2400)
+    expect(await balanceOf(kid.id)).toBe(0)
   })
 
   it('a retry moves nothing more', async () => {
@@ -235,16 +260,25 @@ describe('Removing a kid deletes their account', () => {
       .select('id')
       .single()
     const postId = (post as any).id as string
-    await queryDB('UPDATE posts SET deleted_at = now() WHERE id = $1', [postId])
+    // Taken down as the service role (a plain SQL update is undone by
+    // protect_post_financial_fields, which would leave the post open)
+    const { error: downError } = await service.from('posts').update({ deleted_at: new Date().toISOString() }).eq('id', postId)
+    expect(downError).toBeNull()
+    expect((await queryOne<{ deleted_at: string | null }>('SELECT deleted_at FROM posts WHERE id = $1', [postId])).deleted_at).not.toBeNull()
     authState.userId = parent.id
 
-    expect((await remove(kid.id)).status).toBe(200)
+    // The removal sees no open job: it sweeps the kid's 2,400 only
+    expect(await (await remove(kid.id)).json()).toMatchObject({ success: true, moved: 2400, refundedJobs: 0 })
     expect(await balanceOf(parent.id)).toBe(1000 + 2400)
 
+    // The late refund reaches the parent, once
     const { error } = await service.rpc('refund_post_reward', { p_post_id: postId, p_memo: 'Refund for deleted post: Wash the car' })
     expect(error).toBeNull()
     expect(await balanceOf(parent.id)).toBe(1000 + 2400 + 300)
     expect(await balanceOf(kid.id)).toBe(0)
+    const again = await service.rpc('refund_post_reward', { p_post_id: postId, p_memo: 'again' })
+    expect(again.error?.message).toContain('reward_already_refunded')
+    expect(await balanceOf(parent.id)).toBe(1000 + 2400 + 300)
   })
 
   it('a kid whose family role was moved to parent still previews as an account deletion', async () => {
