@@ -48,7 +48,8 @@ async function family() {
 }
 
 /** A job the parent posted for the kid, its reward paid for (as create_post_atomic records it) */
-async function fundedJobFor(posterId: string, kidId: string, reward = 500) {
+/** A funded job assigned to the kid: sent only to them, or in a group when groupId is given */
+async function fundedJobFor(posterId: string, kidId: string, reward = 500, groupId: string | null = null) {
   const service = getServiceClient()
   const { data: tx, error: txError } = await service
     .from('transactions')
@@ -61,6 +62,7 @@ async function fundedJobFor(posterId: string, kidId: string, reward = 500) {
     .insert({
       user_id: posterId,
       assigned_to: kidId,
+      group_id: groupId,
       title: 'Feed the cat',
       description: 'Feed the cat',
       reward,
@@ -109,16 +111,36 @@ describe('Removing a kid deletes their account', () => {
     expect(await queryDB('SELECT id FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, kid.id])).toHaveLength(0)
   })
 
-  it('a job someone else gave them stays posted, unassigned, with its reward', async () => {
+  it('a job sent only to them is cancelled and refunded to whoever posted it, once', async () => {
     const { parent, kid } = await family()
     const postId = await fundedJobFor(parent.id, kid.id, 500)
     authState.userId = parent.id
 
     const res = await remove(kid.id)
     expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ moved: 2400, refundedJobs: 1 })
+
+    expect(await balanceOf(parent.id)).toBe(1000 + 500 + 2400)
+    const post = await queryOne<{ deleted_at: string | null; reward_refunded_at: string | null }>(
+      'SELECT deleted_at, reward_refunded_at FROM posts WHERE id = $1',
+      [postId],
+    )
+    expect(post!.deleted_at).not.toBeNull()
+    expect(post!.reward_refunded_at).not.toBeNull()
+    expect(
+      await queryDB(`SELECT amount FROM transactions WHERE user_id = $1 AND memo LIKE 'Refund:%'`, [parent.id]),
+    ).toEqual([{ amount: 500 }])
+  })
+
+  it('a group job assigned to them stays posted for the group, unassigned, with its reward', async () => {
+    const { parent, kid, familyId } = await family()
+    const postId = await fundedJobFor(parent.id, kid.id, 500, familyId)
+    authState.userId = parent.id
+
+    const res = await remove(kid.id)
+    expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ moved: 2400, refundedJobs: 0 })
 
-    // Nothing refunded: the reward stays on the job
     expect(await balanceOf(parent.id)).toBe(1000 + 2400)
     const post = await queryOne<{ deleted_at: string | null; assigned_to: string | null; reward_refunded_at: string | null }>(
       'SELECT deleted_at, assigned_to, reward_refunded_at FROM posts WHERE id = $1',
@@ -222,7 +244,8 @@ describe('Removing a kid deletes their account', () => {
       kidName: 'Toots',
       balance: 2400,
       openJobs: 0,
-      givenJobs: 1,
+      sentJobs: 1,
+      givenJobs: 0,
       petName: 'Mooshoo',
       blocker: null,
     })

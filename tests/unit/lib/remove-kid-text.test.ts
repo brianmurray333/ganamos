@@ -19,10 +19,11 @@ describe('kid removal confirmation', () => {
       'Their pet Mooshoo goes back to its setup screen.',
       'The 2 jobs they posted are cancelled, and the sats go to you too.',
     ])
-    expect(kidRemovalLines({ ...base, balance: 0, openJobs: 1, givenJobs: 1 })).toEqual([
+    expect(kidRemovalLines({ ...base, balance: 0, openJobs: 1, sentJobs: 2, givenJobs: 1 })).toEqual([
       'Removing Toots deletes their account.',
       'The job they posted is cancelled, and the sats go to you too.',
-      'The job given to them stays posted for anyone in the family.',
+      'The 2 jobs sent only to them are cancelled, and the sats go back to whoever posted them.',
+      'The group job assigned to them stays posted for the rest of the group.',
     ])
   })
 

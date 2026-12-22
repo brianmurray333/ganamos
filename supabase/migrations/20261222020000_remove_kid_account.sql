@@ -6,8 +6,11 @@
 -- Now a parent removing a kid (a managed @ganamos.app child account) runs
 -- remove_kid_account once, after the app has cancelled the kid's own open
 -- posts and refunded them (lib/remove-kid.ts, the audited post refund path):
---   * jobs given to the kid (posted by someone else) are unassigned: they stay
---     posted, with their reward, for anyone in the family
+--   * a job sent only to the kid (assigned_to set and no group_id: only the
+--     poster, the kid and their parents can see it) is cancelled by the app
+--     too, its reward refunded to whoever posted it
+--   * a job in a group that was assigned to the kid is unassigned: it stays
+--     posted, with its reward, for the rest of the group
 --   * the kid's pets are removed (the app then records them as unpaired, so a
 --     pet resets to its setup screen and can be paired to someone else);
 --     first, since that ends any game room a pet is in and refunds its bets
@@ -210,16 +213,20 @@ BEGIN
   ) THEN
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'reward_pending');
   END IF;
+  -- Their own open posts, and jobs sent only to them (no group: nobody else
+  -- can see or take one), are cancelled and refunded by the app first
   IF EXISTS (
     SELECT 1 FROM posts
-    WHERE deleted_at IS NULL AND NOT COALESCE(fixed, FALSE) AND user_id = p_kid_id
+    WHERE deleted_at IS NULL AND NOT COALESCE(fixed, FALSE)
+      AND (user_id = p_kid_id OR (assigned_to = p_kid_id AND group_id IS NULL))
   ) THEN
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'open_jobs');
   END IF;
 
-  -- Jobs given to them by someone else stay posted, for anyone in the family
+  -- A group job assigned to them stays posted, for the rest of the group
   UPDATE posts SET assigned_to = NULL
-  WHERE assigned_to = p_kid_id AND deleted_at IS NULL AND NOT COALESCE(fixed, FALSE);
+  WHERE assigned_to = p_kid_id AND group_id IS NOT NULL
+    AND deleted_at IS NULL AND NOT COALESCE(fixed, FALSE);
 
   -- Their pets first: removing one ends any game room it's in, which refunds
   -- the bets (to the kid too), so the balance is read after that. Each pet

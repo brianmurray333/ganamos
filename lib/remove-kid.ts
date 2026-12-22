@@ -4,12 +4,15 @@
  *
  * A kid here is a managed child account (an @ganamos.app login nobody signs
  * into). Removing one:
- *   1. cancels the kid's own open posts, refunding each to the kid
- *      (lib/post-cancel: atomic, once-only, funded rewards only); step 2 then
- *      hands those sats on with the rest
+ *   1. cancels the kid's own open posts (refunded to the kid; step 2 hands
+ *      those sats on with the rest) and jobs sent only to the kid (refunded to
+ *      whoever posted them). lib/post-cancel: atomic, once-only, funded
+ *      rewards only. A job sent only to them is one with assigned_to set and
+ *      no group_id: posts RLS shows it to nobody but the poster, the assignee
+ *      and their parents, so nobody else could take it.
  *   2. remove_kid_account (one database transaction, with the kid's and the
- *      parent's rows locked): unassigns jobs someone else gave the kid (they
- *      stay posted, with their reward, for anyone in the family), removes the
+ *      parent's rows locked): unassigns group jobs assigned to the kid (they
+ *      stay posted, with their reward, for the rest of the group), removes the
  *      kid's pets, moves the kid's sats to the removing parent, soft-deletes
  *      the kid, and drops every parent's link to them and their family rows
  *   3. records the pets as unpaired, so each goes back to its setup screen
@@ -43,7 +46,9 @@ export type KidRemovalPreview = {
   balance: number
   /** Their own open posts: cancelled, the sats refunded to them (then to you) */
   openJobs: number
-  /** Jobs someone else gave them: unassigned, still posted for the family */
+  /** Jobs sent only to them: cancelled, refunded to whoever posted them */
+  sentJobs: number
+  /** Group jobs assigned to them: unassigned, still posted for the group */
   givenJobs: number
   petName: string | null
   blocker: RemoveKidBlocker | null
@@ -150,18 +155,23 @@ async function findBlocker(admin: SupabaseClient, kidId: string): Promise<Remove
   return null
 }
 
-/** The kid's own open posts (cancelled and refunded on removal) */
-async function openJobs(admin: SupabaseClient, kidId: string) {
+type OpenJob = { id: string; user_id: string | null; title: string | null; reward: number | null }
+
+/**
+ * Cancelled and refunded on removal: the kid's own open posts, and jobs sent
+ * only to them (assigned to them with no group, so nobody else can take one)
+ */
+async function openJobs(admin: SupabaseClient, kidId: string): Promise<OpenJob[]> {
   const { data } = await admin
     .from("posts")
     .select("id, user_id, title, reward")
     .is("deleted_at", null)
     .eq("fixed", false)
-    .eq("user_id", kidId)
-  return (data || []) as { id: string; user_id: string | null; title: string | null; reward: number | null }[]
+    .or(`user_id.eq.${kidId},and(assigned_to.eq.${kidId},group_id.is.null)`)
+  return (data || []) as OpenJob[]
 }
 
-/** How many open jobs someone else gave them (unassigned on removal) */
+/** Group jobs assigned to them (unassigned on removal, still posted) */
 async function givenJobCount(admin: SupabaseClient, kidId: string): Promise<number> {
   const { count } = await admin
     .from("posts")
@@ -169,6 +179,7 @@ async function givenJobCount(admin: SupabaseClient, kidId: string): Promise<numb
     .is("deleted_at", null)
     .eq("fixed", false)
     .eq("assigned_to", kidId)
+    .not("group_id", "is", null)
     .neq("user_id", kidId)
   return count || 0
 }
@@ -189,7 +200,7 @@ export async function previewKidRemoval(
   if (!kid || kid.status === "deleted") return null
   const kidName = firstName(kid.name, kid.username || "Your kid")
   if (!isManagedKidEmail(kid.email)) {
-    return { kind: "linked", kidName, balance: 0, openJobs: 0, givenJobs: 0, petName: null, blocker: null }
+    return { kind: "linked", kidName, balance: 0, openJobs: 0, sentJobs: 0, givenJobs: 0, petName: null, blocker: null }
   }
   const [{ data: pet }, jobs, given, blocker] = await Promise.all([
     admin.from("devices").select("pet_name").eq("user_id", kidId).limit(1).maybeSingle(),
@@ -201,7 +212,8 @@ export async function previewKidRemoval(
     kind: "managed",
     kidName,
     balance: Math.max(0, kid.balance || 0),
-    openJobs: jobs.length,
+    openJobs: jobs.filter((j) => j.user_id === kidId).length,
+    sentJobs: jobs.filter((j) => j.user_id !== kidId).length,
     givenJobs: given,
     petName: (pet as any)?.pet_name ?? null,
     blocker,

@@ -8,6 +8,7 @@ export type KidRemovalPreviewView = {
   kidName: string
   balance: number
   openJobs: number
+  sentJobs?: number
   givenJobs?: number
   petName: string | null
   blocker: "payout_in_flight" | "fix_in_review" | "reward_pending" | "not_active" | "negative_balance" | null
@@ -29,9 +30,15 @@ export function kidRemovalLines(p: KidRemovalPreviewView): string[] {
       `${p.openJobs === 1 ? "The job they posted is" : `The ${p.openJobs} jobs they posted are`} cancelled, and the sats go to you too.`,
     )
   }
+  const sent = p.sentJobs || 0
+  if (sent > 0) {
+    lines.push(
+      `${sent === 1 ? "The job sent only to them is" : `The ${sent} jobs sent only to them are`} cancelled, and the sats go back to whoever posted ${sent === 1 ? "it" : "them"}.`,
+    )
+  }
   const given = p.givenJobs || 0
   if (given > 0) {
-    lines.push(`${given === 1 ? "The job given to them stays" : `The ${given} jobs given to them stay`} posted for anyone in the family.`)
+    lines.push(`${given === 1 ? "The group job assigned to them stays" : `The ${given} group jobs assigned to them stay`} posted for the rest of the group.`)
   }
   return lines
 }
