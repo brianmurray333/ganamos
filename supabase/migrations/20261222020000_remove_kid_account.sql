@@ -71,6 +71,30 @@ ALTER TABLE public.removed_kids ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.removed_kids FROM PUBLIC, anon, authenticated;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.removed_kids FROM service_role;
 
+-- And independent of grants (which can be re-granted wholesale): any write
+-- is refused unless it runs as the table's owner, the role the SECURITY
+-- DEFINER functions run as. Not SECURITY DEFINER itself, so current_user is
+-- the caller's role. (Foreign-key cascades run as the owner too.)
+CREATE OR REPLACE FUNCTION public._removed_kids_owner_only()
+RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF current_user <> (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.removed_kids'::regclass) THEN
+    RAISE EXCEPTION 'removed_kids is written only by remove_kid_account' USING ERRCODE = '42501';
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$;
+DROP TRIGGER IF EXISTS removed_kids_owner_only ON public.removed_kids;
+CREATE TRIGGER removed_kids_owner_only
+  BEFORE INSERT OR UPDATE OR DELETE ON public.removed_kids
+  FOR EACH ROW EXECUTE FUNCTION public._removed_kids_owner_only();
+DROP TRIGGER IF EXISTS removed_kids_owner_only_truncate ON public.removed_kids;
+CREATE TRIGGER removed_kids_owner_only_truncate
+  BEFORE TRUNCATE ON public.removed_kids
+  FOR EACH STATEMENT EXECUTE FUNCTION public._removed_kids_owner_only();
+
 -- A user may update their own profile row, but not its status or its
 -- deleted_at / deleted_by: only the service role changes those.
 CREATE OR REPLACE FUNCTION public.prevent_status_self_update()

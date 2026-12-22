@@ -572,14 +572,25 @@ describe('Removing a kid deletes their account', () => {
 
   it('not even the service role can write removed_kids directly', async () => {
     const { parent, kid } = await family()
+    authState.userId = parent.id
+    expect((await remove(kid.id)).status).toBe(200)
+    const other = await seedUser({ name: 'Bri An' })
     const service = getServiceClient()
-    expect((await service.from('removed_kids' as any).insert({ kid_id: kid.id, parent_id: parent.id } as any)).error).not.toBeNull()
-    const grants = await queryDB<{ privilege_type: string }>(
-      `SELECT privilege_type FROM information_schema.role_table_grants
-       WHERE table_schema = 'public' AND table_name = 'removed_kids' AND grantee IN ('service_role','authenticated','anon')
-         AND privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE')`,
-    )
-    expect(grants).toEqual([])
+
+    // Refused by the table's own trigger, whatever the grants say
+    const insert = await service.from('removed_kids' as any).insert({ kid_id: other.id, parent_id: parent.id } as any)
+    expect(insert.error).not.toBeNull()
+    const update = await service.from('removed_kids' as any).update({ parent_id: other.id } as any).eq('kid_id', kid.id)
+    expect(update.error).not.toBeNull()
+    const del = await service.from('removed_kids' as any).delete().eq('kid_id', kid.id)
+    expect(del.error).not.toBeNull()
+    expect(await queryDB('SELECT parent_id FROM removed_kids WHERE kid_id IN ($1, $2)', [kid.id, other.id])).toEqual([
+      { parent_id: parent.id },
+    ])
+    // A role other than the owner is refused at the database too
+    await expect(
+      queryDB(`DO $$ BEGIN SET LOCAL ROLE service_role; TRUNCATE public.removed_kids; END $$`),
+    ).rejects.toThrow()
   })
 
   it("posts.fixed and under_review can't be NULL, so the app's and the database's open-job checks agree", async () => {
