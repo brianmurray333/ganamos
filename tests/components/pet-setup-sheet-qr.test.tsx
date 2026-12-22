@@ -163,6 +163,41 @@ describe('PetSetupSheet from the pet QR code', () => {
     await screen.findByText('Pip hatched!', undefined, { timeout: 5000 })
   }, 15000)
 
+  it('goes straight to the egg on Hatch, with no job buttons until it has hatched', async () => {
+    auth.current.connectedAccounts = [{ id: 'kid-2', name: 'Charlotte' }]
+    let answer: (v: any) => void = () => {}
+    mockFetch({})
+    const base = global.fetch as any
+    global.fetch = vi.fn((url: any, init?: any) => {
+      if (String(url).includes('/api/device/register')) return new Promise((r) => { answer = r }) as any
+      return base(url, init)
+    }) as any
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('radio', { name: /Charlotte/ }))
+    clickButton('Continue')
+    await nameAndHatch('Mooshoo')
+    // The pairing hasn't answered yet, and the egg is already showing
+    await screen.findByText(/Mooshoo is hatching on Charlotte's pet/)
+    expect(screen.queryByLabelText('Pet name')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Give Charlotte a job/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Later' })).toBeNull()
+    answer({ ok: true, status: 200, json: async () => ({ success: true }) })
+    // No device id to watch: counts as hatched, and the buttons appear
+    await screen.findByText('Mooshoo hatched!')
+    expect(screen.getByRole('button', { name: /Give Charlotte a job/ })).toBeInTheDocument()
+  })
+
+  it('goes back to the name step when the hatch fails', async () => {
+    auth.current.connectedAccounts = [{ id: 'kid-2', name: 'Charlotte' }]
+    mockFetch({ '/api/device/register': { status: 500, body: { success: false, error: 'Boom' } } })
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('radio', { name: /Charlotte/ }))
+    clickButton('Continue')
+    await nameAndHatch('Mooshoo')
+    expect(await screen.findByLabelText('Pet name')).toHaveValue('Mooshoo')
+    expect(screen.queryByText(/is hatching on/)).toBeNull()
+  })
+
   it('puts kids first with the first kid picked, and parents at the bottom', async () => {
     auth.current.connectedAccounts = [
       { id: 'annie', name: 'Annie' },
