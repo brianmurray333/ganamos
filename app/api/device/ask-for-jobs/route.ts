@@ -7,6 +7,9 @@ import { sendJobAskEmail } from "@/lib/transaction-emails"
 import { parseStickerId, petKindFromType } from "@/lib/pet-stickers"
 
 export const dynamic = "force-dynamic"
+
+// What reviving a fainted pet costs (app/api/device/pet/revive, pet_revive)
+const REVIVE_COST = 100
 export const revalidate = 0
 
 /**
@@ -17,8 +20,12 @@ export const revalidate = 0
  * One ask per kid per hour (record_job_ask, counted in the database) → 429
  * with reason "too_soon" and nextAllowedAt.
  *
- * Body: { openJobs, sticker? }. sticker is an id from lib/pet-stickers; any
- * other value is ignored, and the email then shows the pet on its own.
+ * Body: { openJobs, sticker?, reason? }. sticker is an id from
+ * lib/pet-stickers; any other value is ignored, and the email then shows the
+ * pet on its own. reason "fainted" (asked from the pet's fainted screen) makes
+ * it a "<pet> fainted and needs 100 coins" email; the pet's name and the kid's
+ * coins come from the database, never from the request. Any other reason is
+ * ignored.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -37,7 +44,7 @@ export async function POST(request: NextRequest) {
     const supabase = createServerSupabaseClient()
     const { data: device, error: deviceError } = await supabase
       .from("devices")
-      .select("id, user_id, pet_type")
+      .select("id, user_id, pet_type, pet_name")
       .eq("id", deviceId)
       .eq("status", "paired")
       .single()
@@ -64,16 +71,22 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const { data: child } = await supabase.from("profiles").select("name").eq("id", device.user_id).single()
+    const { data: child } = await supabase.from("profiles").select("name, pet_coins").eq("id", device.user_id).single()
     // Only shapes the email's wording; the pet sends how many jobs it saw
     const rawOpen = Number((body as { openJobs?: unknown }).openJobs)
     const openJobs = Number.isFinite(rawOpen) ? Math.max(0, Math.min(99, Math.floor(rawOpen))) : 0
     const sticker = parseStickerId((body as { sticker?: unknown }).sticker)
     const pet = petKindFromType(device.pet_type)
+    // The fainted wording only while the kid really can't pay for the revive
+    const coins = Math.max(0, Math.floor(Number((child as { pet_coins?: unknown } | null)?.pet_coins ?? 0)) || 0)
+    const fainted =
+      (body as { reason?: unknown }).reason === "fainted" && coins < REVIVE_COST
+        ? { petName: typeof device.pet_name === "string" ? device.pet_name : "", coins, cost: REVIVE_COST }
+        : null
 
     const sent = await Promise.all(
       parents.map((p) =>
-        sendJobAskEmail({ toEmail: p.email, parentName: p.name, childName: child?.name || "", openJobs, pet, sticker })
+        sendJobAskEmail({ toEmail: p.email, parentName: p.name, childName: child?.name || "", openJobs, pet, sticker, fainted })
           .then((r: { success?: boolean } | undefined) => !!r?.success)
           .catch((e: unknown) => {
             console.error("[Device Ask For Jobs] Email failed:", e)

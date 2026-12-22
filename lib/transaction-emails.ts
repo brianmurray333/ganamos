@@ -2,7 +2,7 @@ import { sendEmail } from './email'
 import { formatSatsValue } from './utils'
 import { createServerSupabaseClient } from './supabase'
 import { renderEmail, escapeHtml, EMAIL_BASE_URL } from './email-layout'
-import { PLAIN_PET, stickerCaption, stickerImageUrl, type PetKind, type StickerId } from './pet-stickers'
+import { PLAIN_PET, FAINTED_PET, stickerCaption, stickerImageUrl, type PetKind, type StickerId } from './pet-stickers'
 
 /**
  * Get the current Bitcoin price in USD from the database
@@ -931,10 +931,38 @@ export async function sendJobAskEmail(params: {
   pet?: PetKind
   /** The sticker the kid picked on the pet; none → the pet on its own */
   sticker?: StickerId | null
+  /**
+   * Asked from the fainted screen: the pet needs 100 coins to come back and
+   * the kid has fewer (their coins from the server, the pet's name from its
+   * record; nothing here is text the pet sent)
+   */
+  fainted?: { petName: string; coins: number; cost: number } | null
 }) {
-  const { toEmail, parentName, childName, openJobs, pet, sticker } = params
+  const { toEmail, parentName, childName, openJobs, pet, sticker, fainted } = params
   const firstName = (parentName || 'there').split(' ')[0]
   const kid = (childName || 'Your kid').split(' ')[0]
+  if (fainted) {
+    // One line, no control characters, not too long: it also goes in the subject
+    const petName = (fainted.petName || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30) || 'Their pet'
+    const coins = Math.max(0, Math.floor(fainted.coins))
+    const html = renderEmail({
+      title: `${escapeHtml(petName)} fainted!`,
+      preheader: `${kid} needs a job to bring ${petName} back.`,
+      greeting: escapeHtml(firstName),
+      paragraphs: [
+        `<strong>${escapeHtml(petName)}</strong> fainted and needs ${fainted.cost} coins to come back. ` +
+          `<strong>${escapeHtml(kid)}</strong> has ${coins} ${coins === 1 ? 'coin' : 'coins'} and ${openJobs > 0 ? `only ${openJobs} open ${openJobs === 1 ? 'job' : 'jobs'}` : 'no jobs left'}. Could you post a job?`,
+      ],
+      image: pet
+        ? { src: stickerImageUrl(EMAIL_BASE_URL, pet, FAINTED_PET), alt: `${kid}'s pet fainted`, width: 512, pixelArt: true }
+        : undefined,
+      button: { label: 'Post a job', href: `${EMAIL_BASE_URL}/post/new` },
+    })
+    return await sendEmail(toEmail, `${kid} needs a job: ${petName} fainted!`, html, {
+      type: 'job_ask',
+      metadata: { childName, openJobs, sticker: null, reason: 'fainted', coins },
+    })
+  }
   const caption = sticker ? stickerCaption(sticker) : ''
   const html = renderEmail({
     title: 'More jobs, please!',
