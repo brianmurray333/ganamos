@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server"
 import { authenticatedRequestClient } from "@/lib/request-auth"
+import { createAdminClient } from "@/lib/payouts"
+import { removeKidAccount } from "@/lib/remove-kid"
 
 export async function POST(request: Request) {
   try {
@@ -51,35 +53,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "This is not a child account and cannot be deleted" }, { status: 400 })
     }
 
-    // SOFT DELETE: Mark the profile as deleted instead of hard deleting
-    const { error: softDeleteError } = await supabase
-      .from("profiles")
-      .update({
-        status: 'deleted',
-        deleted_at: new Date().toISOString(),
-        deleted_by: userId,
-        updated_at: new Date().toISOString()
-      })
-      .eq("id", childAccountId)
-
-    if (softDeleteError) {
-      console.error("Error soft deleting profile:", softDeleteError)
-      return NextResponse.json({ error: "Failed to delete profile" }, { status: 500 })
+    // Delete the kid's account the one way it's done (lib/remove-kid.ts):
+    // their sats go to you, their open jobs are refunded, their pet goes back
+    // to setup, and they're off every parent's account and out of the family.
+    // A soft delete: the auth user and history stay, so it can be restored.
+    // (The admin client: the parent's session can't update the kid's profile.)
+    const result = await removeKidAccount(createAdminClient(), userId, childAccountId)
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error, code: result.code }, { status: result.status })
     }
-
-    // Delete the connection (this is safe since it's just a relationship)
-    const { error: deleteConnectionError } = await supabase
-      .from("connected_accounts")
-      .delete()
-      .eq("id", connectionData.id)
-
-    if (deleteConnectionError) {
-      console.error("Error deleting connection:", deleteConnectionError)
-      // Don't fail the request since the profile is already soft deleted
-    }
-
-    // Note: We do NOT delete the auth user - this preserves the ability to restore
-    // and maintains referential integrity for transactions
 
     return NextResponse.json({ 
       success: true, 

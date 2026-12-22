@@ -58,6 +58,7 @@ import { PetIcon } from "@/components/icons/pet-icon";
 import { LoadingSpinner } from "@/components/loading-spinner";
 import { Skeleton } from "@/components/ui/skeleton";
 import QRCode from "@/components/qr-code";
+import { kidRemovalBlocker, kidRemovalLines, kidRemovedToast, type KidRemovalPreviewView } from "@/lib/remove-kid-text";
 
 // Whose per-user profile caches to read on mount: the connected account being
 // viewed, else the signed-in main account (activeUserId is unset for it, so
@@ -200,6 +201,7 @@ export default function ProfilePage() {
   const [showCreateGroupDialog, setShowCreateGroupDialog] = useState(false);
   const [accountToManage, setAccountToManage] = useState<any>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [deletePreview, setDeletePreview] = useState<KidRemovalPreviewView | null>(null);
   const [showDisconnectDialog, setShowDisconnectDialog] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [connectedDevices, setConnectedDevices] = useState<any[]>([]);
@@ -515,6 +517,12 @@ export default function ProfilePage() {
   const handleAccountAction = (account: any) => {
     setAccountToManage(account);
     if (account.email?.endsWith("@ganamos.app")) {
+      // What deleting them would do (their sats go to you), for the dialog
+      setDeletePreview(null);
+      fetch(`/api/family/remove-kid?kidId=${encodeURIComponent(account.id)}`, { cache: "no-store" })
+        .then((r) => r.json())
+        .then((d) => d?.success && setDeletePreview(d.preview))
+        .catch(() => {});
       setShowDeleteDialog(true);
     } else {
       setShowDisconnectDialog(true);
@@ -568,7 +576,7 @@ export default function ProfilePage() {
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.message || "Failed to delete child account");
+        throw new Error(data.error || data.message || "Failed to delete child account");
       }
 
       const wasCurrentlyViewingDeletedAccount = isConnectedAccount && profile?.id === accountToManage.id;
@@ -578,9 +586,8 @@ export default function ProfilePage() {
       }
 
       fetchConnectedAccounts();
-      toast.success("Account deleted", {
-        description: `${accountToManage.name}'s account has been permanently deleted.`,
-      });
+      const done = kidRemovedToast(accountToManage.name?.split(" ")[0] || "Their", data.moved || 0);
+      toast.success(done.title, done.description ? { description: done.description } : undefined);
       setShowDeleteDialog(false);
     } catch (error: any) {
       toast.error("Error", {
@@ -1053,15 +1060,26 @@ export default function ProfilePage() {
           <DialogContent className="rounded-2xl">
           <DialogHeader>
               <DialogTitle className="text-destructive">Delete Child Account</DialogTitle>
-            <DialogDescription>
-                This will permanently delete {accountToManage?.name}'s account and all their data. This action cannot be undone.
+            <DialogDescription asChild>
+                <div className="space-y-1">
+                  {deletePreview ? (
+                    <>
+                      {kidRemovalLines(deletePreview).map((line) => (
+                        <p key={line}>{line}</p>
+                      ))}
+                      {kidRemovalBlocker(deletePreview) && <p className="font-medium text-destructive">{kidRemovalBlocker(deletePreview)}</p>}
+                    </>
+                  ) : (
+                    <p>This deletes {accountToManage?.name}&apos;s account. Their sats go to you.</p>
+                  )}
+                </div>
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end space-x-2">
               <Button variant="outline" onClick={() => setShowDeleteDialog(false)} disabled={isProcessing}>
               Cancel
             </Button>
-              <Button variant="destructive" onClick={handleDeleteChildAccount} disabled={isProcessing}>
+              <Button variant="destructive" onClick={handleDeleteChildAccount} disabled={isProcessing || (!!deletePreview && !!kidRemovalBlocker(deletePreview))}>
                 {isProcessing ? "Deleting..." : "Delete Account"}
             </Button>
           </div>

@@ -9,6 +9,7 @@ import { alertLargePostBounty } from "@/lib/sms-alerts"
 import { checkPostRewardCap, checkLivePostsCap, checkBalanceCap } from "@/lib/safety-caps"
 import { authorizePostReview, isSelfDealingReview, logParentReview } from "@/lib/post-review-auth"
 import { isActiveChildOf } from "@/lib/connected-account-access"
+import { cancelPostAndRefund } from "@/lib/post-cancel"
 import { AUTO_APPROVE_CONFIDENCE, createAdminClient, notifyRewardOnHold, generateClaimToken, isPostFundingInvoiceMemo, isPostRewardFunded, payAnonymousRewardViaLightning, payFixReward, resolvePayoutInvoice, verifyClaimToken, verifyFixForPost } from "@/lib/payouts"
 
 /**
@@ -2489,71 +2490,19 @@ export async function deletePostAction(
       supabaseKey: process.env.SUPABASE_SECRET_API_KEY,
     })
 
-    // Soft delete the post atomically: only the request that actually deletes
-    // it continues to the refund, so repeated calls can't refund twice.
-    const nowIso = new Date().toISOString()
-    const { data: deletedRows, error: updateError } = await adminSupabase
-      .from('posts')
-      .update({
-        deleted_at: nowIso,
-      })
-      .eq('id', postId)
-      .is('deleted_at', null)
-      .eq('fixed', false)
-      .eq('under_review', false)
-      // Never delete (and refund) while a reward payout is paid or in flight
-      .is('reward_paid_at', null)
-      .is('anonymous_reward_paid_at', null)
-      .is('anonymous_reward_payment_lock', null)
-      .select('id')
-
-    if (updateError) {
-      console.error('Error deleting post:', updateError)
-      return { success: false, error: 'Failed to delete post' }
-    }
-    if (!deletedRows?.length) {
-      return { success: false, error: 'This post can no longer be deleted (fixed, under review, or a reward payout is in progress)' }
-    }
-
-    // Refund the reward back to the poster's balance, only if it was funded
-    // (a post inserted directly with an unfunded reward must not mint sats)
-    const rewardFunded = !!post.reward && post.reward > 0 && (await isPostRewardFunded(adminSupabase, { id: postId }))
-    if (post.reward && post.reward > 0 && !rewardFunded) {
-      console.error('SECURITY: Skipping refund for unfunded post reward', { postId, userId: effectiveUserId, reward: post.reward })
-    }
-    if (rewardFunded) {
-      // Atomic, once-only refund (refuses if the reward was paid or is locked)
-      const { error: refundError } = await adminSupabase.rpc('refund_post_reward', {
-        p_post_id: postId,
-        p_memo: `Refund for deleted post: ${post.title || 'Issue'}`,
-      })
-      if (refundError) {
-        // Don't strand the reward: undo the soft delete so the owner can retry
-        // (refund_post_reward is once-only, so a retry can't refund twice).
-        console.error('Error refunding post reward; restoring post:', refundError)
-        await adminSupabase
-          .from('posts')
-          .update({ deleted_at: null })
-          .eq('id', postId)
-          .eq('deleted_at', nowIso)
-          .is('reward_refunded_at', null)
+    // Take it down and refund the poster (atomic, once-only; see lib/post-cancel)
+    const cancelled = await cancelPostAndRefund(adminSupabase, { id: postId, user_id: post.user_id, title: post.title, reward: post.reward }, {
+      activityUserId: effectiveUserId,
+    })
+    if (!cancelled.ok) {
+      if (cancelled.code === 'not_cancellable') {
+        return { success: false, error: 'This post can no longer be deleted (fixed, under review, or a reward payout is in progress)' }
+      }
+      if (cancelled.code === 'refund_failed') {
         return { success: false, error: 'Could not refund the reward. The post was not deleted; please try again.' }
       }
+      return { success: false, error: 'Failed to delete post' }
     }
-
-    // Create activity for the deletion
-    await adminSupabase.from('activities').insert({
-      id: uuidv4(),
-      user_id: effectiveUserId,
-      type: 'post_deleted',
-      related_id: postId,
-      related_table: 'posts',
-      timestamp: nowIso,
-      metadata: {
-        title: post.title || 'Deleted issue',
-        reward: post.reward || 0
-      },
-    })
 
     console.log(`Post deleted: ${postId} by user ${effectiveUserId}`)
     return { success: true }

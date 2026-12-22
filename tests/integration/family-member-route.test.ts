@@ -40,7 +40,8 @@ async function familyWithKid() {
 }
 
 describe('POST /api/family/member', () => {
-  it('a parent removes a kid, and the family does not add them back', async () => {
+  // A managed kid account (@ganamos.app) is deleted instead: tests/integration/remove-kid.test.ts
+  it('a parent removes a linked kid with their own login: disconnected, out of the family, and not added back', async () => {
     const { parent, kid, familyId } = await familyWithKid()
     authState.userId = parent.id
 
@@ -48,8 +49,10 @@ describe('POST /api/family/member', () => {
     expect(res.status).toBe(200)
 
     await getAuthenticatedClient(parent.id).rpc('ganamos_ensure_family')
-    const row = await queryOne<{ status: string }>('SELECT status FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, kid.id])
-    expect(row!.status).toBe('rejected')
+    expect(await queryDB('SELECT id FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, kid.id])).toHaveLength(0)
+    expect(await queryDB('SELECT id FROM connected_accounts WHERE primary_user_id = $1 AND connected_user_id = $2', [parent.id, kid.id])).toHaveLength(0)
+    // Their own account stays
+    expect((await queryOne<{ status: string }>('SELECT status FROM profiles WHERE id = $1', [kid.id]))!.status).not.toBe('deleted')
   })
 
   it('removing a kid who joined as a parent also sticks', async () => {
@@ -59,8 +62,17 @@ describe('POST /api/family/member', () => {
 
     expect((await call({ familyId, userId: kid.id, action: 'remove' })).status).toBe(200)
     await getAuthenticatedClient(parent.id).rpc('ganamos_ensure_family')
-    const row = await queryOne<{ status: string }>('SELECT status FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, kid.id])
-    expect(row!.status).toBe('rejected')
+    expect(await queryDB('SELECT id FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, kid.id])).toHaveLength(0)
+  })
+
+  it('removing an adult deletes their row, so they can rejoin with the link', async () => {
+    const { parent, familyId } = await familyWithKid()
+    const adult = await seedUser({ name: 'Sam Lee' })
+    await queryDB(`INSERT INTO group_members (group_id, user_id, role, status) VALUES ($1, $2, 'admin', 'approved')`, [familyId, adult.id])
+    authState.userId = parent.id
+
+    expect((await call({ familyId, userId: adult.id, action: 'remove' })).status).toBe(200)
+    expect(await queryDB('SELECT id FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, adult.id])).toHaveLength(0)
   })
 
   it('there is no action to make a kid a parent', async () => {

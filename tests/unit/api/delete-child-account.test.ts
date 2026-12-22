@@ -8,6 +8,12 @@
  *
  * Uses the stateful fake DB, whose session client models the "update own profile only"
  * RLS policy (tests/unit/helpers/fake-supabase-db.ts).
+ *
+ * The deletion itself (sats to the parent, jobs refunded, pet unpaired, soft
+ * delete) is lib/remove-kid.ts with the remove_kid_account database function,
+ * tested against the real database in tests/integration/remove-kid.test.ts and
+ * delete-child-account.test.ts. Here: the route's own checks, and that it hands
+ * over to it with the admin client.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
@@ -16,6 +22,9 @@ vi.mock('@supabase/auth-helpers-nextjs', () => ({
   createRouteHandlerClient: vi.fn(() => routeClient.current),
 }))
 vi.mock('next/headers', () => ({ cookies: vi.fn(() => ({})) }))
+
+const removeKid = vi.hoisted(() => ({ fn: vi.fn() }))
+vi.mock('@/lib/remove-kid', () => ({ removeKidAccount: (...args: any[]) => removeKid.fn(...args) }))
 
 import { POST } from '@/app/api/delete-child-account/route'
 import { createFakeSupabase, type FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
@@ -56,21 +65,18 @@ beforeEach(() => {
 })
 
 describe('POST /api/delete-child-account', () => {
-  it('soft-deletes the child profile with the admin client and removes the connection', async () => {
+  it("hands over to removeKidAccount with the admin client, and reports the sats moved", async () => {
     setup()
+    removeKid.fn.mockResolvedValue({ ok: true, moved: 300, refundedJobs: 1, repeat: false, kidName: 'Kid' })
 
     const response = await POST(request({ childAccountId: CHILD_ID }))
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toMatchObject({ success: true })
-    expect(child()).toMatchObject({ status: 'deleted', deleted_by: PARENT_ID })
-    expect(child().deleted_at).toBeTruthy()
-    expect(db.ops(o => o.table === 'profiles' && o.op === 'update')).toEqual([
-      expect.objectContaining({ role: 'admin', rowsAffected: 1, filters: [['eq', 'id', CHILD_ID]] }),
-    ])
-    expect(db.rows('connected_accounts')).toHaveLength(0)
-    // Data is preserved (soft delete), balance untouched
-    expect(child().balance).toBe(300)
+    expect(await response.json()).toMatchObject({ success: true, moved: 300, refundedJobs: 1 })
+    expect(removeKid.fn).toHaveBeenCalledTimes(1)
+    const [client, parentId, kidId] = removeKid.fn.mock.calls[0]
+    expect(client).not.toBe(db.sessionClient)
+    expect([parentId, kidId]).toEqual([PARENT_ID, CHILD_ID])
   })
 
   it('would not work through the parent session: RLS lets a user update only their own profile', async () => {
@@ -81,30 +87,14 @@ describe('POST /api/delete-child-account', () => {
     expect(child().status).toBe('active')
   })
 
-  it('returns 500 (not success) when no profile row was updated', async () => {
+  it("passes on a refusal (a withdrawal still in flight) with its status, and doesn't claim success", async () => {
     setup()
-    // The child profile disappears between the checks and the update
-    db.beforeOp = op => {
-      if (op.table === 'profiles' && op.op === 'update') db.tables.profiles = db.tables.profiles.filter(p => p.id !== CHILD_ID)
-    }
+    removeKid.fn.mockResolvedValue({ ok: false, status: 409, code: 'payout_in_flight', error: "Kid has a withdrawal that hasn't finished yet." })
 
     const response = await POST(request({ childAccountId: CHILD_ID }))
 
-    expect(response.status).toBe(500)
-    expect(await response.json()).toEqual({ error: 'Failed to delete profile' })
-    // The connection is kept when the delete did not happen
-    expect(db.rows('connected_accounts')).toHaveLength(1)
-  })
-
-  it('returns 500 when the soft delete errors', async () => {
-    setup()
-    db.failOp = op => (op.table === 'profiles' && op.op === 'update' ? { message: 'db down' } : null)
-
-    const response = await POST(request({ childAccountId: CHILD_ID }))
-
-    expect(response.status).toBe(500)
-    expect(child().status).toBe('active')
-    expect(db.rows('connected_accounts')).toHaveLength(1)
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ code: 'payout_in_flight' })
   })
 
   it('rejects an unauthenticated caller', async () => {
@@ -114,6 +104,7 @@ describe('POST /api/delete-child-account', () => {
 
     expect(response.status).toBe(401)
     expect(child().status).toBe('active')
+    expect(removeKid.fn).not.toHaveBeenCalled()
   })
 
   it("rejects deleting someone else's child account", async () => {
@@ -124,6 +115,7 @@ describe('POST /api/delete-child-account', () => {
     expect(response.status).toBe(403)
     expect(child().status).toBe('active')
     expect(db.ops(o => o.op === 'update')).toHaveLength(0)
+    expect(removeKid.fn).not.toHaveBeenCalled()
   })
 
   it('refuses to delete a connected account that is not a child (@ganamos.app) account', async () => {
@@ -135,6 +127,7 @@ describe('POST /api/delete-child-account', () => {
 
     expect(response.status).toBe(400)
     expect(db.row('profiles', STRANGER_ID)!.status).toBe('active')
+    expect(removeKid.fn).not.toHaveBeenCalled()
   })
 
   it('requires childAccountId', async () => {
