@@ -870,11 +870,17 @@ export function PetSetupSheet({
           {/* Docked: the step's main action, always in reach */}
           {/* While the egg is still hatching there's nothing to do yet but wait */}
           {step !== "name" && step !== "job" && !(step === "done" && !hatched) && (
-            <div className="shrink-0 space-y-phi-3 bg-background px-5 pb-phi-5 pt-phi-3">
+            <div
+              className={cn(
+                "shrink-0 space-y-phi-3 bg-background px-5 pb-phi-5 pt-phi-3",
+                // Hatched: the button comes in once the pet is out, one thing at a time
+                step === "done" && "motion-safe:opacity-0 motion-safe:animate-[late-in_700ms_ease-out_1800ms_forwards]"
+              )}
+            >
               {step === "done" ? (
                 <>
                   {/* The app's secondary (outlined) button: the eye stays on the pet */}
-                  <Button size="xl" variant="outline" className="w-full" onClick={() => setStep("job")}>
+                  <Button size="xl" variant="outline" className="spark-border relative w-full" onClick={() => setStep("job")}>
                     Give {pairedFor} a job
                   </Button>
                 </>
