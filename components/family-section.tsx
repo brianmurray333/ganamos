@@ -121,6 +121,25 @@ export function FamilySection({
     }
   }, [viewingAsKid, activeUserId])
 
+  // Your view: who in your family is a parent (a co-parent can be linked
+  // too), so they go after your kids
+  const [familyParentIds, setFamilyParentIds] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    if (viewingAsKid || !user) return
+    let cancelled = false
+    fetch("/api/family", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (cancelled) return
+        const members = (json?.family?.members || []) as Array<{ id: string; role: string; isYou?: boolean }>
+        setFamilyParentIds(new Set(members.filter((m) => m.role === "parent" && !m.isYou).map((m) => m.id)))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [viewingAsKid, user])
+
   // Immediately add new member when addedMember changes
   useEffect(() => {
     if (addedMember && !familyMembers.some(m => m.id === addedMember.id)) {
@@ -219,17 +238,20 @@ export function FamilySection({
     return Array.from(accountMap.values())
   }
 
-  // Parents first (a kid sees mum and dad before their siblings), A-Z; then
-  // everyone else by balance, high to low
+  // Viewing as a kid: parents first (a kid sees mum and dad before their
+  // siblings), A-Z; then everyone else by balance, high to low.
+  // Your own view: your kids first, then the other parents, then anyone
+  // you've added, each A-Z, so a big balance never pushes a kid back.
   const isParentTile = (p: Profile) => !!(p as Profile & { isParent?: boolean }).isParent
-  const sortedAccounts = getAccountsToShow()
-    .sort(
-      (a, b) =>
-        Number(isParentTile(b)) - Number(isParentTile(a)) ||
-        (isParentTile(a) && isParentTile(b)
-          ? (a.name || a.username || "").localeCompare(b.name || b.username || "")
-          : (b.balance || 0) - (a.balance || 0)),
-    )
+  const byName = (a: Profile, b: Profile) => (a.name || a.username || "").localeCompare(b.name || b.username || "")
+  const rank = (p: Profile) =>
+    familyParentIds.has(p.id) ? 1 : (connectedAccounts || []).some((c) => c?.id === p.id) ? 0 : 2
+  const sortedAccounts = getAccountsToShow().sort((a, b) =>
+    viewingAsKid
+      ? Number(isParentTile(b)) - Number(isParentTile(a)) ||
+        (isParentTile(a) && isParentTile(b) ? byName(a, b) : (b.balance || 0) - (a.balance || 0))
+      : rank(a) - rank(b) || byName(a, b),
+  )
   // A tile that goes away (a kid removed) fades out instead of vanishing;
   // new tiles already fade in as they mount
   const tiles = useAnimatedList(sortedAccounts, (a) => a.id, 500)
