@@ -10,13 +10,17 @@ export const dynamic = "force-dynamic"
 /**
  * A parent removes someone from their family ("remove").
  *
- * - A kid (a managed child account): their account is deleted
- *   (lib/remove-kid.ts): their sats go to the parent removing them, their
- *   open jobs are refunded, their pet goes back to setup, and they're off
- *   every parent's account and out of the family. Before, the kid was only
- *   hidden from the family and stayed the parent's connected account.
- * - Someone linked as a kid but with their own login: they're disconnected
- *   from the family's parents and leave the family; their account stays.
+ * - A kid whose account you created (your direct link to them, a managed
+ *   @ganamos.app account): their account is deleted (lib/remove-kid.ts):
+ *   their sats go to you, their open jobs are refunded, their pet goes back
+ *   to setup, and they're off every parent's account and out of the family.
+ * - A kid whose account another parent in this family created: refused. Only
+ *   that parent can remove them (the family would add them back anyway), and
+ *   their link to the kid is never touched by anyone else.
+ * - Any other kid (their own login, or linked to this family's parents only
+ *   through the family): the family's links to them go (and your own direct
+ *   link, if you hold one), and they leave the family. Their account and
+ *   sats stay.
  * - An adult: their row is deleted, so they can rejoin with the link.
  * (To make a kid a parent: remove them, then they join with the link and a
  * parent approves; approved joins to a family are parents.)
@@ -77,36 +81,56 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: "The family's creator can't be changed here" }, { status: 403 })
   }
 
-  // Is the target one of the family members' kids (linked to a member)?
   const { data: memberIds } = await admin.from("group_members").select("user_id").eq("group_id", familyId).eq("status", "approved")
   const memberUserIds = (memberIds || []).map((m: any) => m.user_id as string)
-  const { data: links } = await admin
-    .from("connected_accounts")
-    .select("id")
-    .eq("connected_user_id", userId)
-    .in("primary_user_id", memberUserIds)
-  const isLinkedKid = (links || []).length > 0
 
-  if (isLinkedKid) {
+  // Who created the kid's account: the direct links (via_family null). Only
+  // the app's child-account route writes those; a family's links have
+  // via_family set.
+  const { data: direct } = await admin
+    .from("connected_accounts")
+    .select("primary_user_id")
+    .eq("connected_user_id", userId)
+    .is("via_family", null)
+  const creators = (direct || []).map((l: any) => l.primary_user_id as string)
+
+  if (creators.includes(user.id)) {
     const { data: profile } = await admin.from("profiles").select("email").eq("id", userId).maybeSingle()
     if (isManagedKidEmail(profile?.email)) {
-      // A kid's account: deleted, with their sats, jobs and pet handled
+      // A kid's account you created: deleted, with their sats, jobs and pet handled
       const result = await removeKidAccount(admin, user.id, userId)
       if (!result.ok) {
         return NextResponse.json({ success: false, code: result.code, error: result.error }, { status: result.status })
       }
       return NextResponse.json({ success: true, deleted: true, moved: result.moved, refundedJobs: result.refundedJobs })
     }
-    // Their own login: disconnected from this family's parents, out of the family
-    const { error: unlinkError } = await admin
-      .from("connected_accounts")
-      .delete()
-      .eq("connected_user_id", userId)
-      .in("primary_user_id", memberUserIds)
-    if (unlinkError) {
-      console.error("[family/member] unlink failed:", unlinkError)
-      return NextResponse.json({ success: false, error: "Something went wrong. Please try again." }, { status: 500 })
-    }
+  }
+  // Another parent here created them: only that parent can remove them
+  const otherCreator = creators.find((id) => id !== user.id && memberUserIds.includes(id))
+  if (otherCreator) {
+    const { data: who } = await admin.from("profiles").select("name").eq("id", otherCreator).maybeSingle()
+    const by = ((who?.name || "").trim().split(/\s+/)[0]) || "The parent who added them"
+    return NextResponse.json(
+      { success: false, code: "not_creator", error: `Only ${by} can remove them, since ${by} added their account.` },
+      { status: 403 },
+    )
+  }
+
+  // Everyone else just leaves: the family's links to them go, and your own
+  // direct link if you hold one. Nobody else's direct link is touched.
+  const familyLinks = admin
+    .from("connected_accounts")
+    .delete()
+    .eq("connected_user_id", userId)
+    .in("primary_user_id", memberUserIds)
+    .not("via_family", "is", null)
+  const { error: unlinkError } = await familyLinks
+  const { error: ownError } = creators.includes(user.id)
+    ? await admin.from("connected_accounts").delete().eq("connected_user_id", userId).eq("primary_user_id", user.id).is("via_family", null)
+    : { error: null }
+  if (unlinkError || ownError) {
+    console.error("[family/member] unlink failed:", unlinkError || ownError)
+    return NextResponse.json({ success: false, error: "Something went wrong. Please try again." }, { status: 500 })
   }
 
   // Out of the family (an adult can rejoin with the family link)

@@ -4,7 +4,8 @@
  * GET /api/family/remove-kid returns.
  */
 export type KidRemovalPreviewView = {
-  kind: "managed" | "linked"
+  kind: "managed" | "linked" | "not_creator"
+  creatorName?: string | null
   kidName: string
   balance: number
   openJobs: number
@@ -19,6 +20,7 @@ const sats = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "sat" : "s
 /** The confirmation's lines, in order */
 export function kidRemovalLines(p: KidRemovalPreviewView): string[] {
   const name = p.kidName
+  if (p.kind === "not_creator") return []
   if (p.kind === "linked") {
     return [`${name} leaves the family and is disconnected from your account. Their own account stays.`]
   }
@@ -45,6 +47,10 @@ export function kidRemovalLines(p: KidRemovalPreviewView): string[] {
 
 /** Why it can't happen right now, if anything */
 export function kidRemovalBlocker(p: KidRemovalPreviewView): string | null {
+  if (p.kind === "not_creator") {
+    const by = p.creatorName || "the parent who added them"
+    return `Only ${by} can remove ${p.kidName}, since ${by} added ${p.kidName}'s account.`
+  }
   if (p.blocker === "payout_in_flight") return `${p.kidName} has a withdrawal that hasn't finished yet. Try again once it's done.`
   if (p.blocker === "fix_in_review") return `${p.kidName} has a job waiting for review. Approve or reject it first.`
   if (p.blocker === "reward_pending") return `${p.kidName} was just paid for a job and it hasn't gone through yet. Try again in a minute.`

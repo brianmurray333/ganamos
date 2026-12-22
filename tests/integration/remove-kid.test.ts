@@ -6,6 +6,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { seedUser, seedConnectedAccount, seedDevice, queryDB, queryOne } from './helpers/test-isolation'
 import { getAuthenticatedClient, getServiceClient } from './helpers/db-client'
+import { getPool } from '../setup-db'
 
 const authState = vi.hoisted(() => ({ userId: null as string | null }))
 
@@ -183,18 +184,56 @@ describe('Removing a kid deletes their account', () => {
     expect(await balanceOf(parent.id)).toBe(after)
   })
 
-  it('a co-parent in the family can remove the kid, and the sats go to them', async () => {
-    const { kid, familyId } = await family()
+  it("only the parent who created the kid's account can remove them: a co-parent is told who can, and nothing changes", async () => {
+    const { parent, kid, familyId } = await family()
     const coParent = await seedUser({ name: 'Sam Lee', balance: 50 })
     await queryDB(
       `INSERT INTO group_members (group_id, user_id, role, status) VALUES ($1, $2, 'admin', 'approved')`,
       [familyId, coParent.id],
     )
+    // Linked to the kid through the family too (as family sync does)
+    await queryDB(
+      `INSERT INTO connected_accounts (primary_user_id, connected_user_id, via_family) VALUES ($1, $2, $3)`,
+      [coParent.id, kid.id, familyId],
+    )
     authState.userId = coParent.id
 
-    const res = await remove(kid.id)
-    expect(res.status).toBe(200)
-    expect(await balanceOf(coParent.id)).toBe(50 + 2400)
+    const p = await preview(kid.id)
+    expect(p.status).toBe(200)
+    expect((await p.json()).preview).toMatchObject({ kind: 'not_creator', creatorName: 'Pat' })
+    expect((await remove(kid.id)).status).toBe(403)
+    const viaFamily = await memberPOST(
+      new Request('http://localhost/api/family/member', { method: 'POST', body: JSON.stringify({ familyId, userId: kid.id, action: 'remove' }) }),
+    )
+    expect(viaFamily.status).toBe(403)
+    expect(await viaFamily.json()).toMatchObject({ code: 'not_creator' })
+    // The database refuses too, even called directly
+    const { data } = await getServiceClient().rpc('remove_kid_account', { p_parent_id: coParent.id, p_kid_id: kid.id })
+    expect(data).toMatchObject({ ok: false, reason: 'not_allowed' })
+
+    expect(await balanceOf(kid.id)).toBe(2400)
+    expect(await balanceOf(coParent.id)).toBe(50)
+    expect((await queryOne<{ status: string }>('SELECT status FROM profiles WHERE id = $1', [kid.id]))!.status).toBe('active')
+    expect(
+      await queryDB('SELECT id FROM connected_accounts WHERE primary_user_id = $1 AND connected_user_id = $2 AND via_family IS NULL', [parent.id, kid.id]),
+    ).toHaveLength(1)
+    expect(await queryDB(`SELECT id FROM group_members WHERE group_id = $1 AND user_id = $2 AND status = 'approved'`, [familyId, kid.id])).toHaveLength(1)
+  })
+
+  it("a co-parent can't cut the creator's link to a kid with their own login either", async () => {
+    const { parent, familyId } = await family()
+    const ownLogin = await seedUser({ name: 'Ollie' })
+    await seedConnectedAccount(parent.id, ownLogin.id)
+    await getAuthenticatedClient(parent.id).rpc('ganamos_ensure_family')
+    const coParent = await seedUser({ name: 'Sam Lee' })
+    await queryDB(`INSERT INTO group_members (group_id, user_id, role, status) VALUES ($1, $2, 'admin', 'approved')`, [familyId, coParent.id])
+    authState.userId = coParent.id
+
+    const res = await memberPOST(
+      new Request('http://localhost/api/family/member', { method: 'POST', body: JSON.stringify({ familyId, userId: ownLogin.id, action: 'remove' }) }),
+    )
+    expect(res.status).toBe(403)
+    expect(await queryDB('SELECT id FROM connected_accounts WHERE primary_user_id = $1 AND connected_user_id = $2', [parent.id, ownLogin.id])).toHaveLength(1)
   })
 
   it("another family's parent can't, and nothing changes", async () => {
@@ -435,9 +474,94 @@ describe('Removing a kid deletes their account', () => {
 
   it('the money functions run with a fixed search_path', async () => {
     const rows = await queryDB<{ proname: string; proconfig: string[] }>(
-      `SELECT proname, proconfig FROM pg_proc WHERE proname IN ('remove_kid_account','_sweep_removed_kid','refund_post_reward','pay_fix_reward','credit_deposit','atomic_transfer')`,
+      `SELECT proname, proconfig FROM pg_proc WHERE proname IN ('remove_kid_account','_sweep_removed_kid','refund_post_reward','pay_fix_reward','credit_deposit','atomic_transfer','_game_room_credit','prevent_status_self_update')`,
+    )
+    expect(rows).toHaveLength(8)
+    for (const r of rows) expect(r.proconfig).toContain('search_path=public, pg_temp')
+  })
+
+  it("a user can't mark their own profile deleted or removed, so late sats can't be pointed anywhere", async () => {
+    const { parent } = await family()
+    const user = await seedUser({ name: 'May Hem', balance: 10 })
+    const client = getAuthenticatedClient(user.id)
+    await client
+      .from('profiles')
+      .update({ status: 'deleted', deleted_by: parent.id, deleted_at: new Date().toISOString() } as any)
+      .eq('id', user.id)
+    expect(await queryOne('SELECT status, deleted_by, deleted_at FROM profiles WHERE id = $1', [user.id])).toEqual({
+      status: 'active',
+      deleted_by: null,
+      deleted_at: null,
+    })
+    // The removed-kid marker isn't reachable from the app's roles at all
+    const { error } = await client.from('removed_kids' as any).insert({ kid_id: user.id, parent_id: parent.id } as any)
+    expect(error).not.toBeNull()
+    expect(await queryDB('SELECT kid_id FROM removed_kids WHERE kid_id = $1', [user.id])).toHaveLength(0)
+
+    // And a deposit to them stays theirs
+    const service = getServiceClient()
+    const { data: tx } = await service
+      .from('transactions')
+      .insert({ user_id: user.id, type: 'deposit', amount: 0, status: 'pending', memo: 'Deposit' })
+      .select('id')
+      .single()
+    expect((await service.rpc('credit_deposit', { p_transaction_id: (tx as any).id, p_user_id: user.id, p_amount: 5 })).error).toBeNull()
+    expect(await balanceOf(user.id)).toBe(15)
+  })
+
+  it("a deposit to an account that isn't active is refused and stays pending", async () => {
+    const user = await seedUser({ name: 'Sus Pended', balance: 0 })
+    const service = getServiceClient()
+    expect((await service.from('profiles').update({ status: 'suspended' }).eq('id', user.id)).error).toBeNull()
+    const { data: tx } = await service
+      .from('transactions')
+      .insert({ user_id: user.id, type: 'deposit', amount: 0, status: 'pending', memo: 'Deposit' })
+      .select('id')
+      .single()
+    const { error } = await service.rpc('credit_deposit', { p_transaction_id: (tx as any).id, p_user_id: user.id, p_amount: 5 })
+    expect(error?.message).toContain('profile_not_active')
+    expect(await balanceOf(user.id)).toBe(0)
+    expect((await queryOne<{ status: string }>('SELECT status FROM transactions WHERE id = $1', [(tx as any).id])).status).toBe('pending')
+  })
+
+  it('a deposit and a removal at the same moment: the removal waits, and the deposit goes to the parent with the rest', async () => {
+    const { parent, kid } = await family()
+    const service = getServiceClient()
+    const { data: tx } = await service
+      .from('transactions')
+      .insert({ user_id: kid.id, type: 'deposit', amount: 0, status: 'pending', memo: 'Deposit' })
+      .select('id')
+      .single()
+    authState.userId = parent.id
+
+    // The deposit holds the kid's row while the removal starts
+    const conn = await getPool().connect()
+    let removal: Promise<Response> | null = null
+    try {
+      await conn.query('BEGIN')
+      await conn.query(`SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true)`)
+      await conn.query('SELECT credit_deposit($1, $2, 55)', [(tx as any).id, kid.id])
+      removal = remove(kid.id)
+      await new Promise((r) => setTimeout(r, 750))
+      await conn.query('COMMIT')
+    } finally {
+      conn.release()
+    }
+    const res = await removal!
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ moved: 2400 + 55 })
+    expect(await balanceOf(kid.id)).toBe(0)
+    expect(await balanceOf(parent.id)).toBe(1000 + 2400 + 55)
+  })
+
+  it('every function that hands on late sats shares the hand-on helper\'s owner (it has no grants of its own)', async () => {
+    const rows = await queryDB<{ owner: string; secdef: boolean }>(
+      `SELECT pg_get_userbyid(proowner) AS owner, prosecdef AS secdef FROM pg_proc
+       WHERE proname IN ('_sweep_removed_kid','pay_fix_reward','refund_post_reward','credit_deposit','_game_room_credit','remove_kid_account')
+         AND pronamespace = 'public'::regnamespace`,
     )
     expect(rows).toHaveLength(6)
-    for (const r of rows) expect(r.proconfig).toContain('search_path=public, pg_temp')
+    expect(new Set(rows.map((r) => r.owner)).size).toBe(1)
+    expect(rows.every((r) => r.secdef)).toBe(true)
   })
 })

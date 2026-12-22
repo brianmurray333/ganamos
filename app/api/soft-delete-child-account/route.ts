@@ -23,12 +23,14 @@ export async function POST(request: Request) {
     const limit = checkRateLimit(`delete-child-account:${userId}`, { windowMs: 60_000, maxRequests: 10 })
     if (!limit.allowed) return NextResponse.json({ error: "Too many requests" }, { status: 429 })
 
-    // Check if the child account belongs to this user
+    // Only the parent who created the child account (their direct link; a
+    // family's links have via_family set). remove_kid_account checks again.
     const { data: connectionData, error: connectionError } = await supabase
       .from("connected_accounts")
       .select("*")
       .eq("primary_user_id", userId)
       .eq("connected_user_id", childAccountId)
+      .is("via_family", null)
       .single()
 
     if (connectionError || !connectionData) {

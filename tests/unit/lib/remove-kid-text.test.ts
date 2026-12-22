@@ -48,4 +48,10 @@ describe('kid removal confirmation', () => {
     expect(kidRemovedToast('Toots', 1)).toEqual({ title: "Toots's account was deleted", description: '1 sat moved to your account.' })
     expect(kidRemovedToast('Toots', 0)).toEqual({ title: "Toots's account was deleted", description: undefined })
   })
+
+  it("tells a parent who didn't create the kid's account who can remove them", () => {
+    const p = { ...base, kind: 'not_creator' as const, creatorName: 'Pat' }
+    expect(kidRemovalLines(p)).toEqual([])
+    expect(kidRemovalBlocker(p)).toBe("Only Pat can remove Toots, since Pat added Toots's account.")
+  })
 })

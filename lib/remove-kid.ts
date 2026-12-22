@@ -3,15 +3,19 @@
  * kid's account.
  *
  * A kid here is a managed child account (an @ganamos.app login nobody signs
- * into). Removing one:
+ * into), and only the parent who created it can remove it: the one holding
+ * the kid's direct link (connected_accounts.via_family null; family links
+ * have via_family set and never count). Removing one:
+ *   0. remove_kid_account checks, under the row locks (p_check_only), that it
+ *      may go ahead; nothing is touched if it may not
  *   1. cancels the kid's own open posts (refunded to the kid; step 2 hands
  *      those sats on with the rest) and jobs sent only to the kid (refunded to
  *      whoever posted them). lib/post-cancel: atomic, once-only, funded
  *      rewards only. A job sent only to them is one with assigned_to set and
  *      no group_id: posts RLS shows it to nobody but the poster, the assignee
  *      and their parents, so nobody else could take it.
- *   2. remove_kid_account (one database transaction, with the kid's and the
- *      parent's rows locked): unassigns group jobs assigned to the kid (they
+ *   2. remove_kid_account (one database transaction, with every check made
+ *      again under the locks): unassigns group jobs assigned to the kid (they
  *      stay posted, with their reward, for the rest of the group), removes the
  *      kid's pets, moves the kid's sats to the removing parent, soft-deletes
  *      the kid, and drops every parent's link to them and their family rows
@@ -19,8 +23,7 @@
  *
  * Refused while money is moving for the kid (a withdrawal not finished, a fix
  * waiting for review, a reward just approved but not yet paid), or for an
- * account that isn't active or has a negative balance. All of it is checked
- * before any post is touched, and again under the row locks in step 2.
+ * account that isn't active or has a negative balance.
  *
  * A soft delete keeps the auth user and all history, so the account can be
  * restored by hand (status back to 'active' and a parent link added). A
@@ -36,12 +39,14 @@ import type { createServerSupabaseClient } from "@/lib/supabase"
 
 type SupabaseClient = ReturnType<typeof createServerSupabaseClient>
 
-export type KidAccountKind = "managed" | "linked"
+export type KidAccountKind = "managed" | "linked" | "not_creator"
 
 export type RemoveKidBlocker = "payout_in_flight" | "fix_in_review" | "reward_pending" | "not_active" | "negative_balance"
 
 export type KidRemovalPreview = {
   kind: KidAccountKind
+  /** kind "not_creator": who can (the parent who created the kid's account) */
+  creatorName?: string | null
   kidName: string
   balance: number
   /** Their own open posts: cancelled, the sats refunded to them (then to you) */
@@ -62,8 +67,6 @@ export type RemoveKidResult =
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const isUuid = (v: unknown): v is string => typeof v === "string" && UUID_RE.test(v)
 
-const IN_FLIGHT_WITHDRAWAL = ["pending", "pending_approval", "processing"]
-
 export const isManagedKidEmail = (email: string | null | undefined) =>
   !!email && email.toLowerCase().endsWith("@ganamos.app")
 
@@ -71,88 +74,71 @@ const firstName = (name: string | null | undefined, fallback: string) =>
   (name || "").trim().split(/\s+/)[0] || fallback
 
 /**
- * Is `parentId` a parent of `kidId`? Linked to them (connected_accounts), or
- * an approved parent of a family the kid is in, where the kid is one of that
- * family's members' kids. (remove_kid_account checks the same in SQL.)
+ * Did `parentId` create `kidId`'s account? Their direct link (via_family
+ * null); a link made by a family never counts. (remove_kid_account checks
+ * the same in SQL.)
  */
-export async function isParentOfKid(admin: SupabaseClient, parentId: string, kidId: string): Promise<boolean> {
+export async function isCreatorOfKid(admin: SupabaseClient, parentId: string, kidId: string): Promise<boolean> {
   if (!isUuid(parentId) || !isUuid(kidId) || parentId === kidId) return false
   const { data: parent } = await admin.from("profiles").select("email, status").eq("id", parentId).maybeSingle()
   if (!parent || (parent.status || "active") !== "active" || isManagedKidEmail(parent.email)) return false
-
   const { data: direct } = await admin
     .from("connected_accounts")
     .select("id")
     .eq("primary_user_id", parentId)
     .eq("connected_user_id", kidId)
+    .is("via_family", null)
     .limit(1)
-  if ((direct || []).length) return true
-
-  // Families where the caller is an approved parent and the kid is a member
-  const { data: mine } = await admin
-    .from("group_members")
-    .select("group_id, groups!inner(kind)")
-    .eq("user_id", parentId)
-    .eq("status", "approved")
-    .eq("role", "admin")
-    .eq("groups.kind", "family")
-  const familyIds = (mine || []).map((m: any) => m.group_id as string)
-  if (!familyIds.length) return false
-  const { data: kidRows } = await admin
-    .from("group_members")
-    .select("group_id")
-    .eq("user_id", kidId)
-    .eq("status", "approved")
-    .in("group_id", familyIds)
-  for (const { group_id } of kidRows || []) {
-    const { data: members } = await admin.from("group_members").select("user_id").eq("group_id", group_id).eq("status", "approved")
-    const ids = (members || []).map((m: any) => m.user_id as string)
-    if (!ids.length) continue
-    const { data: link } = await admin
-      .from("connected_accounts")
-      .select("id")
-      .eq("connected_user_id", kidId)
-      .in("primary_user_id", ids)
-      .limit(1)
-    if ((link || []).length) return true
-  }
-  return false
+  return (direct || []).length > 0
 }
 
-async function findBlocker(admin: SupabaseClient, kidId: string): Promise<RemoveKidBlocker | null> {
-  // The same refusals remove_kid_account makes, so nothing is touched first
-  const { data: kid } = await admin.from("profiles").select("status, balance").eq("id", kidId).maybeSingle()
-  if (!kid || (kid.status || "active") !== "active") return "not_active"
-  if ((kid.balance || 0) < 0) return "negative_balance"
-  const { data: withdrawals } = await admin
-    .from("transactions")
-    .select("id")
-    .eq("user_id", kidId)
-    .eq("type", "withdrawal")
-    .in("status", IN_FLIGHT_WITHDRAWAL)
+/** The parent who created the kid's account (their direct link), if any */
+export async function creatorOfKid(admin: SupabaseClient, kidId: string): Promise<{ id: string; name: string } | null> {
+  if (!isUuid(kidId)) return null
+  const { data: links } = await admin
+    .from("connected_accounts")
+    .select("primary_user_id, created_at")
+    .eq("connected_user_id", kidId)
+    .is("via_family", null)
+    .order("created_at", { ascending: true })
     .limit(1)
-  if ((withdrawals || []).length) return "payout_in_flight"
-  const { data: reviews } = await admin
-    .from("posts")
-    .select("id")
-    .is("deleted_at", null)
-    .eq("under_review", true)
-    .or(`submitted_fix_by_id.eq.${kidId},assigned_to.eq.${kidId},user_id.eq.${kidId}`)
-    .limit(1)
-  if ((reviews || []).length) return "fix_in_review"
-  const { data: unpaid } = await admin
-    .from("posts")
-    .select("id")
-    .is("deleted_at", null)
-    .eq("fixed", true)
-    .eq("fixed_by", kidId)
-    .is("reward_paid_at", null)
-    .is("anonymous_reward_paid_at", null)
-    .gt("reward", 0)
-    .gt("fixed_at", new Date(Date.now() - 86_400_000).toISOString())
-    .limit(1)
-  if ((unpaid || []).length) return "reward_pending"
-  return null
+  const id = (links || [])[0]?.primary_user_id as string | undefined
+  if (!id) return null
+  const { data: p } = await admin.from("profiles").select("name, username").eq("id", id).maybeSingle()
+  return { id, name: firstName(p?.name, p?.username || "their parent") }
+}
+
+/** Families (kind family) where all of `userIds` are approved members */
+export async function sharedFamilyIds(admin: SupabaseClient, userIds: string[]): Promise<string[]> {
+  const { data } = await admin
+    .from("group_members")
+    .select("group_id, user_id, groups!inner(kind)")
+    .in("user_id", userIds)
+    .eq("status", "approved")
+    .eq("groups.kind", "family")
+  const seen = new Map<string, Set<string>>()
+  for (const r of (data || []) as any[]) {
+    if (!seen.has(r.group_id)) seen.set(r.group_id, new Set())
+    seen.get(r.group_id)!.add(r.user_id)
+  }
+  return Array.from(seen.entries())
+    .filter(([, users]) => userIds.every((u) => users.has(u)))
+    .map(([id]) => id)
+}
+
+const BLOCKERS: string[] = ["payout_in_flight", "fix_in_review", "reward_pending", "not_active", "negative_balance"]
+
+type CheckResult = { ok: true } | { ok: false; reason: string; deadlock?: boolean }
+
+/** remove_kid_account's own check, under its row locks; changes nothing */
+async function checkRemoval(admin: SupabaseClient, parentId: string, kidId: string): Promise<CheckResult> {
+  const { data, error } = await admin.rpc("remove_kid_account", { p_parent_id: parentId, p_kid_id: kidId, p_check_only: true })
+  if (error || !data) {
+    console.error("[remove-kid] check failed:", error)
+    return { ok: false, reason: "db_error", deadlock: (error as any)?.code === "40P01" }
+  }
+  const r = data as { ok: boolean; reason?: string }
+  return r.ok ? { ok: true } : { ok: false, reason: r.reason || "db_error" }
 }
 
 type OpenJob = { id: string; user_id: string | null; title: string | null; reward: number | null }
@@ -184,14 +170,17 @@ async function givenJobCount(admin: SupabaseClient, kidId: string): Promise<numb
   return count || 0
 }
 
-/** What removing the kid would do, for the confirmation. Null: not allowed. */
+/**
+ * What removing the kid would do, for the confirmation. Null: not allowed.
+ * A parent in the kid's family who didn't create the kid's account is told
+ * who can (kind "not_creator"); anyone else gets null.
+ */
 export async function previewKidRemoval(
   admin: SupabaseClient,
   parentId: string,
   kidId: string,
 ): Promise<KidRemovalPreview | null> {
-  if (!isUuid(kidId)) return null
-  if (!(await isParentOfKid(admin, parentId, kidId))) return null
+  if (!isUuid(kidId) || !isUuid(parentId) || parentId === kidId) return null
   const { data: kid } = await admin
     .from("profiles")
     .select("name, username, email, status, balance")
@@ -199,15 +188,30 @@ export async function previewKidRemoval(
     .maybeSingle()
   if (!kid || kid.status === "deleted") return null
   const kidName = firstName(kid.name, kid.username || "Your kid")
-  if (!isManagedKidEmail(kid.email)) {
-    return { kind: "linked", kidName, balance: 0, openJobs: 0, sentJobs: 0, givenJobs: 0, petName: null, blocker: null }
+  const empty = { kidName, balance: 0, openJobs: 0, sentJobs: 0, givenJobs: 0, petName: null, blocker: null }
+
+  if (!(await isCreatorOfKid(admin, parentId, kidId))) {
+    // In a family with the kid and the parent who created them: only that
+    // parent can remove the kid (the family would add them back anyway).
+    // Otherwise the kid just leaves the family (null: a plain remove).
+    const creator = await creatorOfKid(admin, kidId)
+    if (!creator || creator.id === parentId) return null
+    if (!(await sharedFamilyIds(admin, [parentId, kidId, creator.id])).length) return null
+    return { kind: "not_creator", creatorName: creator.name, ...empty }
   }
-  const [{ data: pet }, jobs, given, blocker] = await Promise.all([
+  if (!isManagedKidEmail(kid.email)) return { kind: "linked", ...empty }
+
+  const [{ data: pet }, jobs, given, check] = await Promise.all([
     admin.from("devices").select("pet_name").eq("user_id", kidId).limit(1).maybeSingle(),
     openJobs(admin, kidId),
     givenJobCount(admin, kidId),
-    findBlocker(admin, kidId),
+    checkRemoval(admin, parentId, kidId),
   ])
+  let blocker: RemoveKidBlocker | null = null
+  if (!check.ok) {
+    if (!BLOCKERS.includes(check.reason)) return null
+    blocker = check.reason as RemoveKidBlocker
+  }
   return {
     kind: "managed",
     kidName,
@@ -234,47 +238,61 @@ export function blockerMessage(kidName: string, code: string): string {
   return text.startsWith("'") ? `${kidName}${text}` : `${kidName} ${text}`
 }
 
+const NOT_ALLOWED = "Only the parent who added this kid can remove them"
+
 /** Remove (delete) a managed kid's account, as described above */
 export async function removeKidAccount(admin: SupabaseClient, parentId: string, kidId: string): Promise<RemoveKidResult> {
-  const deny = { ok: false as const, status: 403, code: "not_allowed", error: "Only a parent of this kid can remove them" }
+  const deny = { ok: false as const, status: 403, code: "not_allowed", error: NOT_ALLOWED }
   if (!isUuid(parentId) || !isUuid(kidId) || parentId === kidId) return deny
-  const { data: kid } = await admin.from("profiles").select("name, username, email, status, deleted_by").eq("id", kidId).maybeSingle()
+  const { data: kid } = await admin.from("profiles").select("name, username, status").eq("id", kidId).maybeSingle()
   // Not someone's to remove and not there answer the same, so this can't be
   // used to find out which accounts exist
   if (!kid) return deny
   const kidName = firstName(kid.name, kid.username || "Your kid")
 
   // A retry after it went through: the database answers with the first result
-  if (kid.status !== "deleted") {
-    if (!(await isParentOfKid(admin, parentId, kidId))) return deny
-    if (!isManagedKidEmail(kid.email)) {
-      return { ok: false, status: 400, code: "not_a_kid_account", error: "This isn't a kid account" }
-    }
-    const blocker = await findBlocker(admin, kidId)
-    if (blocker) return { ok: false, status: 409, code: blocker, error: blockerMessage(kidName, blocker) }
+  if (kid.status === "deleted") return await finish(admin, parentId, kidId, kidName, 0)
 
-    // 1. Their open jobs go, each poster refunded
-    let refundedJobs = 0
-    for (const job of await openJobs(admin, kidId)) {
-      const res = await cancelPostAndRefund(admin, job, {
-        memo: `Refund: ${kidName}'s account was removed (${job.title || "job"})`,
-      })
-      if (!res.ok) {
-        return {
-          ok: false,
-          status: res.code === "not_cancellable" ? 409 : 500,
-          code: res.code === "not_cancellable" ? "fix_in_review" : "refund_failed",
-          error:
-            res.code === "not_cancellable"
-              ? blockerMessage(kidName, "fix_in_review")
-              : "Couldn't refund one of their posts. Please try again.",
-        }
+  // 0. May it go ahead? The database checks under its locks; nothing touched yet
+  const check = await checkRemoval(admin, parentId, kidId)
+  if (!check.ok) return refusal(kidName, check.reason, check.deadlock)
+
+  // 1. Their own open posts and jobs sent only to them go, each poster refunded
+  let refundedJobs = 0
+  for (const job of await openJobs(admin, kidId)) {
+    const res = await cancelPostAndRefund(admin, job, {
+      memo: `Refund: ${kidName}'s account was removed (${job.title || "job"})`,
+    })
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.code === "not_cancellable" ? 409 : 500,
+        code: res.code === "not_cancellable" ? "fix_in_review" : "refund_failed",
+        error:
+          res.code === "not_cancellable"
+            ? blockerMessage(kidName, "fix_in_review")
+            : "Couldn't refund one of their posts. Please try again.",
       }
-      refundedJobs++
     }
-    return await finish(admin, parentId, kidId, kidName, refundedJobs)
+    refundedJobs++
   }
-  return await finish(admin, parentId, kidId, kidName, 0)
+  return await finish(admin, parentId, kidId, kidName, refundedJobs)
+}
+
+function refusal(kidName: string, reason: string, deadlock = false): RemoveKidResult {
+  // A deadlock rolled the whole transaction back: nothing moved
+  if (deadlock) {
+    return { ok: false, status: 409, code: "busy", error: "Something else is changing their account right now. Please try again." }
+  }
+  if (reason === "not_allowed" || reason === "not_found") return { ok: false, status: 403, code: "not_allowed", error: NOT_ALLOWED }
+  if (BLOCKERS.includes(reason)) return { ok: false, status: 409, code: reason, error: blockerMessage(kidName, reason) }
+  if (reason === "open_jobs") {
+    // A job was added while this ran: the parent can just try again
+    return { ok: false, status: 409, code: reason, error: `${kidName} posted a new job just now. Please try again.` }
+  }
+  if (reason === "not_a_kid_account") return { ok: false, status: 400, code: reason, error: "This isn't a kid account" }
+  if (reason === "db_error") return { ok: false, status: 500, code: reason, error: "Something went wrong. Please try again." }
+  return { ok: false, status: 400, code: reason, error: "This account can't be removed" }
 }
 
 async function finish(
@@ -285,26 +303,13 @@ async function finish(
   refundedJobs: number,
 ): Promise<RemoveKidResult> {
   // 2. Sats to the parent, account deleted, links, family rows and pets gone
-  const { data, error } = await admin.rpc("remove_kid_account", { p_parent_id: parentId, p_kid_id: kidId })
+  const { data, error } = await admin.rpc("remove_kid_account", { p_parent_id: parentId, p_kid_id: kidId, p_check_only: false })
   if (error || !data) {
     console.error("[remove-kid] remove_kid_account failed:", error)
-    return { ok: false, status: 500, code: "db_error", error: "Something went wrong. Please try again." }
+    return refusal(kidName, "db_error", (error as any)?.code === "40P01")
   }
   const r = data as { ok: boolean; reason?: string; moved?: number; repeat?: boolean; device_ids?: string[] }
-  if (!r.ok) {
-    const reason = r.reason || "db_error"
-    if (reason === "not_allowed" || reason === "not_found") {
-      return { ok: false, status: 403, code: "not_allowed", error: "Only a parent of this kid can remove them" }
-    }
-    if (["payout_in_flight", "fix_in_review", "reward_pending", "not_active", "negative_balance"].includes(reason)) {
-      return { ok: false, status: 409, code: reason, error: blockerMessage(kidName, reason) }
-    }
-    if (reason === "open_jobs") {
-      // A job was added while this ran: the parent can just try again
-      return { ok: false, status: 409, code: reason, error: `${kidName} posted a new job just now. Please try again.` }
-    }
-    return { ok: false, status: 400, code: reason, error: "This account can't be removed" }
-  }
+  if (!r.ok) return refusal(kidName, r.reason || "db_error")
   // 3. Their pets go back to the setup screen at their next check-in
   if (r.device_ids?.length) await markDevicesUnpaired(admin, r.device_ids)
   return { ok: true, moved: r.moved || 0, refundedJobs, repeat: !!r.repeat, kidName }

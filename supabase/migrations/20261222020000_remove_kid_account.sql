@@ -1,14 +1,21 @@
--- Removing a kid from the family deletes the kid's account (a soft delete).
+-- Removing a kid deletes the kid's account (a soft delete).
 --
 -- Before, "remove" in the family only marked the kid's family row declined:
 -- the kid stayed the parent's connected account (on the parent's profile, with
 -- their pet, sats and jobs) but vanished from everyone else's family view.
--- Now a parent removing a kid (a managed @ganamos.app child account) runs
--- remove_kid_account once, after the app has cancelled the kid's own open
--- posts and refunded them (lib/remove-kid.ts, the audited post refund path):
---   * a job sent only to the kid (assigned_to set and no group_id: only the
---     poster, the kid and their parents can see it) is cancelled by the app
---     too, its reward refunded to whoever posted it
+--
+-- Who: only the parent who created the kid's account, i.e. the one holding
+-- the kid's direct link (connected_accounts.via_family IS NULL; the only
+-- writer of those is the app's child-account route). A parent linked to the
+-- kid only through a family (via_family set), another family's parent, an
+-- adult, or a kid can never do it. And only an app-created managed kid
+-- account (@ganamos.app, no login of its own) is ever deleted: an account
+-- with its own login is never deleted this way and its sats never move.
+--
+-- The app (lib/remove-kid.ts) first asks remove_kid_account to check, under
+-- the row locks (p_check_only), then cancels and refunds the kid's own open
+-- posts and jobs sent only to them (the audited post refund path), then runs
+-- remove_kid_account for real, which repeats every check under the locks:
 --   * a job in a group that was assigned to the kid is unassigned: it stays
 --     posted, with its reward, for the rest of the group
 --   * the kid's pets are removed (the app then records them as unpaired, so a
@@ -16,6 +23,7 @@
 --     first, since that ends any game room a pet is in and refunds its bets
 --   * the kid's sats move to the removing parent (a transactions row each way)
 --   * the kid's account is soft-deleted (status 'deleted', deleted_by parent)
+--     and recorded in removed_kids, which only this function writes
 --   * every parent's link to the kid goes (connected_accounts), and the kid's
 --     family rows, so no family adds them back
 --
@@ -26,25 +34,73 @@
 -- result without moving anything again.
 --
 -- Sats that reach a removed kid afterwards anyway (a reward paid, a post
--- refunded, a deposit credited just after the removal) are handed on to the
--- parent who removed them, in the same transaction (_sweep_removed_kid, used
--- by pay_fix_reward, refund_post_reward and credit_deposit below), so they
--- never sit in a deleted account. Transfers to a removed account are refused
--- (atomic_transfer).
+-- refunded, a deposit credited, a game bet refunded just after the removal)
+-- are handed on to the parent who removed them, in the same transaction
+-- (_sweep_removed_kid, called by every function that credits a balance:
+-- pay_fix_reward, refund_post_reward, credit_deposit, _game_room_credit), so
+-- they never sit in a deleted account. Transfers to a removed account are
+-- refused (atomic_transfer). Failed withdrawals credit nothing back (the
+-- balance is only taken when a payment succeeds), and removal waits for any
+-- withdrawal in flight.
+--
+-- Locks: every credit takes the kid's row lock before it reads or writes the
+-- balance, and the hand-on runs under that same lock, so a credit can't
+-- land between the hand-on's read and its write. remove_kid_account takes
+-- posts before profiles (as pay_fix_reward and refund_post_reward do) and
+-- profiles lowest id first (as atomic_transfer does). Two paths can still
+-- take locks in another order: the hand-on (the kid's row is held when the
+-- parent's is locked) and removing a pet that's in a game room (the room's
+-- other players). Postgres then aborts one of the transactions as a
+-- deadlock: the whole transaction rolls back, nothing moves, and the app asks
+-- to try again. All of these are safe to retry.
 --
 -- Server-only: granted to service_role, called by the app after it has
 -- checked the signed-in parent; the parent check is repeated here.
 
+-- Who removed which kid: written only by remove_kid_account (nobody else can
+-- write it: RLS on with no policies, no grants), so the hand-on of late sats
+-- can't be pointed at anyone by a user editing their own profile.
+CREATE TABLE IF NOT EXISTS public.removed_kids (
+  kid_id UUID PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
+  parent_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  removed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.removed_kids ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.removed_kids FROM PUBLIC, anon, authenticated;
+
+-- A user may update their own profile row, but not its status or its
+-- deleted_at / deleted_by: only the service role changes those.
+CREATE OR REPLACE FUNCTION public.prevent_status_self_update()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO public, pg_temp
+AS $function$
+BEGIN
+  IF OLD.status IS DISTINCT FROM NEW.status
+     OR OLD.deleted_at IS DISTINCT FROM NEW.deleted_at
+     OR OLD.deleted_by IS DISTINCT FROM NEW.deleted_by THEN
+    IF NULLIF(current_setting('request.jwt.claims', true), '')::json->>'role' = 'service_role' THEN
+      RETURN NEW;
+    END IF;
+    NEW.status := OLD.status;
+    NEW.deleted_at := OLD.deleted_at;
+    NEW.deleted_by := OLD.deleted_by;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
 -- Hands a removed kid's sats on to the parent who removed them. Called by the
 -- functions below right after they credit someone, inside their transaction.
--- Does nothing for an account that isn't removed, or when the removing parent
--- is gone (the sats then stay put, as before). Rows are locked lowest id
--- first, as atomic_transfer and remove_kid_account do.
+-- Does nothing for an account not in removed_kids, or when the removing
+-- parent isn't active (the sats then stay put, as before).
 CREATE OR REPLACE FUNCTION public._sweep_removed_kid(p_kid_id UUID)
 RETURNS BIGINT
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
 AS $$
 DECLARE
+  v_parent_id UUID;
   v_kid RECORD;
   v_parent RECORD;
   v_amount BIGINT;
@@ -54,16 +110,14 @@ DECLARE
   v_kid_name TEXT;
   v_parent_tx UUID := gen_random_uuid();
 BEGIN
-  SELECT status, deleted_by INTO v_kid FROM profiles WHERE id = p_kid_id;
-  IF NOT FOUND OR v_kid.status IS DISTINCT FROM 'deleted' OR v_kid.deleted_by IS NULL THEN
+  -- The kid's row first (the caller holds it already), then the marker,
+  -- which remove_kid_account writes under that same lock
+  SELECT status, balance, name, username INTO v_kid FROM profiles WHERE id = p_kid_id FOR UPDATE;
+  SELECT parent_id INTO v_parent_id FROM removed_kids WHERE kid_id = p_kid_id;
+  IF v_parent_id IS NULL THEN
     RETURN 0;
   END IF;
-
-  PERFORM 1 FROM profiles WHERE id IN (p_kid_id, v_kid.deleted_by) ORDER BY id FOR UPDATE;
-
-  SELECT status, balance, name, username INTO v_kid FROM profiles WHERE id = p_kid_id;
-  SELECT id, status, balance, name INTO v_parent FROM profiles
-  WHERE id = (SELECT deleted_by FROM profiles WHERE id = p_kid_id);
+  SELECT id, status, balance INTO v_parent FROM profiles WHERE id = v_parent_id FOR UPDATE;
   IF v_parent.id IS NULL OR COALESCE(v_parent.status, 'active') <> 'active' THEN
     RETURN 0;
   END IF;
@@ -80,7 +134,7 @@ BEGIN
     RAISE EXCEPTION '_sweep_removed_kid: kid balance did not change';
   END IF;
   UPDATE profiles SET balance = COALESCE(balance, 0) + v_amount, updated_at = v_now
-  WHERE id = v_parent.id
+  WHERE id = v_parent_id
   RETURNING balance INTO v_after;
   IF v_after IS DISTINCT FROM COALESCE(v_parent.balance, 0) + v_amount THEN
     RAISE EXCEPTION '_sweep_removed_kid: parent balance did not change';
@@ -89,9 +143,9 @@ BEGIN
   INSERT INTO transactions (user_id, type, amount, status, memo, created_at, updated_at)
   VALUES (p_kid_id, 'internal', -v_amount, 'completed', 'Sats moved to the parent who removed this account', v_now, v_now);
   INSERT INTO transactions (id, user_id, type, amount, status, memo, created_at, updated_at)
-  VALUES (v_parent_tx, v_parent.id, 'internal', v_amount, 'completed', v_kid_name || '''s sats (account removed)', v_now, v_now);
+  VALUES (v_parent_tx, v_parent_id, 'internal', v_amount, 'completed', v_kid_name || '''s sats (account removed)', v_now, v_now);
   INSERT INTO activities (id, user_id, type, related_id, related_table, timestamp, metadata)
-  VALUES (gen_random_uuid(), v_parent.id, 'internal', v_parent_tx, 'transactions', v_now,
+  VALUES (gen_random_uuid(), v_parent_id, 'internal', v_parent_tx, 'transactions', v_now,
           jsonb_build_object('amount', v_amount, 'memo', v_kid_name || '''s sats (account removed)',
                              'from_user_id', p_kid_id, 'from_name', v_kid_name));
   RETURN v_amount;
@@ -102,7 +156,8 @@ REVOKE ALL ON FUNCTION public._sweep_removed_kid(UUID) FROM PUBLIC, anon, authen
 
 CREATE OR REPLACE FUNCTION public.remove_kid_account(
   p_parent_id UUID,
-  p_kid_id UUID
+  p_kid_id UUID,
+  p_check_only BOOLEAN DEFAULT FALSE
 )
 RETURNS JSONB
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
@@ -110,7 +165,6 @@ AS $$
 DECLARE
   v_kid RECORD;
   v_parent RECORD;
-  v_allowed BOOLEAN;
   v_amount BIGINT;
   v_balance BIGINT;
   v_parent_balance BIGINT;
@@ -122,16 +176,25 @@ DECLARE
   v_kid_tx UUID := gen_random_uuid();
   v_parent_tx UUID := gen_random_uuid();
   v_devices UUID[];
+  v_removed_by UUID;
 BEGIN
   IF p_parent_id IS NULL OR p_kid_id IS NULL OR p_parent_id = p_kid_id THEN
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'bad_request');
   END IF;
 
-  -- Both rows locked, lowest id first (as atomic_transfer does): serializes
-  -- this kid's money with withdrawals, transfers, payouts and refunds
+  -- Posts first (pay_fix_reward and refund_post_reward lock a post, then a
+  -- profile), then both profiles lowest id first (as atomic_transfer does):
+  -- serializes this kid's money with withdrawals, transfers, payouts, refunds
+  IF NOT p_check_only THEN
+    PERFORM 1 FROM posts
+    WHERE deleted_at IS NULL
+      AND (user_id = p_kid_id OR assigned_to = p_kid_id OR fixed_by = p_kid_id
+           OR submitted_fix_by_id = p_kid_id::text)
+    ORDER BY id FOR UPDATE;
+  END IF;
   PERFORM 1 FROM profiles WHERE id IN (p_kid_id, p_parent_id) ORDER BY id FOR UPDATE;
 
-  SELECT id, email, status, balance, name, username, deleted_by
+  SELECT id, email, status, balance, name, username
     INTO v_kid FROM profiles WHERE id = p_kid_id;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'not_found');
@@ -139,8 +202,9 @@ BEGIN
   v_kid_name := COALESCE(NULLIF(SPLIT_PART(TRIM(COALESCE(v_kid.name, '')), ' ', 1), ''), v_kid.username, 'your kid');
 
   -- Already removed: the same parent's retry gets the first result back
-  IF v_kid.status = 'deleted' THEN
-    IF v_kid.deleted_by = p_parent_id THEN
+  SELECT parent_id INTO v_removed_by FROM removed_kids WHERE kid_id = p_kid_id;
+  IF v_removed_by IS NOT NULL OR v_kid.status = 'deleted' THEN
+    IF v_removed_by = p_parent_id THEN
       RETURN jsonb_build_object('ok', TRUE, 'repeat', TRUE, 'moved', 0, 'device_ids', '[]'::jsonb, 'kid_name', v_kid_name);
     END IF;
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'not_found');
@@ -154,24 +218,12 @@ BEGIN
   END IF;
   v_parent_name := COALESCE(NULLIF(SPLIT_PART(TRIM(COALESCE(v_parent.name, '')), ' ', 1), ''), 'your parent');
 
-  -- A parent of this kid: linked to them, or an approved parent (admin) of a
-  -- family the kid is in, where the kid is one of that family's members' kids
-  v_allowed := EXISTS (
-      SELECT 1 FROM connected_accounts
-      WHERE primary_user_id = p_parent_id AND connected_user_id = p_kid_id
-    ) OR EXISTS (
-      SELECT 1
-      FROM group_members a
-      JOIN groups g ON g.id = a.group_id AND g.kind = 'family'
-      JOIN group_members k ON k.group_id = a.group_id AND k.user_id = p_kid_id AND k.status = 'approved'
-      WHERE a.user_id = p_parent_id AND a.status = 'approved' AND a.role = 'admin'
-        AND EXISTS (
-          SELECT 1 FROM connected_accounts ca
-          JOIN group_members m ON m.group_id = a.group_id AND m.user_id = ca.primary_user_id AND m.status = 'approved'
-          WHERE ca.connected_user_id = p_kid_id
-        )
-    );
-  IF NOT v_allowed THEN
+  -- Only the parent who created the kid's account: their direct link (a
+  -- family's links have via_family set and never count)
+  IF NOT EXISTS (
+    SELECT 1 FROM connected_accounts
+    WHERE primary_user_id = p_parent_id AND connected_user_id = p_kid_id AND via_family IS NULL
+  ) THEN
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'not_allowed');
   END IF;
 
@@ -213,6 +265,12 @@ BEGIN
   ) THEN
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'reward_pending');
   END IF;
+
+  -- The app's check: all clear, it may now cancel the posts below
+  IF p_check_only THEN
+    RETURN jsonb_build_object('ok', TRUE, 'check', TRUE, 'kid_name', v_kid_name);
+  END IF;
+
   -- Their own open posts, and jobs sent only to them (no group: nobody else
   -- can see or take one), are cancelled and refunded by the app first
   IF EXISTS (
@@ -282,6 +340,8 @@ BEGIN
     -- The status guard trigger keeps the old status for callers it doesn't trust
     RAISE EXCEPTION 'remove_kid_account: status did not change';
   END IF;
+  -- From here on, sats that reach the kid go on to this parent
+  INSERT INTO removed_kids (kid_id, parent_id, removed_at) VALUES (p_kid_id, p_parent_id, v_now);
 
   -- Off every parent's account and out of every family
   DELETE FROM connected_accounts WHERE connected_user_id = p_kid_id;
@@ -298,8 +358,9 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.remove_kid_account(UUID, UUID) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.remove_kid_account(UUID, UUID) TO service_role;
+REVOKE ALL ON FUNCTION public.remove_kid_account(UUID, UUID, BOOLEAN) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.remove_kid_account(UUID, UUID, BOOLEAN) TO service_role;
+
 
 -- A refund for a removed kid's post reaches the parent who removed them.
 -- Unchanged otherwise (once-only, refuses a paid or in-flight reward): the
@@ -450,8 +511,10 @@ $function$;
 REVOKE ALL ON FUNCTION public.pay_fix_reward(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.pay_fix_reward(uuid, uuid, text) TO service_role;
 
--- A removed kid's deposit invoice paid after the removal: credited as before,
--- then handed on to the parent who removed them. Unchanged otherwise.
+-- Deposits: the owner's row is locked first, so a deposit and a removal (or
+-- a hand-on) can't interleave. An owner that isn't active is refused (the
+-- deposit stays pending), unless it's a removed kid: then it's credited and
+-- handed on to the parent who removed them, under the same lock.
 CREATE OR REPLACE FUNCTION public.credit_deposit(p_transaction_id uuid, p_user_id uuid, p_amount integer)
  RETURNS integer
  LANGUAGE plpgsql
@@ -460,9 +523,19 @@ CREATE OR REPLACE FUNCTION public.credit_deposit(p_transaction_id uuid, p_user_i
 AS $function$
 DECLARE
   v_balance INTEGER;
+  v_owner RECORD;
 BEGIN
   IF p_amount IS NULL OR p_amount < 0 THEN
     RAISE EXCEPTION 'invalid_amount' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT status, deleted_at INTO v_owner FROM profiles WHERE id = p_user_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'profile_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  IF (COALESCE(v_owner.status, 'active') <> 'active' OR v_owner.deleted_at IS NOT NULL)
+     AND NOT EXISTS (SELECT 1 FROM removed_kids WHERE kid_id = p_user_id) THEN
+    RAISE EXCEPTION 'profile_not_active' USING ERRCODE = 'P0001';
   END IF;
 
   UPDATE transactions
@@ -618,3 +691,54 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.atomic_transfer(uuid, uuid, integer, uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.atomic_transfer(uuid, uuid, integer, uuid, uuid) TO service_role;
+
+-- Game room payouts and refunds: a removed kid's go on to the parent who
+-- removed them. (Removing a kid ends their pets' rooms before the kid is
+-- marked removed, so those refunds land in the balance that's moved.)
+CREATE OR REPLACE FUNCTION public._game_room_credit(p_user uuid, p_amount integer, p_memo text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO public, pg_temp
+AS $function$
+DECLARE
+  v_tx UUID := gen_random_uuid();
+  v_rows INTEGER;
+BEGIN
+  IF p_amount IS NULL OR p_amount <= 0 THEN
+    RAISE EXCEPTION 'invalid_amount';
+  END IF;
+  UPDATE profiles SET balance = balance + p_amount, updated_at = now() WHERE id = p_user;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 1 THEN
+    RAISE EXCEPTION 'profile_not_found';
+  END IF;
+  INSERT INTO transactions (id, user_id, type, amount, status, memo, created_at, updated_at)
+  VALUES (v_tx, p_user, 'internal', p_amount, 'completed', p_memo, now(), now());
+  PERFORM public._sweep_removed_kid(p_user);
+  RETURN v_tx;
+END; $function$;
+
+-- _sweep_removed_kid has no grants: its callers (SECURITY DEFINER) reach it
+-- as their owner. They must all share its owner, or every payment through
+-- them would fail; stop here instead.
+DO $$
+DECLARE
+  v_owner OID;
+  v_bad TEXT;
+BEGIN
+  SELECT proowner INTO v_owner FROM pg_proc WHERE oid = 'public._sweep_removed_kid(uuid)'::regprocedure;
+  SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_bad
+  FROM pg_proc p
+  WHERE p.oid IN (
+    'public.pay_fix_reward(uuid, uuid, text)'::regprocedure,
+    'public.refund_post_reward(uuid, text)'::regprocedure,
+    'public.credit_deposit(uuid, uuid, integer)'::regprocedure,
+    'public._game_room_credit(uuid, integer, text)'::regprocedure,
+    'public.remove_kid_account(uuid, uuid, boolean)'::regprocedure
+  ) AND (p.proowner <> v_owner OR NOT p.prosecdef);
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'remove_kid_account migration: % must be SECURITY DEFINER and owned by %, the owner of _sweep_removed_kid',
+      v_bad, pg_get_userbyid(v_owner);
+  END IF;
+END $$;
