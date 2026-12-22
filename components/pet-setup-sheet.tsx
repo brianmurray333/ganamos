@@ -204,18 +204,23 @@ function WaitingDots() {
   )
 }
 
-// Stars that fly out from the pet's circle and fade, over and over
-const STARS = Array.from({ length: 10 }, (_, i) => {
-  const a = (i / 10) * Math.PI * 2 + (i % 2 ? 0.25 : 0)
-  const far = i % 2 ? 96 : 112
+// Stars and hearts that fly out from the pet's circle and fade, over and over
+const STAR_PATH = "M12 0 L14.5 9.5 L24 12 L14.5 14.5 L12 24 L9.5 14.5 L0 12 L9.5 9.5 Z"
+const HEART_PATH = "M12 21s-7.5-4.6-10-9.3C.4 8.5 2.3 4 6.4 4c2.3 0 3.9 1.3 5.6 3.4C13.7 5.3 15.3 4 17.6 4c4.1 0 6 4.5 4.4 7.7C19.5 16.4 12 21 12 21z"
+const STARS = Array.from({ length: 14 }, (_, i) => {
+  const a = (i / 14) * Math.PI * 2 + (i % 2 ? 0.22 : 0)
+  const far = i % 2 ? 100 : 118
+  const heart = i % 3 === 1
   return {
     sx: Math.cos(a) * 50,
     sy: Math.sin(a) * 50,
     dx: Math.cos(a) * far,
     dy: Math.sin(a) * far,
-    size: i % 3 === 0 ? 16 : 11,
-    color: ["#fde68a", "#c4b5fd", "#ffffff", "#93c5fd"][i % 4],
-    delay: (i * 0.37) % 2.4,
+    heart,
+    size: heart ? 18 : i % 3 === 0 ? 20 : 14,
+    color: heart ? ["#f472b6", "#fb7185"][i % 2] : ["#fde68a", "#c4b5fd", "#ffffff", "#93c5fd"][i % 4],
+    rot: heart ? (i % 2 ? "-18deg" : "18deg") : "90deg",
+    delay: (i * 0.29) % 2.4,
   }
 })
 
@@ -237,9 +242,10 @@ function StarBurst() {
             ["--sy" as string]: `${st.sy}px`,
             ["--dx" as string]: `${st.dx}px`,
             ["--dy" as string]: `${st.dy}px`,
+            ["--rot" as string]: st.rot,
           }}
         >
-          <path d="M12 0 L14.5 9.5 L24 12 L14.5 14.5 L12 24 L9.5 14.5 L0 12 L9.5 9.5 Z" fill={st.color} />
+          <path d={st.heart ? HEART_PATH : STAR_PATH} fill={st.color} />
         </svg>
       ))}
     </div>
@@ -867,8 +873,8 @@ export function PetSetupSheet({
             <div className="shrink-0 space-y-phi-3 bg-background px-5 pb-phi-5 pt-phi-3">
               {step === "done" ? (
                 <>
-                  {/* Secondary: the eye stays on the pet that just hatched */}
-                  <Button size="xl" variant="secondary" className="w-full" onClick={() => setStep("job")}>
+                  {/* The app's secondary (outlined) button: the eye stays on the pet */}
+                  <Button size="xl" variant="outline" className="w-full" onClick={() => setStep("job")}>
                     Give {pairedFor} a job
                   </Button>
                 </>

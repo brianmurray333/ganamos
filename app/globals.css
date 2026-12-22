@@ -400,11 +400,11 @@ img[data-fade="cached"] {
   0%, 80%, 100% { opacity: 0.2; }
   40% { opacity: 1; }
 }
-/* Hatched: a star leaves the pet's circle, grows, spins and fades */
+/* Hatched: a star or heart leaves the pet's circle, grows, turns and fades */
 @keyframes star-burst {
   0% { transform: translate(var(--sx), var(--sy)) scale(0.2) rotate(0deg); opacity: 0; }
   20% { opacity: 1; }
-  100% { transform: translate(var(--dx), var(--dy)) scale(1) rotate(90deg); opacity: 0; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(1) rotate(var(--rot, 90deg)); opacity: 0; }
 }
 @keyframes pet-ring {
   0% { transform: scale(1); opacity: 0.9; }
