@@ -9,6 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { seedUser, seedConnectedAccount, queryOne, queryDB } from './helpers/test-isolation'
+import { getServiceClient } from './helpers/db-client'
 
 const state = vi.hoisted(() => ({ userId: null as string | null }))
 
@@ -141,6 +142,7 @@ describe('deposits while viewing as a kid (real database)', () => {
     const rHash = await kidInvoice(parent.id, kid.id)
     paid(1000)
     await queryDB('DELETE FROM connected_accounts WHERE primary_user_id = $1 AND connected_user_id = $2', [parent.id, kid.id])
+    expect(await queryDB('SELECT 1 FROM connected_accounts WHERE primary_user_id = $1 AND connected_user_id = $2', [parent.id, kid.id])).toHaveLength(0)
 
     expect(await checkDepositStatus(rHash)).toMatchObject({ success: false })
     expect(await balance(kid.id)).toBe(200)
@@ -152,12 +154,17 @@ describe('deposits while viewing as a kid (real database)', () => {
     const { parent, kid } = await family()
     const rHash = await kidInvoice(parent.id, kid.id)
     paid(1000)
-    await queryDB("UPDATE profiles SET status = 'deleted' WHERE id = $1", [kid.id])
+    // As the service role: a plain postgres UPDATE is silently undone by the
+    // prevent_status_self_update trigger, which would leave the kid active
+    const { error } = await getServiceClient().from('profiles').update({ status: 'deleted' }).eq('id', kid.id)
+    expect(error).toBeNull()
+    expect((await queryOne<any>('SELECT status FROM profiles WHERE id = $1', [kid.id])).status).toBe('deleted')
 
     expect(await checkDepositStatus(rHash)).toMatchObject({ success: false })
     expect(checkInvoice).not.toHaveBeenCalled()
     const tx = await queryOne<any>('SELECT status FROM transactions WHERE r_hash_str = $1', [rHash])
     expect(tx!.status).toBe('pending')
+    expect(await balance(kid.id)).toBe(200)
     expect(await balance(parent.id)).toBe(5000)
   })
 

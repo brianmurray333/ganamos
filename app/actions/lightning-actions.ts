@@ -65,9 +65,11 @@ async function sessionUserId(): Promise<string | null> {
 /** Is this profile a live account (not deleted or suspended)? Fails closed. */
 async function isActiveAccount(admin: ReturnType<typeof adminClient>, userId: string): Promise<boolean> {
   try {
-    const { data, error } = await admin.from("profiles").select("id, status").eq("id", userId).limit(1)
+    const { data, error } = await admin.from("profiles").select("id, status, deleted_at").eq("id", userId).limit(1)
     if (error || !data?.length) return false
-    return isActiveProfileStatus((data[0] as { status?: string | null }).status)
+    const row = data[0] as { status?: string | null; deleted_at?: string | null }
+    // Deleted by status or by a deleted_at stamp: either one is enough
+    return isActiveProfileStatus(row.status) && !row.deleted_at
   } catch {
     return false
   }
@@ -86,7 +88,8 @@ async function mayActForDeposit(
   if (!callerId || !ownerId) return false
   if (!(await isActiveAccount(admin, callerId))) return false
   if (callerId === ownerId) return true
-  return isActiveChildOf(admin, callerId, ownerId)
+  // The link check and the owner's own state, each on its own
+  return (await isActiveChildOf(admin, callerId, ownerId)) && (await isActiveAccount(admin, ownerId))
 }
 
 /**

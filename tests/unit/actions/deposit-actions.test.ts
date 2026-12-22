@@ -464,6 +464,15 @@ describe('checkDepositStatus', () => {
       expect(tx().status).toBe('pending')
     })
 
+    it('a kid with a deleted_at stamp (status still active) is not credited', async () => {
+      db.tables.profiles.find(p => p.id === KID)!.deleted_at = '2026-12-22T00:00:00Z'
+      const before = balances()
+      expect(await checkDepositStatus(R_HASH)).toMatchObject({ success: false })
+      expect(await createDepositInvoice(100, KID)).toMatchObject({ success: false })
+      expect(balances()).toEqual(before)
+      expect(tx().status).toBe('pending')
+    })
+
     it.each(['deleted', 'suspended'])('%s kid at check time: not credited, left pending for manual handling', async status => {
       db.tables.profiles.find(p => p.id === KID)!.status = status
       const before = balances()
