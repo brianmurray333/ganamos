@@ -207,7 +207,20 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    if (profileError || !profile) {
+    // 404 only when the owner's profile really isn't there (no row). A pet
+    // unpairs itself after three 404s in a row, so a passing database error
+    // must not look like one: it's a 500, which the pet just retries.
+    if (profileError && profileError.code !== "PGRST116") {
+      console.error("[Device Config] Profile query failed:", profileError)
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Could not load the pet's owner. Try again.",
+        },
+        { status: 500 }
+      )
+    }
+    if (!profile) {
       console.error("[Device Config] Profile not found:", profileError)
       return NextResponse.json(
         {

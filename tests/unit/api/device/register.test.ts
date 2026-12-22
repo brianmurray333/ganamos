@@ -109,6 +109,28 @@ describe('POST /api/device/register', () => {
     expect(db.tables.devices).toEqual([expect.objectContaining({ id: 'dev-1', pairing_code: 'OLD123' })])
   })
 
+  it("says when the existing pet last checked in and what it is, so the app can offer to set it up again", async () => {
+    const lastSeen = '2026-12-03T18:00:00.000Z'
+    setup({
+      seen: ['NEW123'],
+      devices: [{ id: 'dev-1', user_id: CHILD, pairing_code: 'OLD123', pet_name: 'Skippy', pet_type: 'rabbit', status: 'paired', last_seen_at: lastSeen }],
+    })
+    const { status, body } = await register({ deviceCode: 'NEW123', targetUserId: CHILD })
+    expect(status).toBe(409)
+    expect(body).toMatchObject({ code: 'HAS_PET', existingPetName: 'Skippy', existingPetType: 'rabbit', existingLastSeenAt: lastSeen })
+  })
+
+  it("never tells a stranger about another family's pet", async () => {
+    setup({
+      user: STRANGER,
+      seen: ['NEW123'],
+      devices: [{ id: 'dev-1', user_id: CHILD, pairing_code: 'OLD123', pet_name: 'Skippy', pet_type: 'rabbit', status: 'paired', last_seen_at: new Date().toISOString() }],
+    })
+    const { status, body } = await register({ deviceCode: 'NEW123', targetUserId: CHILD })
+    expect(status).toBe(403)
+    expect(JSON.stringify(body)).not.toContain('Skippy')
+  })
+
   it('replaces it when confirmed: the old row goes, so the old pet gets a 404 by id', async () => {
     setup({
       seen: ['NEW123'],

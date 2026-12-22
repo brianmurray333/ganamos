@@ -54,11 +54,13 @@ describe('FirstJobStep', () => {
     ln.createDepositInvoice.mockResolvedValue({ success: true, paymentRequest: 'lnbc700n1test', rHash: 'abc' })
     ln.checkDepositStatus.mockResolvedValueOnce({ success: true, settled: false }).mockResolvedValue({ success: true, settled: true })
     view()
+    // Starts at what they have (300); asking for more needs a top-up
+    fireEvent.click(screen.getByRole('button', { name: '500 sats more' }))
     expect(screen.getByText(/You have 300 sats/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Add sats and post job' }))
 
     expect(await screen.findByTestId('qr')).toHaveTextContent('lnbc700n1test')
-    expect(ln.createDepositInvoice).toHaveBeenCalledWith(700, 'parent-1')
+    expect(ln.createDepositInvoice).toHaveBeenCalledWith(500, 'parent-1')
     expect(posts.createPostWithRewardAction).not.toHaveBeenCalled()
 
     await act(async () => {
@@ -66,7 +68,7 @@ describe('FirstJobStep', () => {
       await vi.advanceTimersByTimeAsync(3000) // paid
     })
     await waitFor(() => expect(posts.createPostWithRewardAction).toHaveBeenCalledTimes(1))
-    expect(posts.createPostWithRewardAction.mock.calls[0][0]).toMatchObject({ assignedTo: 'kid-9', reward: 1000 })
+    expect(posts.createPostWithRewardAction.mock.calls[0][0]).toMatchObject({ assignedTo: 'kid-9', reward: 800 })
     await screen.findByText('Job sent to Brynn!')
   })
 })
@@ -119,5 +121,37 @@ describe('FirstJobStep: leaving the invoice', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create another job' }))
     expect(onAnother).toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Post job' })).toBeInTheDocument()
+  })
+})
+
+describe('FirstJobStep: the starting reward and Later', () => {
+  it('starts the reward at what the parent can already cover', async () => {
+    auth.current.profile.balance = 300
+    view()
+    expect(screen.queryByText(/You'll add/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Post job' }))
+    await screen.findByText('Job sent to Brynn!')
+    expect(ln.createDepositInvoice).not.toHaveBeenCalled()
+    expect(posts.createPostWithRewardAction).toHaveBeenCalledWith(expect.objectContaining({ reward: 300 }))
+  })
+
+  it('caps the starting reward at 1,000 sats', async () => {
+    auth.current.profile.balance = 50000
+    view()
+    fireEvent.click(screen.getByRole('button', { name: 'Post job' }))
+    await screen.findByText('Job sent to Brynn!')
+    expect(posts.createPostWithRewardAction).toHaveBeenCalledWith(expect.objectContaining({ reward: 1000 }))
+  })
+
+  it('with an empty wallet, no invoice is made until they choose to add sats, and Later leaves', async () => {
+    auth.current.profile.balance = 0
+    const onLater = vi.fn()
+    render(<FirstJobStep kidId="kid-9" kidName="Brynn" petName="Mochi" onDone={vi.fn()} onLater={onLater} />)
+    expect(screen.getByText(/You have 0 sats. You'll add 1,000/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add sats and post job' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }))
+    expect(onLater).toHaveBeenCalled()
+    expect(ln.createDepositInvoice).not.toHaveBeenCalled()
+    expect(posts.createPostWithRewardAction).not.toHaveBeenCalled()
   })
 })
