@@ -535,14 +535,21 @@ describe('POST /api/delete-child-account', () => {
 
       expect(response.status).toBe(200)
 
-      // Verify transactions still exist
-      const transactions = await queryDB<{ id: string }>(
-        'SELECT id FROM transactions WHERE user_id = $1 ORDER BY created_at',
+      // Verify the old transactions still exist, plus the one moving their
+      // 1,000 sats to the parent
+      const transactions = await queryDB<{ id: string; amount: number }>(
+        'SELECT id, amount FROM transactions WHERE user_id = $1 ORDER BY created_at',
         [childId]
       )
-      expect(transactions.length).toBe(2)
+      expect(transactions.length).toBe(3)
       expect(transactions[0].id).toBe(txn1Id)
       expect(transactions[1].id).toBe(txn2Id)
+      expect(transactions[2].amount).toBe(-1000)
+      const parentTx = await queryDB<{ amount: number }>(
+        `SELECT amount FROM transactions WHERE user_id = $1 AND memo LIKE '%account removed%'`,
+        [parentId]
+      )
+      expect(parentTx).toEqual([{ amount: 1000 }])
     })
 
     // Fixed (was REAL BUG, see file header)
@@ -623,13 +630,15 @@ describe('POST /api/delete-child-account', () => {
         .single()
       expect(profile?.status).toBe('deleted')
 
-      // Verify device still exists (preserved for reference)
+      // The pet is removed and noted as unpaired, so it goes back to its
+      // setup screen and can be paired to someone else
       const devices = await queryDB<{ id: string }>(
         'SELECT id FROM devices WHERE user_id = $1',
         [childId]
       )
-      expect(devices.length).toBe(1)
-      expect(devices[0].id).toBe(deviceId)
+      expect(devices.length).toBe(0)
+      const unpaired = await queryDB<{ device_id: string }>('SELECT device_id FROM device_unpairs WHERE device_id = $1', [deviceId])
+      expect(unpaired.length).toBe(1)
     })
 
     // Fixed (was REAL BUG, see file header)

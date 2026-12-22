@@ -462,8 +462,8 @@ describe('deletePostAction', () => {
       const softDelete = db.ops(o => o.table === 'posts' && o.op === 'update')[0]
       expect(softDelete.filters).toEqual(expect.arrayContaining([
         ['is', 'deleted_at', null],
-        ['eq', 'fixed', false],
-        ['eq', 'under_review', false],
+        ['not.is', 'fixed', true],
+        ['not.is', 'under_review', true],
         ['is', 'reward_paid_at', null],
         ['is', 'anonymous_reward_paid_at', null],
         ['is', 'anonymous_reward_payment_lock', null],

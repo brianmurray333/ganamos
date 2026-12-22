@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
 import { createServerSupabaseClient } from "@/lib/supabase"
+import { removeKidAccount } from "@/lib/remove-kid"
+import { checkRateLimit } from "@/lib/rate-limiter"
 
 export async function POST(request: Request) {
   try {
@@ -24,13 +26,17 @@ export async function POST(request: Request) {
     }
 
     const userId = session.user.id
+    const limit = checkRateLimit(`delete-child-account:${userId}`, { windowMs: 60_000, maxRequests: 10 })
+    if (!limit.allowed) return NextResponse.json({ error: "Too many requests" }, { status: 429 })
 
-    // Check if the child account belongs to this user
+    // Only the parent who created the child account (their direct link; a
+    // family's links have via_family set). remove_kid_account checks again.
     const { data: connectionData, error: connectionError } = await supabase
       .from("connected_accounts")
       .select("*")
       .eq("primary_user_id", userId)
       .eq("connected_user_id", childAccountId)
+      .is("via_family", null)
       .single()
 
     if (connectionError || !connectionData) {
@@ -59,45 +65,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Server configuration error: Cannot delete auth user" }, { status: 500 })
     }
 
-    // Create admin client for auth operations
-    const adminSupabase = createServerSupabaseClient()
-
-    // SOFT DELETE: Mark the profile as deleted instead of hard deleting.
-    // Must use the admin client: the parent's session can't update the child's
-    // profile under RLS (the update would silently match zero rows).
-    const { data: softDeleted, error: softDeleteError } = await adminSupabase
-      .from("profiles")
-      .update({
-        status: 'deleted',
-        deleted_at: new Date().toISOString(),
-        deleted_by: userId,
-        updated_at: new Date().toISOString()
-      })
-      .eq("id", childAccountId)
-      .select("id")
-
-    if (softDeleteError || !softDeleted?.length) {
-      console.error("Error soft deleting profile:", softDeleteError ?? "no rows updated")
-      return NextResponse.json({ error: "Failed to delete profile" }, { status: 500 })
+    // Delete the kid's account the one way it's done (lib/remove-kid.ts):
+    // their sats go to you, their open jobs are refunded, their pet goes back
+    // to setup, and they're off every parent's account and out of the family.
+    // A soft delete: the auth user and history stay, so it can be restored.
+    const result = await removeKidAccount(createServerSupabaseClient(), userId, childAccountId)
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error, code: result.code }, { status: result.status })
     }
-
-    // Delete the connection (this is safe since it's just a relationship)
-    const { error: deleteConnectionError } = await supabase
-      .from("connected_accounts")
-      .delete()
-      .eq("id", connectionData.id)
-
-    if (deleteConnectionError) {
-      console.error("Error deleting connection:", deleteConnectionError)
-      // Don't fail the request since the profile is already soft deleted
-    }
-
-    // Note: We do NOT delete the auth user - this preserves the ability to restore
-    // and maintains referential integrity for transactions
 
     return NextResponse.json({ 
       success: true, 
       message: "Child account deleted successfully",
+      moved: result.moved,
+      refundedJobs: result.refundedJobs,
       note: "Account data is preserved and can be restored if needed"
     })
   } catch (error) {

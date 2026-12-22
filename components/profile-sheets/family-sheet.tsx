@@ -5,7 +5,8 @@
  * - Members: Parents (jobs posted, sats paid) and Kids (jobs done, sats
  *   earned), each with + Add: a parent is added with the family link (they
  *   ask to join and a parent approves them here), a kid as a new child
- *   account. Tap anyone for their card: send sats, or remove them.
+ *   account. Tap anyone for their card: send sats, or remove them (removing
+ *   a kid deletes their account: their sats go to you, see lib/remove-kid).
  * - Activity: the family's recent jobs and fixes.
  * - Settings: the daily game time for the kids' pets, and sharing the
  *   family link. A family can't be renamed or deleted.
@@ -26,6 +27,7 @@ import { Switch } from "@/components/ui/switch"
 import { QUIET_DEFAULT, hourLabel } from "@/lib/quiet-hours"
 import { ActivityIcon } from "@/components/activity-feed"
 import { cn, formatSatsValue, formatShortAgo } from "@/lib/utils"
+import { kidRemovalBlocker, kidRemovalLines, kidRemovedToast, type KidRemovalPreviewView } from "@/lib/remove-kid-text"
 import { SheetHeader } from "./sheet-header"
 import { ActionRow, BalanceSats, ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
 
@@ -95,7 +97,7 @@ export function FamilySheet({
   onAddKid: () => void
 }) {
   const router = useRouter()
-  const { user, activeUserId } = useAuth()
+  const { user, activeUserId, fetchConnectedAccounts } = useAuth()
   // Viewing as a kid: their family, read-only
   const viewingAs = activeUserId && activeUserId !== user?.id ? activeUserId : null
   const [family, setFamily] = useState<Family | null>(null)
@@ -103,6 +105,11 @@ export function FamilySheet({
   const [tab, setTab] = useState<Tab>("members")
   const [selected, setSelected] = useState<Member | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
+  // What removing someone would do, from the server (not the role shown: a
+  // kid moved to the parents still has a kid's account): a kid's account
+  // deleted (the preview), or "plain" (they just leave). Null while loading.
+  const [removal, setRemoval] = useState<KidRemovalPreviewView | "plain" | null>(null)
+  const [removalError, setRemovalError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
 
@@ -163,6 +170,22 @@ export function FamilySheet({
     return () => window.removeEventListener(SATS_SENT_EVENT, reload)
   }, [open])
 
+  const askRemove = async (m: Member) => {
+    setConfirmRemove(true)
+    setRemoval(null)
+    setRemovalError(null)
+    try {
+      const res = await fetch(`/api/family/remove-kid?kidId=${encodeURIComponent(m.id)}`, { cache: "no-store" })
+      // Not a kid of yours to delete: removing them only takes them out of the family
+      if (res.status === 403) return setRemoval("plain")
+      const data = await res.json()
+      if (!data.success) throw new Error(data.error)
+      setRemoval(data.preview)
+    } catch (e: any) {
+      setRemovalError(e?.message || "Couldn't load their account. Please try again.")
+    }
+  }
+
   const removeMember = async (m: Member) => {
     if (!family) return
     setBusy(true)
@@ -174,7 +197,14 @@ export function FamilySheet({
       })
       const data = await res.json()
       if (!data.success) throw new Error(data.error)
-      toast.success(`${firstName(m.name)} left the family`)
+      if (data.deleted) {
+        const t = kidRemovedToast(firstName(m.name), data.moved || 0)
+        toast.success(t.title, t.description ? { description: t.description } : undefined)
+        // Their tile on the profile goes too
+        void fetchConnectedAccounts?.()
+      } else {
+        toast.success(`${firstName(m.name)} left the family`)
+      }
       setSelected(null)
       setReloadKey((k) => k + 1)
     } catch (e: any) {
@@ -593,13 +623,34 @@ export function FamilySheet({
 
               {confirmRemove ? (
                 <div className="w-full space-y-phi-2">
-                  <p className="text-center text-phi-sm text-muted-foreground">
-                    {selected.role === "kid"
-                      ? `${firstName(selected.name)} leaves the family. Their account, pet and sats stay as they are.`
-                      : `${firstName(selected.name)} leaves the family. You can add them again with the family link.`}
-                  </p>
-                  <Button size="xl" variant="destructive" className="w-full" disabled={busy} onClick={() => removeMember(selected)}>
-                    {busy ? "Removing..." : `Remove ${firstName(selected.name)}`}
+                  {removalError ? (
+                    <p className="text-center text-phi-sm text-destructive">{removalError}</p>
+                  ) : !removal ? (
+                    <p className="text-center text-phi-sm text-muted-foreground" aria-busy="true">Checking {firstName(selected.name)}&apos;s account...</p>
+                  ) : removal === "plain" ? (
+                    <p className="text-center text-phi-sm text-muted-foreground">
+                      {`${firstName(selected.name)} leaves the family. You can add them again with the family link.`}
+                    </p>
+                  ) : (
+                    <div className="space-y-1 text-center text-phi-sm text-muted-foreground" data-testid="remove-kid-summary">
+                      {kidRemovalLines(removal).map((line) => (
+                        <p key={line}>{line}</p>
+                      ))}
+                      {kidRemovalBlocker(removal) && <p className="font-medium text-destructive">{kidRemovalBlocker(removal)}</p>}
+                    </div>
+                  )}
+                  <Button
+                    size="xl"
+                    variant="destructive"
+                    className="w-full"
+                    disabled={busy || !removal || (removal !== "plain" && !!kidRemovalBlocker(removal))}
+                    onClick={() => removeMember(selected)}
+                  >
+                    {busy
+                      ? "Removing..."
+                      : removal && removal !== "plain" && removal.kind === "managed"
+                        ? `Delete ${firstName(selected.name)}'s account`
+                        : `Remove ${firstName(selected.name)}`}
                   </Button>
                   <Button size="xl" variant="outline" className="w-full" disabled={busy} onClick={() => setConfirmRemove(false)}>
                     Cancel
@@ -617,7 +668,7 @@ export function FamilySheet({
                       size="xl"
                       variant="outline"
                       className="w-full border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      onClick={() => setConfirmRemove(true)}
+                      onClick={() => void askRemove(selected)}
                     >
                       Remove from family
                     </Button>

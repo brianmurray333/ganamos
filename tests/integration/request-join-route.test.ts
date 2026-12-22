@@ -54,7 +54,9 @@ describe('POST /api/groups/request-join', () => {
 
     authState.userId = parent.id
     expect((await post(familyMember, { familyId, userId: kid.id, action: 'remove' })).status).toBe(200)
-    expect((await memberRow(familyId, kid.id))!.status).toBe('rejected')
+    // A linked kid with their own login is disconnected and leaves the family
+    expect(await queryDB('SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2', [familyId, kid.id])).toHaveLength(0)
+    expect(await queryDB('SELECT 1 FROM connected_accounts WHERE primary_user_id = $1 AND connected_user_id = $2', [parent.id, kid.id])).toHaveLength(0)
 
     authState.userId = kid.id
     const res = await post(requestJoin, { groupId: familyId })
