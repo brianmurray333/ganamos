@@ -116,7 +116,7 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM posts
     WHERE deleted_at IS NULL AND under_review
-      AND (submitted_fix_by_id = p_kid_id OR assigned_to = p_kid_id OR user_id = p_kid_id)
+      AND (submitted_fix_by_id = p_kid_id::text OR assigned_to = p_kid_id OR user_id = p_kid_id)
   ) THEN
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'fix_in_review');
   END IF;
