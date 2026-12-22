@@ -658,6 +658,7 @@ CREATE POLICY "Users can view group members of their groups" ON public.group_mem
 -- undo the blanket GRANT above for them so local/CI match production.
 REVOKE ALL ON FUNCTION pay_fix_reward(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION credit_deposit(UUID, UUID, INTEGER) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.credit_deposit_checked(UUID, INTEGER) FROM PUBLIC, anon, authenticated;  -- 20261222040000
 -- Internal review helpers are service_role only (see 20261109000000,
 -- 20261122000000, 20261204000000); only the *_atomic RPCs that wrap them are callable.
 REVOKE ALL ON FUNCTION public.ganamos_review_actor(UUID) FROM PUBLIC, anon, authenticated;
