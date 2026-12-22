@@ -355,7 +355,10 @@ export function FirstJobStep({
           enterKeyHint="done"
         />
       )}
-      <RewardStepper value={reward} onChange={setReward} usd={usd(reward, price)} />
+      {/* Room between the job picks and the reward, so they don't run together */}
+      <div className="pt-phi-4">
+        <RewardStepper value={reward} onChange={setReward} usd={usd(reward, price)} />
+      </div>
       <Button type="submit" size="xl" className="w-full text-white" disabled={!title}>
         {short > 0 ? "Add sats and post job" : "Post job"}
       </Button>

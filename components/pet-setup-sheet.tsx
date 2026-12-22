@@ -435,6 +435,23 @@ export function PetSetupSheet({
     }
     setIsConnecting(true)
     setCodeError(null)
+    // Hatching a kid's pet from its QR code: go straight to the egg while the
+    // pairing is sent, rather than leave the button spinning. If it fails,
+    // it's back to the name step with the reason.
+    const hatchFor =
+      pairCode && !showPair && asksWho
+        ? owner.kind === "kid" ? owner.name : owner.kind === "new" ? kidName.trim() : null
+        : null
+    const early = !!hatchFor
+    if (early) {
+      setPairedFor(firstName(hatchFor))
+      setPairedKidId(null)
+      setPairedDevice(null)
+      setHatched(false)
+      setHatchSecs(0)
+      setStep("done")
+    }
+    let paired = false
     try {
       const target = await resolveOwner()
       if (!target?.id) return
@@ -451,6 +468,7 @@ export function PetSetupSheet({
       })
       const result = await response.json()
       if (result.success) {
+        paired = true
         setReplacePetName(null)
         setShowPair(false)
         onPaired()
@@ -492,6 +510,7 @@ export function PetSetupSheet({
     } catch {
       toast.error("Couldn't connect", { description: "Please try again." })
     } finally {
+      if (early && !paired) setStep("name")
       setIsConnecting(false)
     }
   }
@@ -787,15 +806,13 @@ export function PetSetupSheet({
           </div>
 
           {/* Docked: the step's main action, always in reach */}
-          {step !== "name" && step !== "job" && (
+          {/* While the egg is still hatching there's nothing to do yet but wait */}
+          {step !== "name" && step !== "job" && !(step === "done" && !hatched) && (
             <div className="shrink-0 space-y-phi-3 bg-background px-5 pb-phi-5 pt-phi-3">
               {step === "done" ? (
                 <>
                   <Button size="xl" className="w-full text-white" onClick={() => setStep("job")}>
                     Give {pairedFor} a job
-                  </Button>
-                  <Button size="xl" variant="outline" className="w-full" onClick={() => onOpenChange(false)}>
-                    Later
                   </Button>
                 </>
               ) : step === "pair" ? (
