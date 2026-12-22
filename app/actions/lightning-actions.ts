@@ -1,14 +1,43 @@
 "use server"
 
 import { createServerSupabaseClient } from "@/lib/supabase"
-import { createInvoice, checkInvoice, payInvoice } from "@/lib/lightning"
-import { serverEnv } from "@/lib/env"
+import { createInvoice } from "@/lib/lightning"
 import { revalidatePath } from "next/cache"
-import { v4 as uuidv4 } from "uuid"
-import { sendBitcoinReceivedEmail } from "@/lib/transaction-emails"
-import { alertLargeDeposit } from "@/lib/sms-alerts"
-import { checkBalanceCap } from "@/lib/safety-caps"
-import { isActiveChildOf } from "@/lib/connected-account-access"
+import { isActiveChildOf, isActiveProfileStatus } from "@/lib/connected-account-access"
+import { isNewRulesDeposit, settlePendingDeposit } from "@/lib/deposit-settlement"
+import { checkRateLimit } from "@/lib/rate-limiter"
+
+/*
+ * Deposits (Lightning invoices that add sats to an account).
+ *
+ * SECURITY: parent and child accounts have been the target of attacks before,
+ * so these two actions follow a few fixed rules:
+ *
+ * - Who is asking comes only from the verified session (auth.getUser()), never
+ *   from a client value, and never from the "viewing as" account the app sends.
+ * - A deposit belongs to the account recorded on its row when the invoice was
+ *   made, and only to that account. Checking an invoice credits that account,
+ *   whoever does the checking: the checker's identity never decides where sats
+ *   go or how many.
+ * - Only the account itself, or an active parent of it (a direct connected
+ *   child that is still active), may make or check its invoices. Anyone else
+ *   gets the same answer as for an invoice that doesn't exist, so the check
+ *   can't be used to learn about other accounts.
+ * - Each new invoice records who made it (created_by). Older deposits, made
+ *   before this rule, don't have it and keep the old rule: only the account
+ *   itself may check them.
+ * - The amount credited is what the Lightning node says was paid, nothing else.
+ * - credit_deposit_checked (lib/deposit-settlement.ts), with the account
+ *   locked, re-checks the deposit is pending, the account is live and the
+ *   balance cap allows it, then credits once.
+ * - A deposit for an account that is deleted, suspended, or no longer linked to
+ *   the parent checking it is not credited here: it stays pending for manual
+ *   handling (and is logged). One blocked by the balance cap stays pending too,
+ *   and the app is told it's blocked, not received.
+ */
+
+const NOT_FOUND = "Transaction not found or already processed"
+const R_HASH_RE = /^[0-9a-f]{64}$/i
 
 // Dynamic import for cookies to avoid issues with pages directory
 async function getCookieStore() {
@@ -16,84 +45,92 @@ async function getCookieStore() {
   return cookies()
 }
 
+function adminClient() {
+  return createServerSupabaseClient({ supabaseKey: process.env.SUPABASE_SECRET_API_KEY })
+}
+
+/** The verified signed-in user's id, or null. */
+async function sessionUserId(): Promise<string | null> {
+  try {
+    const cookieStore = await getCookieStore()
+    const supabase = createServerSupabaseClient({ cookieStore })
+    const {
+      data: { user },
+      error,
+    } = await supabase.auth.getUser()
+    if (error || !user?.id) return null
+    return user.id
+  } catch {
+    return null
+  }
+}
+
+/** Is this profile a live account (not deleted or suspended)? Fails closed. */
+async function isActiveAccount(admin: ReturnType<typeof adminClient>, userId: string): Promise<boolean> {
+  try {
+    const { data, error } = await admin.from("profiles").select("id, status, deleted_at").eq("id", userId).limit(1)
+    if (error || !data?.length) return false
+    const row = data[0] as { status?: string | null; deleted_at?: string | null }
+    // Deleted by status or by a deleted_at stamp: either one is enough
+    return isActiveProfileStatus(row.status) && !row.deleted_at
+  } catch {
+    return false
+  }
+}
+
 /**
- * Create a deposit invoice for a user
+ * May `callerId` make or check deposits for `ownerId`? The caller must be a
+ * live account, and the owner either the caller (live) or the caller's active
+ * connected child. Fails closed.
+ */
+async function mayActForDeposit(
+  admin: ReturnType<typeof adminClient>,
+  callerId: string,
+  ownerId: string,
+): Promise<boolean> {
+  if (!callerId || !ownerId) return false
+  if (!(await isActiveAccount(admin, callerId))) return false
+  if (callerId === ownerId) return true
+  // The link check and the owner's own state, each on its own
+  return (await isActiveChildOf(admin, callerId, ownerId)) && (await isActiveAccount(admin, ownerId))
+}
+
+/**
+ * Create a deposit invoice for an account: the signed-in user's own, or their
+ * active connected child's ("viewing as" a kid). `amount` 0 makes an invoice
+ * the payer chooses the amount for.
  */
 export async function createDepositInvoice(amount: number, userId: string) {
   try {
-    console.log("Creating deposit invoice for user:", userId, "Amount:", amount)
-
-    // Create a Supabase client with the user's session
-    const cookieStore = await getCookieStore()
-    // Use auth helpers version for proper session handling in Server Actions
-    const supabase = createServerSupabaseClient({ cookieStore })
-
-    // Get the current user (auth helpers version reads from cookies)
-    const {
-      data: { session },
-      error: sessionError,
-    } = await supabase.auth.getSession()
-
-    if (sessionError) {
-      console.error("Session error:", sessionError)
-      return { success: false, error: "Authentication error", details: sessionError.message }
+    if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0) {
+      return { success: false, error: "Invalid amount" }
+    }
+    if (typeof userId !== "string" || !userId) {
+      return { success: false, error: "Not authenticated" }
     }
 
-    // SECURITY: Verify userId is either the authenticated user OR a connected account
-    const authenticatedUserId = session?.user?.id
-
-    // Allow userId fallback when no session exists (for server-side operations)
-    let effectiveUserId: string
-    if (authenticatedUserId) {
-      // Session exists - verify authorization
-      const isOwnAccount = authenticatedUserId === userId
-      let isAuthorized = isOwnAccount
-
-      if (!isOwnAccount) {
-        // Must be an active (not deleted/suspended) connected child
-        isAuthorized = await isActiveChildOf(supabase, authenticatedUserId, userId)
-      }
-
-      if (!isAuthorized) {
-        console.error('SECURITY ALERT: User attempted to create deposit for another account', {
-          authenticatedUserId,
-          requestedUserId: userId
-        })
-        return { success: false, error: "Unauthorized: Cannot create deposit for another user" }
-      }
-
-      effectiveUserId = userId
-      console.log("Creating invoice for user:", userId, "(authenticated as:", authenticatedUserId, ")")
-    } else {
-      // No session - use userId fallback if provided
-      if (!userId) {
-        console.error("No authenticated session and no userId provided")
-        return { success: false, error: "Not authenticated" }
-      }
-      effectiveUserId = userId
-      console.log("Creating invoice for user:", userId, "(no session - using userId fallback)")
+    // A live session is required: there is no "no session" path
+    const callerId = await sessionUserId()
+    if (!callerId) {
+      return { success: false, error: "Not authenticated" }
     }
 
-    // Use service role key for admin access to bypass RLS
-    const adminSupabase = createServerSupabaseClient({
-      supabaseKey: process.env.SUPABASE_SECRET_API_KEY,
-    })
-
-    // Check if the transactions table exists
-    const { error: tableCheckError } = await adminSupabase.from("transactions").select("id").limit(1)
-
-    if (tableCheckError) {
-      console.error("Transactions table check error:", tableCheckError)
-      return { success: false, error: "Transactions table not found. Please run the database migrations." }
+    // Every invoice is a request to the Lightning node
+    if (!checkRateLimit(`deposit-invoice:${callerId}`, { windowMs: 60_000, maxRequests: 10 }).allowed) {
+      return { success: false, error: "Too many invoices. Please wait a minute and try again." }
     }
 
-    // Create a memo for the invoice
+    const admin = adminClient()
+    if (!(await mayActForDeposit(admin, callerId, userId))) {
+      console.error("SECURITY ALERT: deposit invoice refused for another account", {
+        callerId,
+        requestedUserId: userId,
+      })
+      return { success: false, error: "Unauthorized: Cannot create deposit for another user" }
+    }
+
     const memo = amount > 0 ? `Deposit ${amount} sats to Ganamos!` : `Deposit to Ganamos!`
-
-    // Create the invoice using the Lightning API
-    // If amount is 0, create a no-value invoice that allows sender to specify amount
-    const invoiceResult = await createInvoice(amount, memo)
-
+    const invoiceResult: any = await createInvoice(amount, memo)
     if (!invoiceResult.success) {
       return {
         success: false,
@@ -102,24 +139,27 @@ export async function createDepositInvoice(amount: number, userId: string) {
       }
     }
 
-    // Convert binary r_hash to hex string if needed
-    let rHashStr = invoiceResult.rHash
+    let rHashStr: any = invoiceResult.rHash
     if (typeof rHashStr === "object" && rHashStr !== null) {
-      // If it's a Buffer or similar binary object, convert to hex string
       rHashStr = Buffer.from(rHashStr).toString("hex")
     }
+    if (typeof rHashStr !== "string" || !R_HASH_RE.test(rHashStr)) {
+      console.error("Invoice created without a usable payment hash")
+      return { success: false, error: "Failed to create invoice" }
+    }
 
-    // Store the invoice in the database with explicit data types
-    const { data, error } = await adminSupabase
+    const { error } = await admin
       .from("transactions")
       .insert({
-        user_id: effectiveUserId,
+        user_id: userId,
         type: "deposit",
-        amount: amount,
+        amount,
         status: "pending",
-        r_hash_str: rHashStr || null,
+        r_hash_str: rHashStr,
         payment_request: invoiceResult.paymentRequest || null,
-        memo: memo || null,
+        memo,
+        // Marks the row as made under these rules (see the top of this file)
+        created_by: callerId,
       })
       .select()
 
@@ -127,8 +167,6 @@ export async function createDepositInvoice(amount: number, userId: string) {
       console.error("Error storing invoice:", error)
       return { success: false, error: "Failed to store invoice: " + error.message }
     }
-
-    console.log("Invoice created successfully:", rHashStr)
 
     return {
       success: true,
@@ -146,236 +184,80 @@ export async function createDepositInvoice(amount: number, userId: string) {
 }
 
 /**
- * Check if a deposit invoice has been paid
- * SECURITY: Requires live session and verifies transaction ownership
+ * Has this deposit invoice been paid? If so, credit it to the account it was
+ * made for (see the rules at the top of this file).
  */
 export async function checkDepositStatus(rHash: string) {
   try {
-    console.log("[checkDepositStatus] Starting for rHash:", rHash?.substring(0, 16) + "...")
-
-    const cookieStore = await getCookieStore()
-    const supabase = createServerSupabaseClient({ cookieStore })
-
-    // SECURITY: Require live session - no fallback to userId parameter
-    const {
-      data: { session },
-      error: sessionError,
-    } = await supabase.auth.getSession()
-
-    console.log("[checkDepositStatus] Session check:", {
-      hasSession: !!session,
-      sessionError: sessionError?.message || null,
-    })
-
-    if (sessionError || !session) {
-      console.error("[checkDepositStatus] Session error:", sessionError)
-      return { success: false, error: "Not authenticated", sessionError: sessionError?.message }
+    if (typeof rHash !== "string" || !R_HASH_RE.test(rHash)) {
+      return { success: false, error: NOT_FOUND }
     }
 
-    const userId = session.user.id
-
-    // Check the invoice status
-    console.log("[checkDepositStatus] Calling checkInvoice...")
-    const invoiceStatus = await checkInvoice(rHash)
-    console.log("[checkDepositStatus] checkInvoice result:", JSON.stringify(invoiceStatus))
-
-    if (!invoiceStatus.success) {
-      console.error("[checkDepositStatus] Invoice check failed:", invoiceStatus.error)
-      return { success: false, error: "Failed to check invoice status", details: invoiceStatus.error || invoiceStatus.details }
+    const callerId = await sessionUserId()
+    if (!callerId) {
+      return { success: false, error: "Not authenticated" }
     }
 
-    console.log("[checkDepositStatus] Invoice status:", {
-      settled: invoiceStatus.settled,
-      amountPaid: invoiceStatus.amountPaid,
-      state: invoiceStatus.state,
-    })
+    const admin = adminClient()
 
-    // If the invoice is settled, update the transaction and user balance
-    if (invoiceStatus.settled && invoiceStatus.settled === true) {
-      console.log("Invoice is settled! Processing payment for user:", userId)
-      console.log("Actual amount paid:", invoiceStatus.amountPaid, "sats")
+    // The deposit row decides everything: whose it is and whether it's open.
+    // Looked up before asking the node, so nobody can probe invoices that
+    // aren't theirs.
+    const { data: rows, error: txError } = await admin
+      .from("transactions")
+      .select("id, user_id, amount, status, type, created_by")
+      .eq("r_hash_str", rHash)
+      .eq("type", "deposit")
+      .limit(2)
 
-      // Use service role key for admin access to bypass RLS
-      const adminSupabase = createServerSupabaseClient({
-        supabaseKey: process.env.SUPABASE_SECRET_API_KEY,
+    if (txError || !rows || rows.length !== 1) {
+      if (rows && rows.length > 1) console.error("SECURITY ALERT: more than one deposit with the same payment hash", { rHash })
+      return { success: false, error: NOT_FOUND }
+    }
+    const transaction = rows[0] as { id: string; user_id: string; amount: number; status: string; created_by?: string | null }
+    const ownerId = transaction.user_id
+
+    // Someone else's (a parent's) check is only for deposits made under the
+    // current rules; older ones stay owner-only
+    const allowed =
+      (callerId === ownerId || isNewRulesDeposit(transaction)) &&
+      (await mayActForDeposit(admin, callerId, ownerId))
+    if (!allowed) {
+      // Not yours (or the account is no longer live / linked): same answer as
+      // a missing invoice. A paid one stays pending for manual handling.
+      console.error("SECURITY ALERT: deposit check refused", {
+        callerId,
+        transactionId: transaction.id,
+        ownerId,
       })
-
-      // SECURITY: Get the transaction and verify it belongs to the authenticated user
-      const { data: transaction } = await adminSupabase
-        .from("transactions")
-        .select("*")
-        .eq("r_hash_str", rHash)
-        .eq("status", "pending")
-        .single()
-
-      if (!transaction) {
-        console.log("Transaction not found or already processed - checking if it was already completed")
-        
-        // Check if transaction was already completed
-        const { data: completedTransaction } = await adminSupabase
-          .from("transactions")
-          .select("*")
-          .eq("r_hash_str", rHash)
-          .eq("status", "completed")
-          .single()
-          
-        if (completedTransaction) {
-          // SECURITY: Verify this transaction belongs to the authenticated user
-          if (completedTransaction.user_id !== userId) {
-            console.error("SECURITY ALERT: User attempted to access transaction belonging to another user", {
-              userId,
-              transactionUserId: completedTransaction.user_id,
-              rHash
-            })
-            return { success: false, error: "Unauthorized" }
-          }
-          
-          console.log("Transaction was already completed successfully")
-          return { 
-            success: true, 
-            settled: true, 
-            amount: completedTransaction.amount,
-            newBalance: null // Don't update balance again
-          }
-        }
-        
-        return { success: false, error: "Transaction not found or already processed" }
-      }
-
-      // SECURITY: Verify the transaction belongs to the authenticated user
-      if (transaction.user_id !== userId) {
-        console.error("SECURITY ALERT: User attempted to credit transaction belonging to another user", {
-          userId,
-          transactionUserId: transaction.user_id,
-          rHash,
-          transactionId: transaction.id
-        })
-        return { success: false, error: "Unauthorized: Transaction does not belong to authenticated user" }
-      }
-
-      // CRITICAL: Use the actual amount paid, not the pre-specified amount
-      const actualAmountPaid = parseInt(invoiceStatus.amountPaid || transaction.amount)
-      console.log("Found transaction:", transaction.id, "Pre-specified amount:", transaction.amount, "Actual amount paid:", actualAmountPaid)
-      
-      
-      // SECURITY: Log amount mismatches for monitoring
-      if (transaction.amount !== actualAmountPaid) {
-        console.warn("SECURITY ALERT: Amount mismatch detected!", {
-          transactionId: transaction.id,
-          preSpecifiedAmount: transaction.amount,
-          actualAmountPaid: actualAmountPaid,
-          userId: userId,
-          rHash: rHash
-        })
-      }
-
-      // Get the user's current balance and pet_coins
-      const { data: profile } = await adminSupabase
-        .from("profiles")
-        .select("balance, pet_coins")
-        .eq("id", userId)
-        .single()
-
-      if (!profile) {
-        console.error("User profile not found")
-        return { success: false, error: "User profile not found" }
-      }
-
-      console.log("Current balance:", profile.balance, "Type:", typeof profile.balance)
-      console.log("Current pet_coins:", profile.pet_coins, "Type:", typeof profile.pet_coins)
-      const calculatedNewBalance = parseInt(profile.balance) + actualAmountPaid
-      
-      // SAFETY: Check balance cap (deposits can be blocked at hard cap)
-      const balanceCapCheck = await checkBalanceCap(userId, calculatedNewBalance, false)
-      if (!balanceCapCheck.allowed) {
-        console.warn(`[Safety Caps] Deposit blocked: balance ${calculatedNewBalance} exceeds hard cap for user ${userId}`)
-        return { 
-          success: false, 
-          error: balanceCapCheck.message || "Deposit would exceed maximum allowed balance.",
-          settled: true // Invoice is settled but we won't credit
-        }
-      }
-      if (balanceCapCheck.capLevel !== 'none') {
-        console.log(`[Safety Caps] Balance cap ${balanceCapCheck.capLevel} triggered for user ${userId}`)
-      }
-      
-
-      // Atomically complete the pending deposit AND credit the balance (one DB
-      // transaction). Overlapping checks of the same invoice credit only once,
-      // and a failed balance update leaves the deposit pending/retryable.
-      const { data: creditedBalance, error: creditError } = await adminSupabase.rpc("credit_deposit", {
-        p_transaction_id: transaction.id,
-        p_user_id: userId,
-        p_amount: actualAmountPaid,
-      })
-
-      if (creditError) {
-        console.error("Error crediting deposit:", creditError)
-        return { success: false, error: "Failed to update balance" }
-      }
-
-      if (creditedBalance === null || creditedBalance === undefined) {
-        // Another check already completed this deposit
-        console.log("Deposit already credited by a concurrent check:", transaction.id)
-        return { success: true, settled: true, amount: actualAmountPaid, newBalance: null }
-      }
-
-      console.log("Deposit credited. Balance:", creditedBalance, "(+", actualAmountPaid, "sats)")
-
-      // Revalidate the profile page to show updated balance
-      revalidatePath("/profile")
-      revalidatePath("/")
-      revalidatePath("/wallet")
-
-      // Add activity for deposit (only if amount > 0)
-      if (actualAmountPaid > 0) {
-        await adminSupabase.from("activities").insert({
-          id: uuidv4(),
-          user_id: userId,
-          type: "deposit",
-          related_id: transaction.id,
-          related_table: "transactions",
-          timestamp: new Date().toISOString(),
-          metadata: { amount: actualAmountPaid, status: "completed" },
-        })
-      }
-
-      // Send email notification (only if user has verified email)
-      const { data: recipientProfile } = await adminSupabase
-        .from("profiles")
-        .select("email, name")
-        .eq("id", userId)
-        .single()
-
-      if (recipientProfile?.email && !recipientProfile.email.includes('@ganamos.app')) {
-        // Send email asynchronously (don't block on email sending)
-        sendBitcoinReceivedEmail({
-          toEmail: recipientProfile.email,
-          userName: recipientProfile.name || "User",
-          amountSats: actualAmountPaid,
-          date: new Date(),
-          transactionType: 'deposit'
-        }).catch(error => {
-          console.error("Error sending Bitcoin received email:", error)
-          // Don't fail the transaction if email fails
-        })
-      }
-
-      // SECURITY: Send SMS alert for large deposits
-      alertLargeDeposit(userId, actualAmountPaid, recipientProfile?.email)
-        .catch(err => console.error("[Security Alert] SMS for large deposit failed:", err))
-
-      return {
-        success: true,
-        settled: true,
-        amount: actualAmountPaid,
-        newBalance: creditedBalance,
-      }
+      return { success: false, error: NOT_FOUND }
     }
 
-    return {
-      success: true,
-      settled: false,
+    if (transaction.status === "completed") {
+      return { success: true, settled: true, amount: transaction.amount, newBalance: null }
+    }
+    if (transaction.status !== "pending") {
+      return { success: false, error: NOT_FOUND }
+    }
+
+    const result = await settlePendingDeposit(admin, transaction, rHash)
+    switch (result.kind) {
+      case "unpaid":
+        return { success: true, settled: false }
+      case "credited":
+        revalidatePath("/profile")
+        revalidatePath("/")
+        revalidatePath("/wallet")
+        return { success: true, settled: true, amount: result.amount, newBalance: result.balance }
+      case "already":
+        return { success: true, settled: true, amount: result.amount, newBalance: null }
+      case "capped":
+        // Paid, but not added: say so, and don't call it received
+        return { success: false, settled: false, blocked: true, error: result.message }
+      case "owner_inactive":
+        return { success: false, error: NOT_FOUND }
+      default:
+        return { success: false, error: result.error }
     }
   } catch (error) {
     console.error("Unexpected error in checkDepositStatus:", error)

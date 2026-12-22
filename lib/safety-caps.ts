@@ -48,11 +48,16 @@ export async function checkBalanceCap(
 
     if (error) {
       console.error('[Safety Caps] Error checking balance cap:', error)
-      // Fail open - allow transaction on error
-      return { allowed: true, capLevel: 'none' }
+      // Fail closed: a deposit that can't be checked isn't credited (it stays
+      // pending and can be credited later)
+      return { allowed: false, capLevel: 'none', message: 'Could not check the balance limit. Please try again.' }
     }
 
     const result = Array.isArray(data) ? data[0] : data
+    if (!result || typeof result.allowed !== 'boolean') {
+      console.error('[Safety Caps] Unexpected balance cap result:', data)
+      return { allowed: false, capLevel: 'none', message: 'Could not check the balance limit. Please try again.' }
+    }
 
     // Send admin notification if cap was triggered
     if (result.violation_id) {
@@ -74,7 +79,7 @@ export async function checkBalanceCap(
     }
   } catch (error) {
     console.error('[Safety Caps] Exception in checkBalanceCap:', error)
-    return { allowed: true, capLevel: 'none' }
+    return { allowed: false, capLevel: 'none', message: 'Could not check the balance limit. Please try again.' }
   }
 }
 
@@ -174,7 +179,7 @@ export async function checkLivePostsCap(): Promise<CapCheckResult> {
 /**
  * Send admin email notification for cap violation
  */
-async function sendCapViolationEmail(params: {
+export async function sendCapViolationEmail(params: {
   userId: string
   capType: 'balance' | 'reward' | 'live_posts'
   capLevel: string

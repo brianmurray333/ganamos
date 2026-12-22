@@ -156,6 +156,15 @@ export function FirstJobStep({
       tries++
       const status = await checkDepositStatus(rHash).catch(() => null)
       if (run !== fundRun.current) return
+      if ((status as { blocked?: boolean } | null)?.blocked) {
+        // Paid, but held back (over the balance limit): not added, so don't
+        // post, and don't offer another invoice to pay
+        if (poll.current) clearInterval(poll.current)
+        poll.current = null
+        toast.error("Payment not added yet", { description: status?.error || "Please contact support." })
+        setStage("pick")
+        return
+      }
       if (status?.settled) {
         if (poll.current) clearInterval(poll.current)
         poll.current = null

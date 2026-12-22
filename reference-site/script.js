@@ -402,7 +402,13 @@ async function checkPaymentStatus(jobData) {
         console.log('Checking payment status for hash:', paymentHash)
         
         // Check invoice status using the new API endpoint
-        const statusResponse = await fetch(`${API_BASE_URL}/api/invoice-status?r_hash=${paymentHash}`)
+        // The macaroon proves this invoice is ours; the preimage comes back
+        // only once it's paid
+        const statusResponse = await fetch(`${API_BASE_URL}/api/invoice-status`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ macaroon: currentMacaroon }),
+        })
         
         if (!statusResponse.ok) {
             console.log('Could not check invoice status, status:', statusResponse.status)

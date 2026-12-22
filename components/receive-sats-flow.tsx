@@ -44,6 +44,8 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
   const [showAmountModal, setShowAmountModal] = useState<boolean>(false)
   const [showFullInvoice, setShowFullInvoice] = useState<boolean>(false)
   const [receivedAmount, setReceivedAmount] = useState<number | null>(null)
+  // Paid, but held back (e.g. it would go over the balance limit): not "received"
+  const [blockedMessage, setBlockedMessage] = useState<string | null>(null)
   const supabase = createBrowserSupabaseClient()
 
   const { user, profile, loading: authLoading, refreshProfile, activeUserId, accountResolved } = useAuth()
@@ -228,6 +230,16 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
         console.error(`[Deposit Error] Check failed:`, result.error, result.details)
       }
 
+      if ((result as { blocked?: boolean }).blocked) {
+        if (checkIntervalRef.current) {
+          clearInterval(checkIntervalRef.current)
+          checkIntervalRef.current = null
+        }
+        setChecking(false)
+        setBlockedMessage(result.error || "This payment couldn't be added to the account yet.")
+        return
+      }
+
       if (result.settled) {
         console.log("Payment settled! Server has updated balance and transaction.")
         if (checkIntervalRef.current) {
@@ -276,6 +288,7 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
     setRHash(null)
     setChecking(false)
     setSettled(false)
+    setBlockedMessage(null)
     handleCreateInvoice()
   }
 
@@ -331,6 +344,14 @@ export function ReceiveSatsFlow({ variant, onClose, onReceived }: ReceiveSatsPro
           {loading && !invoice ? (
             <div className={`flex flex-col items-center justify-center ${variant === "sheet" ? "min-h-[50vh]" : "min-h-[80vh]"}`}>
               <LoadingSpinner />
+            </div>
+          ) : blockedMessage ? (
+            <div className="flex min-h-[50vh] flex-col items-center justify-center space-y-4 text-center" role="alert">
+              <p className="text-lg font-semibold">Payment not added yet</p>
+              <p className="text-sm text-muted-foreground">{blockedMessage}</p>
+              <Button variant="outline" onClick={onClose}>
+                Close
+              </Button>
             </div>
           ) : settled ? (
             <PaymentReceived
