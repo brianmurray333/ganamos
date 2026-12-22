@@ -10,6 +10,7 @@ import type { User, Session } from "@supabase/supabase-js"
 import type { Profile } from "@/lib/database.types"
 import { toast } from "@/components/ui/toast"
 import { getChildLinkState, isActiveProfileStatus } from "@/lib/connected-account-access"
+import { safeRedirectPath, withRedirect } from "@/lib/safe-redirect"
 
 type AuthContextType = {
   user: User | null
@@ -21,7 +22,12 @@ type AuthContextType = {
   signInWithGoogle: () => Promise<void>
   signInWithEmail: (email: string, password: string) => Promise<{ success: boolean; message?: string }>
   signInWithPhone: (phone: string) => Promise<{ success: boolean; message?: string }>
-  signUpWithEmail: (email: string, password: string, name: string) => Promise<void>
+  signUpWithEmail: (
+    email: string,
+    password: string,
+    name: string,
+    redirect?: string,
+  ) => Promise<{ session: Session | null; alreadyRegistered: boolean }>
   signOut: () => Promise<void>
   updateProfile: (updates: Partial<Profile>) => Promise<void>
   updateBalance: (newBalance: number) => Promise<void>
@@ -141,7 +147,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (type === "recovery" && accessToken) {
         console.log("[AUTH] Recovery token detected in hash, redirecting to reset-password")
         // Keep the hash so reset-password page can use it
-        router.push(`/auth/reset-password${hash}`)
+        router.push(`${withRedirect('/auth/reset-password', new URLSearchParams(window.location.search).get('redirect'))}${hash}`)
         return
       }
       
@@ -754,7 +760,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Handle PASSWORD_RECOVERY event - redirect to reset password page
       if (event === 'PASSWORD_RECOVERY') {
         console.log('🔐 Password recovery event detected, redirecting to reset page');
-        router.push('/auth/reset-password');
+        router.push(withRedirect('/auth/reset-password', new URLSearchParams(window.location.search).get('redirect')));
         return;
       }
 
@@ -798,53 +804,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           
           if (isRecoveryFlow) {
             console.log('🔐 Recovery flow detected in SIGNED_IN event, redirecting to reset page');
-            router.push('/auth/reset-password');
+            router.push(withRedirect('/auth/reset-password', searchParams.get('redirect')));
             return;
           }
           
-          // Check if we're on an auth-related page or home page
-          // Need to redirect if on: /auth/login, /auth/register, /, or any auth path
-          const isOnAuthPage = currentPath === '/auth/login' || 
-                               currentPath === '/auth/register' ||
-                               currentPath.startsWith('/auth/');
-          
-          // Don't redirect if already on dashboard or a protected route
-          const isOnProtectedRoute = currentPath === '/' ||
-                                     currentPath.startsWith('/wallet') ||
-                                     currentPath.startsWith('/profile') ||
-                                     currentPath.startsWith('/post/');
-          
-          console.log('[AUTH-DEBUG] Navigation check', {
-            isOnAuthPage,
-            isOnProtectedRoute,
-            shouldRedirect: isOnAuthPage && !isOnProtectedRoute,
-          });
-          
-          if (isOnAuthPage && !isOnProtectedRoute) {
-            // Get redirect parameter if present (e.g., from middleware or login page)
-            const urlParams = new URLSearchParams(window.location.search);
-            const redirectTo = urlParams.get('redirect') || '/';
-            
-            console.log('[AUTH] User signed in on auth/home page, redirecting to home', {
-              currentPath,
-              redirectTo,
-            });
-            
-            // Allow-listed, same-origin paths only (as lib/safe-redirect.ts)
-            if (redirectTo === '/' || 
-                redirectTo.startsWith('/wallet') || redirectTo.startsWith('/profile') ||
-                redirectTo === '/connect-pet' || redirectTo.startsWith('/connect-pet?') ||
-                redirectTo.startsWith('/post/')) {
-              console.log('[AUTH-DEBUG] Calling router.replace with:', redirectTo);
-              router.replace(redirectTo);
-            } else {
-              console.log('[AUTH-DEBUG] Invalid redirect target, using /');
-              router.replace('/');
-            }
-          } else if (isOnProtectedRoute) {
-            console.log('[AUTH-DEBUG] Already on protected route, no redirect needed');
+          // On a sign-in page (/auth/login, /auth/register, /auth/phone...), go where
+          // ?redirect= says (allow-listed, else home). The page may navigate to the
+          // same place itself; /auth/callback always does, after it finishes.
+          const isOnAuthPage = currentPath.startsWith('/auth/');
+          const navigatesItself = currentPath === '/auth/callback';
+
+          if (isOnAuthPage && !navigatesItself) {
+            const redirectTo = safeRedirectPath(searchParams.get('redirect'));
+            console.log('[AUTH] User signed in on an auth page, redirecting', { currentPath, redirectTo });
+            router.replace(redirectTo);
           } else {
-            console.log('[AUTH-DEBUG] Not on auth page, no redirect needed', { currentPath });
+            console.log('[AUTH-DEBUG] Not on a sign-in page, no redirect needed', { currentPath });
           }
         }
         
@@ -1137,22 +1112,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  // Sign up with email
-  const signUpWithEmail = async (email: string, password: string, name: string) => {
-    const { error } = await supabase.auth.signUp({
+  // Sign up with email. `redirect` (allow-listed) is where the confirmation
+  // link brings them back to, through /auth/callback.
+  const signUpWithEmail = async (email: string, password: string, name: string, redirect?: string) => {
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
         data: {
           name,
         },
+        emailRedirectTo: withRedirect(`${window.location.origin}/auth/callback`, redirect),
       },
     })
 
     if (error) {
       throw error
     }
+    // With email confirmation on, an email that already has an account comes
+    // back as a user with no identities (and no email is sent)
+    const alreadyRegistered = !!data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0
     // Don't show toasts here - let the caller decide
+    return { session: data.session ?? null, alreadyRegistered }
   }
 
   // Sign out

@@ -11,7 +11,7 @@ import { useAuth } from "@/components/auth-provider"
 import { toast } from "@/components/ui/toast"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { MapPin } from "lucide-react"
-import { safeRedirectPath } from "@/lib/safe-redirect"
+import { rememberRedirect, safeRedirectPath, withRedirect } from "@/lib/safe-redirect"
 
 export default function LoginPage() {
   const [email, setEmail] = useState("")
@@ -46,15 +46,10 @@ export default function LoginPage() {
     setIsLoading(true)
     try {
       console.log("Login page - Starting Google sign-in")
-      // Store redirect path for after OAuth callback
+      // Store redirect path for after OAuth callback (allow-listed, and only for an hour)
       // IMPORTANT: Always read directly from URL to avoid stale searchParams during hydration
       if (typeof window !== 'undefined') {
-        const urlParams = new URLSearchParams(window.location.search)
-        const redirectParam = urlParams.get('redirect')
-        if (redirectParam) {
-          console.log("Login page - Storing OAuth redirect:", redirectParam)
-          localStorage.setItem('auth_redirect', redirectParam)
-        }
+        rememberRedirect(new URLSearchParams(window.location.search).get('redirect'))
       }
       await signInWithGoogle()
       // The redirect is handled by Supabase OAuth
@@ -174,7 +169,7 @@ export default function LoginPage() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="password">Password</Label>
-                  <Link href="/auth/forgot-password" className="text-sm text-green-600 hover:underline">
+                  <Link href={withRedirect("/auth/forgot-password", redirect)} className="text-sm text-green-600 hover:underline">
                     Forgot password?
                   </Link>
                 </div>
@@ -263,7 +258,7 @@ export default function LoginPage() {
                   data-testid="phone-signin-button"
                   className="w-full h-14 px-10"
                   variant="outline"
-                  onClick={() => router.push("/auth/phone")}
+                  onClick={() => router.push(withRedirect("/auth/phone", redirect))}
                   disabled={isLoading}
                 >
                   Sign in with Phone

@@ -11,6 +11,7 @@ import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { useRouter } from "next/navigation"
 import { LoadingSpinner } from "@/components/loading-spinner"
 import { PhoneInput } from "@/components/ui/phone-input"
+import { safeRedirectPath } from "@/lib/safe-redirect"
 
 export function PhoneAuthForm() {
   const [phoneNumber, setPhoneNumber] = useState("")
@@ -106,8 +107,8 @@ export function PhoneAuthForm() {
 
       console.log("Verification successful, user data:", data.user)
 
-      // Redirect to dashboard on successful verification
-      router.push("/")
+      // Back to where they came from (e.g. their pet's QR code page), else home
+      router.replace(safeRedirectPath(new URLSearchParams(window.location.search).get("redirect")))
     } catch (err: any) {
       console.error("Error verifying code:", err)
       console.error("Error details:", {

@@ -10,10 +10,7 @@ import { Label } from "@/components/ui/label"
 import { useAuth } from "@/components/auth-provider"
 import { toast } from "@/components/ui/toast"
 import { LoadingSpinner } from "@/components/loading-spinner"
-import { safeRedirectPath } from "@/lib/safe-redirect"
-
-/** Where the sign-up came from (e.g. /connect-pet), carried through email confirmation and the auth callback */
-const REDIRECT_STORAGE_KEY = "auth_redirect"
+import { rememberRedirect as rememberRedirectFor, safeRedirectPath } from "@/lib/safe-redirect"
 
 export default function RegisterPage() {
   const [name, setName] = useState("")
@@ -34,14 +31,11 @@ export default function RegisterPage() {
   }, [])
   const withRedirect = (path: string) =>
     redirect === "/" ? path : `${path}${path.includes("?") ? "&" : "?"}redirect=${encodeURIComponent(redirect)}`
-  // /auth/callback reads this after Google sign-in or the email confirmation link
-  const rememberRedirect = () => {
-    try {
-      if (redirect !== "/") localStorage.setItem(REDIRECT_STORAGE_KEY, redirect)
-    } catch {
-      // Private mode: they land on the home page instead
-    }
-  }
+  // /auth/callback reads this after Google sign-in or the email confirmation
+  // link (the link also carries it, for when it's opened somewhere else)
+  const rememberRedirect = () => rememberRedirectFor(redirect)
+  // The email already has an account: offer sign-in instead of a "check your email" that never comes
+  const [existingAccount, setExistingAccount] = useState(false)
 
   // Check if signups are enabled
   useEffect(() => {
@@ -90,10 +84,28 @@ export default function RegisterPage() {
 
     try {
       rememberRedirect()
-      await signUpWithEmail(email, password, name)
+      setExistingAccount(false)
+      const { session, alreadyRegistered } = await signUpWithEmail(email, password, name, redirect)
+      if (alreadyRegistered) {
+        setExistingAccount(true)
+        setIsLoading(false)
+        isSubmittingRef.current = false
+        return
+      }
+      if (session) {
+        // Signed in straight away (no email to confirm): carry on where they were headed
+        router.replace(redirect)
+        return
+      }
       // Redirect to confirmation page with email as query parameter
       router.push(withRedirect(`/auth/confirm-email?email=${encodeURIComponent(email)}`))
     } catch (error: any) {
+      if (/already (been )?registered|already exists/i.test(error?.message || "")) {
+        setExistingAccount(true)
+        setIsLoading(false)
+        isSubmittingRef.current = false
+        return
+      }
       toast.error("Registration failed", {
         description: error?.message || "There was an error creating your account. Please try again.",
       })
@@ -160,6 +172,19 @@ export default function RegisterPage() {
             </div>
           ) : showEmailForm ? (
             <form onSubmit={handleEmailSignUp} className="space-y-4">
+              {existingAccount && (
+                <div role="alert" className="rounded-md border border-green-600/30 bg-green-50 p-4 text-sm dark:bg-green-900/20">
+                  <p className="font-medium">{email} already has an account.</p>
+                  <div className="mt-3 flex gap-2">
+                    <Button asChild size="sm" className="flex-1">
+                      <Link href={withRedirect("/auth/login")}>Sign in</Link>
+                    </Button>
+                    <Button asChild size="sm" variant="outline" className="flex-1">
+                      <Link href={withRedirect("/auth/forgot-password")}>Reset password</Link>
+                    </Button>
+                  </div>
+                </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="name">Name</Label>
                 <Input

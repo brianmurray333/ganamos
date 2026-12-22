@@ -9,6 +9,7 @@ import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { toast } from "@/components/ui/toast"
 import type { Group } from "@/lib/types"
 import { requestToJoinGroup } from "@/lib/request-join"
+import { withRedirect } from "@/lib/safe-redirect"
 
 export default function JoinGroupPage({ params }: { params: { code: string } }) {
   const { code } = params
@@ -114,13 +115,10 @@ export default function JoinGroupPage({ params }: { params: { code: string } }) 
     }
   }
 
-  const navigateToLogin = () => {
-    // Store the current URL to redirect back after login
-    if (typeof window !== "undefined") {
-      localStorage.setItem("redirectAfterLogin", window.location.pathname)
-    }
-    router.push("/auth/login")
-  }
+  // Sign in or sign up, then come straight back to this invite
+  const here = `/groups/join/${encodeURIComponent(code)}`
+  const navigateToLogin = () => router.push(withRedirect("/auth/login", here))
+  const navigateToRegister = () => router.push(withRedirect("/auth/register", here))
 
   if (isLoading) {
     return (
@@ -160,9 +158,14 @@ export default function JoinGroupPage({ params }: { params: { code: string } }) 
               <h2 className="text-xl font-bold mb-2">{group.name}</h2>
               {group.description && <p className="text-muted-foreground mb-4">{group.description}</p>}
               <p className="text-sm text-muted-foreground mb-6">Please log in or sign up to join this group.</p>
-              <Button className="w-full" onClick={navigateToLogin}>
-                Log In to Continue
-              </Button>
+              <div className="space-y-2">
+                <Button className="w-full" onClick={navigateToLogin}>
+                  Log In to Continue
+                </Button>
+                <Button className="w-full" variant="outline" onClick={navigateToRegister}>
+                  Create account
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>

@@ -1,9 +1,17 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { PhoneAuthForm } from "@/components/phone-auth-form"
+import { safeRedirectPath, withRedirect } from "@/lib/safe-redirect"
 
 export default function PhoneAuthPage() {
+  // Where they were headed (e.g. /pet/CODE): keep it on the way back to the other options
+  const [redirect, setRedirect] = useState("/")
+  useEffect(() => {
+    setRedirect(safeRedirectPath(new URLSearchParams(window.location.search).get("redirect")))
+  }, [])
+
   return (
     <div className="relative min-h-screen flex flex-col items-center">
       {/* Background Image */}
@@ -31,7 +39,7 @@ export default function PhoneAuthPage() {
 
           <div className="text-center">
             <p className="text-sm text-muted-foreground">
-              <Link href="/auth/login" className="text-green-600 hover:underline">
+              <Link href={withRedirect("/auth/login", redirect)} className="text-green-600 hover:underline">
                 Back to all sign in options
               </Link>
             </p>

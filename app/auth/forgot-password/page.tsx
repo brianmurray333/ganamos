@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -8,12 +8,18 @@ import { Label } from "@/components/ui/label"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { toast } from "@/components/ui/toast"
 import { ArrowLeft, Mail, CheckCircle2 } from "lucide-react"
+import { safeRedirectPath, withRedirect } from "@/lib/safe-redirect"
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("")
   const [isLoading, setIsLoading] = useState(false)
   const [emailSent, setEmailSent] = useState(false)
   const supabase = createBrowserSupabaseClient()
+  // Where they were headed (e.g. /pet/CODE): the reset link brings them back there
+  const [redirect, setRedirect] = useState("/")
+  useEffect(() => {
+    setRedirect(safeRedirectPath(new URLSearchParams(window.location.search).get("redirect")))
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -27,7 +33,7 @@ export default function ForgotPasswordPage() {
 
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/auth/reset-password`,
+        redirectTo: withRedirect(`${window.location.origin}/auth/reset-password`, redirect),
       })
 
       if (error) {
@@ -93,7 +99,7 @@ export default function ForgotPasswordPage() {
                 Try a different email
               </Button>
               
-              <Link href="/auth/login" className="block">
+              <Link href={withRedirect("/auth/login", redirect)} className="block">
                 <Button variant="ghost" className="w-full">
                   <ArrowLeft className="w-4 h-4 mr-2" />
                   Back to login
@@ -170,7 +176,7 @@ export default function ForgotPasswordPage() {
 
           <div className="text-center">
             <Link 
-              href="/auth/login" 
+              href={withRedirect("/auth/login", redirect)} 
               className="text-sm text-green-600 hover:underline inline-flex items-center gap-1"
             >
               <ArrowLeft className="w-4 h-4" />
