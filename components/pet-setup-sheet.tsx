@@ -514,38 +514,98 @@ export function PetSetupSheet({
       setStep("done")
     }
     let paired = false
-    try {
-      const target = await resolveOwner()
-      if (!target?.id) return
-      const response = await fetch("/api/device/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          deviceCode: code.toUpperCase(),
-          petName: petName.trim(),
-          petType,
-          targetUserId: target.id,
-          replace,
-        }),
-      })
-      const result = await response.json()
-      if (result.success) {
-        paired = true
-        setReplacePetName(null)
-        setShowPair(false)
-        onPaired()
-        if (target.name) {
-          // For a kid: say so, and offer their first job
-          setPairedFor(firstName(target.name))
-          setPairedKidId(target.id)
-          setPairedDevice(result.deviceId && result.pairedAt ? { id: result.deviceId, at: result.pairedAt } : null)
-          setHatched(!result.deviceId || !result.pairedAt)
-          setHatchSecs(0)
-          setStep("done")
-        } else {
-          toast.success("Pet connected!", { description: result.message })
-          onOpenChange(false)
+    let target: { id: string; name?: string | null } | null | undefined
+    const name = petName.trim()
+    const startedAt = Date.now()
+    const onRegistered = (result: { deviceId?: string; pairedAt?: string; message?: string }) => {
+      if (!target) return
+      paired = true
+      setReplacePetName(null)
+      setShowPair(false)
+      setCodeError(null)
+      onPaired()
+      if (target.name) {
+        // For a kid: say so, and offer their first job
+        setPairedFor(firstName(target.name))
+        setPairedKidId(target.id)
+        setPairedDevice(result.deviceId && result.pairedAt ? { id: result.deviceId, at: result.pairedAt } : null)
+        setHatched(!result.deviceId || !result.pairedAt)
+        setHatchSecs(0)
+        setStep("done")
+      } else {
+        toast.success("Pet connected!", { description: result.message || `${name} has been connected successfully!` })
+        onOpenChange(false)
+      }
+    }
+    // The pairing can be saved and the reply still lost (the phone's network
+    // changes as the pet leaves its setup Wi-Fi, a dropped connection). The
+    // code is used up by then, so look for the pet itself before saying it failed.
+    const pairedAnyway = async (): Promise<boolean> => {
+      if (!target?.id) return false
+      try {
+        const res = await fetch(`/api/device/list?activeUserId=${encodeURIComponent(target.id)}`, { cache: "no-store" })
+        if (!res.ok) return false
+        const json = await res.json()
+        const devices = (json?.devices || []) as Array<{
+          id: string
+          pet_name?: string
+          status?: string
+          created_at?: string
+          pairing_code?: string
+        }>
+        // This pet: still holding this code, or holding it as the pet stores
+        // it once linked (LINK-<sha256(id:code)>). Once the pet has used the
+        // code up (USED-<random>) only a pet made by this very tap counts.
+        const submitted = code.toUpperCase()
+        const linkOf = async (id: string) => {
+          const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${id}:${submitted}`)))
+          return `LINK-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`
         }
+        const madeNow = (t?: string) => !!t && new Date(t).getTime() > startedAt - 30 * 1000
+        let dev: (typeof devices)[number] | undefined
+        for (const d of devices) {
+          if (d.pet_name !== name || d.status !== "paired") continue
+          const stored = d.pairing_code || ""
+          if (
+            stored === submitted ||
+            (stored.startsWith("LINK-") && stored === (await linkOf(d.id))) ||
+            (stored.startsWith("USED-") && madeNow(d.created_at))
+          ) {
+            dev = d
+            break
+          }
+        }
+        if (!dev) return false
+        onRegistered({ deviceId: dev.id, pairedAt: dev.created_at })
+        return true
+      } catch {
+        return false
+      }
+    }
+    try {
+      target = await resolveOwner()
+      if (!target?.id) return
+      let response: Response
+      let result: any
+      try {
+        response = await fetch("/api/device/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            deviceCode: code.toUpperCase(),
+            petName: name,
+            petType,
+            targetUserId: target.id,
+            replace,
+          }),
+        })
+        result = await response.json()
+      } catch {
+        if (!(await pairedAnyway())) toast.error("Couldn't connect", { description: "Please try again." })
+        return
+      }
+      if (result.success) {
+        onRegistered(result)
       } else if (response.status === 409 && result.code === "HAS_PET") {
         // Each account has one pet: confirm before replacing it
         setReplacePetName(result.existingPetName || "your current pet")
@@ -565,7 +625,7 @@ export function PetSetupSheet({
           setPetSeen(true)
           setShowPair(true)
         }
-      } else {
+      } else if (!(await pairedAnyway())) {
         setReplacePetName(null)
         toast.error("Couldn't connect", { description: result.error })
       }

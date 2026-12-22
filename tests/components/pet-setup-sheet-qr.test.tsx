@@ -236,4 +236,66 @@ describe('PetSetupSheet from the pet QR code', () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.getByRole('radio', { name: /Marlowe/ })).toHaveAttribute('aria-checked', 'true')
   })
+
+  it('goes on to hatching when the reply is lost but the pet was paired', async () => {
+    auth.current.connectedAccounts = [{ id: 'kid-2', name: 'Brynn' }]
+    const now = new Date().toISOString()
+    calls = []
+    global.fetch = vi.fn(async (url: any, init?: any) => {
+      const u = String(url)
+      calls.push({ url: u, body: init?.body ? JSON.parse(init.body) : null })
+      if (u.includes('/api/device/register')) throw new TypeError('Load failed')
+      if (u.includes('/api/device/list')) {
+        return { ok: true, status: 200, json: async () => ({ devices: [{ id: 'dev-7', pet_name: 'Skippy', status: 'paired', created_at: now, last_seen_at: now, pairing_code: 'USED-ABC' }] }) } as any
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as any
+    }) as any
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="MQU5DN" onPaired={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('radio', { name: /Brynn/ }))
+    clickButton('Continue')
+    await nameAndHatch('Skippy')
+    await screen.findByText(/Skippy is hatching on Brynn's pet/)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByLabelText('Pet name')).toBeNull()
+    expect(calls.some((c) => c.url.includes('/api/device/list?activeUserId=kid-2'))).toBe(true)
+  })
+
+  it('still says it failed when the reply is lost and no new pet is there', async () => {
+    auth.current.connectedAccounts = [{ id: 'kid-2', name: 'Brynn' }]
+    const old = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    global.fetch = vi.fn(async (url: any) => {
+      const u = String(url)
+      if (u.includes('/api/device/register')) throw new TypeError('Load failed')
+      if (u.includes('/api/device/list')) {
+        // A pet of the same name from before: not this tap's
+        return { ok: true, status: 200, json: async () => ({ devices: [{ id: 'dev-1', pet_name: 'Skippy', status: 'paired', created_at: old, pairing_code: 'USED-OLD' }, { id: 'dev-2', pet_name: 'Skippy', status: 'paired', created_at: new Date().toISOString(), pairing_code: 'ZZ99ZZ' }] }) } as any
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as any
+    }) as any
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="MQU5DN" onPaired={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('radio', { name: /Brynn/ }))
+    clickButton('Continue')
+    await nameAndHatch('Skippy')
+    expect(await screen.findByLabelText('Pet name')).toBeInTheDocument()
+  })
+
+  it('recognises the pet by its linked code too', async () => {
+    auth.current.connectedAccounts = [{ id: 'kid-2', name: 'Brynn' }]
+    const earlier = new Date(Date.now() - 5 * 60 * 1000).toISOString()
+    global.fetch = vi.fn(async (url: any) => {
+      const u = String(url)
+      if (u.includes('/api/device/register')) throw new TypeError('Load failed')
+      if (u.includes('/api/device/list')) {
+        return { ok: true, status: 200, json: async () => ({ devices: [{ id: 'dev-8', pet_name: 'Skippy', status: 'paired', created_at: earlier, pairing_code: 'LINK-da1d585faf98f39b955f70ae5c7c999086de7e667c6168edb031dfdab76185b9' }] }) } as any
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as any
+    }) as any
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="MQU5DN" onPaired={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('radio', { name: /Brynn/ }))
+    clickButton('Continue')
+    await nameAndHatch('Skippy')
+    await screen.findByText(/Skippy is hatching on Brynn's pet/)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByLabelText('Pet name')).toBeNull()
+  })
 })
