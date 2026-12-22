@@ -183,9 +183,71 @@ function HatchScene({ hatched, progress, petType }: { hatched: boolean; progress
       </svg>
       {hatched && (
         <div className="absolute inset-0 flex items-center justify-center opacity-0 animate-[pet-emerge_600ms_ease-out_300ms_forwards]">
+          <StarBurst />
           <PetCircle type={petType} sway />
         </div>
       )}
+    </div>
+  )
+}
+
+// "..." with the dots coming on one after another: something is happening
+function WaitingDots() {
+  return (
+    <span className="inline-block">
+      {[0, 1, 2].map((i) => (
+        <span key={i} className="motion-safe:animate-[dot-wait_1.4s_ease-in-out_infinite]" style={{ animationDelay: `${i * 0.2}s` }}>
+          .
+        </span>
+      ))}
+    </span>
+  )
+}
+
+// Stars and hearts that fly out from the pet's circle and fade, over and over
+const STAR_PATH = "M12 0 L14.5 9.5 L24 12 L14.5 14.5 L12 24 L9.5 14.5 L0 12 L9.5 9.5 Z"
+const HEART_PATH = "M12 21s-7.5-4.6-10-9.3C.4 8.5 2.3 4 6.4 4c2.3 0 3.9 1.3 5.6 3.4C13.7 5.3 15.3 4 17.6 4c4.1 0 6 4.5 4.4 7.7C19.5 16.4 12 21 12 21z"
+const STARS = Array.from({ length: 14 }, (_, i) => {
+  const a = (i / 14) * Math.PI * 2 + (i % 2 ? 0.22 : 0)
+  const far = i % 2 ? 100 : 118
+  const heart = i % 3 === 1
+  return {
+    sx: Math.cos(a) * 50,
+    sy: Math.sin(a) * 50,
+    dx: Math.cos(a) * far,
+    dy: Math.sin(a) * far,
+    heart,
+    size: heart ? 18 : i % 3 === 0 ? 20 : 14,
+    color: heart ? ["#f472b6", "#fb7185"][i % 2] : ["#fde68a", "#c4b5fd", "#ffffff", "#93c5fd"][i % 4],
+    rot: heart ? (i % 2 ? "-18deg" : "18deg") : "90deg",
+    delay: (i * 0.29) % 2.4,
+  }
+})
+
+function StarBurst() {
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-1/2 motion-reduce:hidden" aria-hidden="true">
+      {STARS.map((st, i) => (
+        <svg
+          key={i}
+          viewBox="0 0 24 24"
+          width={st.size}
+          height={st.size}
+          className="absolute opacity-0 animate-[star-burst_2.4s_ease-out_infinite]"
+          style={{
+            left: -st.size / 2,
+            top: -st.size / 2,
+            animationDelay: `${0.6 + st.delay}s`,
+            ["--sx" as string]: `${st.sx}px`,
+            ["--sy" as string]: `${st.sy}px`,
+            ["--dx" as string]: `${st.dx}px`,
+            ["--dy" as string]: `${st.dy}px`,
+            ["--rot" as string]: st.rot,
+          }}
+        >
+          <path d={st.heart ? HEART_PATH : STAR_PATH} fill={st.color} />
+        </svg>
+      ))}
     </div>
   )
 }
@@ -550,7 +612,7 @@ export function PetSetupSheet({
               wide={step === "job"}
               title={
                 step === "done"
-                  ? hatched ? "Hatched!" : "Hatching..."
+                  ? hatched ? "Hatched!" : <>Hatching<WaitingDots /></>
                   : step === "job" && pairedFor
                     ? moreJobs ? `Another job for ${pairedFor}` : `Create ${pairedFor}'s first job`
                     : TITLES[step]
@@ -703,10 +765,10 @@ export function PetSetupSheet({
                   </div>
                 ) : (
                   <div>
-                    <p className="text-xl font-semibold">{petName} is hatching on {pairedFor}&apos;s pet...</p>
+                    <p className="text-xl font-semibold">{petName} is hatching on {pairedFor}&apos;s pet<WaitingDots /></p>
                     <p className="mt-1 text-phi-sm text-muted-foreground">
                       {hatchSecs < 120
-                        ? "This can take a minute or two. Keep the pet on and nearby."
+                        ? "This can take a minute or two."
                         : "Still waiting for the pet. Make sure it's on and connected to Wi-Fi."}
                     </p>
                   </div>
@@ -808,10 +870,17 @@ export function PetSetupSheet({
           {/* Docked: the step's main action, always in reach */}
           {/* While the egg is still hatching there's nothing to do yet but wait */}
           {step !== "name" && step !== "job" && !(step === "done" && !hatched) && (
-            <div className="shrink-0 space-y-phi-3 bg-background px-5 pb-phi-5 pt-phi-3">
+            <div
+              className={cn(
+                "shrink-0 space-y-phi-3 bg-background px-5 pb-phi-5 pt-phi-3",
+                // Hatched: the button comes in once the pet is out, one thing at a time
+                step === "done" && "motion-safe:opacity-0 motion-safe:animate-[late-in_700ms_ease-out_1800ms_forwards]"
+              )}
+            >
               {step === "done" ? (
                 <>
-                  <Button size="xl" className="w-full text-white" onClick={() => setStep("job")}>
+                  {/* The app's secondary (outlined) button: the eye stays on the pet */}
+                  <Button size="xl" variant="outline" className="spark-border relative w-full" onClick={() => setStep("job")}>
                     Give {pairedFor} a job
                   </Button>
                 </>

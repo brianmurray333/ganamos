@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
  * nothing tappable goes in it: buttons beside the title are SheetCornerButtons,
  * placed in the sheet's body and positioned over the header row like the X.
  */
-export function SheetHeader({ title, wide = false }: { title: string; wide?: boolean }) {
+export function SheetHeader({ title, wide = false }: { title: ReactNode; wide?: boolean }) {
   // wide: no corner buttons but the X, so a longer title gets the room up to
   // it and wraps instead of being cut off
   return (

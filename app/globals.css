@@ -395,6 +395,47 @@ img[data-fade="cached"] {
   60% { transform: translateY(-4px) scale(1.1); opacity: 1; }
   100% { transform: translateY(0) scale(1); opacity: 1; }
 }
+/* Hatched: the job button fades up once the pet is out */
+@keyframes late-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+/* A thin purple spark that runs round a button's border */
+@property --spark {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.spark-border::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(from var(--spark), transparent 0 72%, rgba(167, 139, 250, 0.35) 82%, #a78bfa 92%, #f5f3ff 96%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: spark-spin 3s linear infinite;
+  pointer-events: none;
+}
+@keyframes spark-spin {
+  to { --spark: 360deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spark-border::before { animation: none; display: none; }
+}
+/* Waiting dots: each one comes on in turn */
+@keyframes dot-wait {
+  0%, 80%, 100% { opacity: 0.2; }
+  40% { opacity: 1; }
+}
+/* Hatched: a star or heart leaves the pet's circle, grows, turns and fades */
+@keyframes star-burst {
+  0% { transform: translate(var(--sx), var(--sy)) scale(0.2) rotate(0deg); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(1) rotate(var(--rot, 90deg)); opacity: 0; }
+}
 @keyframes pet-ring {
   0% { transform: scale(1); opacity: 0.9; }
   100% { transform: scale(1.4); opacity: 0; }
