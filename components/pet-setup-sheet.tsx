@@ -546,11 +546,35 @@ export function PetSetupSheet({
         const res = await fetch(`/api/device/list?activeUserId=${encodeURIComponent(target.id)}`, { cache: "no-store" })
         if (!res.ok) return false
         const json = await res.json()
-        const devices = (json?.devices || []) as Array<{ id: string; pet_name?: string; status?: string; created_at?: string }>
-        // Made by this tap: created since it (2 minutes' slack for the phone's
-        // clock), not an older pet of the same name that checks in all the time
-        const madeNow = (t?: string) => !!t && new Date(t).getTime() > startedAt - 2 * 60 * 1000
-        const dev = devices.find((d) => d.pet_name === name && d.status === "paired" && madeNow(d.created_at))
+        const devices = (json?.devices || []) as Array<{
+          id: string
+          pet_name?: string
+          status?: string
+          created_at?: string
+          pairing_code?: string
+        }>
+        // This pet: still holding this code, or holding it as the pet stores
+        // it once linked (LINK-<sha256(id:code)>). Once the pet has used the
+        // code up (USED-<random>) only a pet made by this very tap counts.
+        const submitted = code.toUpperCase()
+        const linkOf = async (id: string) => {
+          const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${id}:${submitted}`)))
+          return `LINK-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`
+        }
+        const madeNow = (t?: string) => !!t && new Date(t).getTime() > startedAt - 30 * 1000
+        let dev: (typeof devices)[number] | undefined
+        for (const d of devices) {
+          if (d.pet_name !== name || d.status !== "paired") continue
+          const stored = d.pairing_code || ""
+          if (
+            stored === submitted ||
+            (stored.startsWith("LINK-") && stored === (await linkOf(d.id))) ||
+            (stored.startsWith("USED-") && madeNow(d.created_at))
+          ) {
+            dev = d
+            break
+          }
+        }
         if (!dev) return false
         onRegistered({ deviceId: dev.id, pairedAt: dev.created_at })
         return true
