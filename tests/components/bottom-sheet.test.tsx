@@ -154,3 +154,36 @@ describe('BottomSheet', () => {
     delete (window as any).visualViewport
   })
 })
+
+describe('BottomSheet opening focus', () => {
+  it('focuses the sheet, not the X, so no focus ring shows on open', async () => {
+    render(<Sheet onOpenChange={() => {}} />)
+    await new Promise((r) => setTimeout(r, 0))
+    const dialog = screen.getByRole('dialog')
+    expect(document.activeElement).toBe(dialog)
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Close' }))
+  })
+
+  it("leaves a sheet's own opening focus alone", async () => {
+    function Own() {
+      const ref = React.useRef<HTMLInputElement>(null)
+      return (
+        <BottomSheet open onOpenChange={() => {}}>
+          <BottomSheetContent
+            aria-describedby={undefined}
+            header={<BottomSheetTitle>Title</BottomSheetTitle>}
+            onOpenAutoFocus={(e) => {
+              e.preventDefault()
+              ref.current?.focus()
+            }}
+          >
+            <input ref={ref} aria-label="code" />
+          </BottomSheetContent>
+        </BottomSheet>
+      )
+    }
+    render(<Own />)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(document.activeElement).toBe(screen.getByLabelText('code'))
+  })
+})

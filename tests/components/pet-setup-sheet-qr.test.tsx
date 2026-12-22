@@ -155,10 +155,10 @@ describe('PetSetupSheet from the pet QR code', () => {
     clickButton('Continue')
     await nameAndHatch('Pip')
     await screen.findByText(/Pip is hatching on Marlowe's pet/)
-    expect(screen.getByText('Hatching...')).toBeInTheDocument()
+    expect(screen.getByText((_, el) => el?.tagName === 'H2' && el.textContent === 'Hatching...')).toBeInTheDocument()
     lastSeen = '2026-12-20T10:00:07.000Z'  // the pet checked in: its hatch starts
     await new Promise((r) => setTimeout(r, 3500))
-    expect(screen.getByText('Hatching...')).toBeInTheDocument()
+    expect(screen.getByText((_, el) => el?.tagName === 'H2' && el.textContent === 'Hatching...')).toBeInTheDocument()
     lastSeen = '2026-12-20T10:00:13.000Z'  // checked in again once the hatch played
     await screen.findByText('Pip hatched!', undefined, { timeout: 5000 })
   }, 15000)

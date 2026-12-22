@@ -56,6 +56,7 @@ export const BottomSheetContent = React.forwardRef<React.ElementRef<typeof Dialo
       onEscapeKeyDown,
       onPointerDownOutside,
       onInteractOutside,
+      onOpenAutoFocus,
       ...props
     },
     ref
@@ -150,6 +151,15 @@ export const BottomSheetContent = React.forwardRef<React.ElementRef<typeof Dialo
             transition: start.current === null ? "transform 200ms ease-out" : "none",
           }}
           {...props}
+          onOpenAutoFocus={(e) => {
+            onOpenAutoFocus?.(e)
+            if (e.defaultPrevented) return
+            // Radix focuses the first button, the X, and a page opened from a
+            // link or the camera (no tap yet) draws it with the focus ring.
+            // Focus the sheet itself instead: the focus trap stays.
+            e.preventDefault()
+            innerRef.current?.focus({ preventScroll: true })
+          }}
           onEscapeKeyDown={(e) => {
             onEscapeKeyDown?.(e)
             if (!dismissible) e.preventDefault()
