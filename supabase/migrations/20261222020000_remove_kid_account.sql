@@ -199,3 +199,95 @@ $$;
 
 REVOKE ALL ON FUNCTION public.remove_kid_account(UUID, UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.remove_kid_account(UUID, UUID) TO service_role;
+
+-- A refund for a removed kid's post goes to the parent who removed them.
+--
+-- Removing a kid cancels the kid's own open posts and refunds each one to the
+-- kid before the sweep above. Two removals at once (or a poster's delete
+-- racing a removal) could take a post down, then refund it only after the
+-- sweep had run: the sats would land in a deleted account. So the refund now
+-- locks the owner's row and, if the owner has been removed, credits the
+-- parent who removed them (deleted_by) instead; with no such parent it
+-- refuses, and the post stays as it was for a retry. Otherwise unchanged
+-- (once-only, refuses a paid or in-flight reward).
+CREATE OR REPLACE FUNCTION public.refund_post_reward(p_post_id uuid, p_memo text)
+ RETURNS TABLE(transaction_id uuid, amount integer, new_balance integer)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_post RECORD;
+  v_owner RECORD;
+  v_to UUID;
+  v_tx_id UUID;
+  v_balance INTEGER;
+BEGIN
+  SELECT p.user_id, p.reward, p.deleted_at, p.fixed, p.reward_paid_at, p.reward_refunded_at,
+         p.anonymous_reward_paid_at, p.anonymous_reward_payment_lock
+    INTO v_post
+  FROM posts p
+  WHERE p.id = p_post_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'post_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_post.deleted_at IS NULL THEN
+    RAISE EXCEPTION 'post_not_deleted' USING ERRCODE = 'P0001';
+  END IF;
+  IF v_post.reward_refunded_at IS NOT NULL THEN
+    RAISE EXCEPTION 'reward_already_refunded' USING ERRCODE = 'P0001';
+  END IF;
+  IF v_post.fixed OR v_post.reward_paid_at IS NOT NULL OR v_post.anonymous_reward_paid_at IS NOT NULL THEN
+    RAISE EXCEPTION 'reward_already_paid' USING ERRCODE = 'P0001';
+  END IF;
+  IF v_post.anonymous_reward_payment_lock IS NOT NULL THEN
+    RAISE EXCEPTION 'reward_payout_in_progress' USING ERRCODE = 'P0001';
+  END IF;
+  IF v_post.user_id IS NULL THEN
+    RAISE EXCEPTION 'no_owner' USING ERRCODE = 'P0001';
+  END IF;
+  IF v_post.reward IS NULL OR v_post.reward <= 0 THEN
+    RAISE EXCEPTION 'no_reward' USING ERRCODE = 'P0001';
+  END IF;
+
+  -- The owner's row, locked: a kid removal (remove_kid_account) holds the
+  -- same lock, so this runs wholly before or after it
+  SELECT id, status, deleted_by INTO v_owner FROM profiles WHERE id = v_post.user_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'owner_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  v_to := v_post.user_id;
+  IF v_owner.status = 'deleted' THEN
+    IF v_owner.deleted_by IS NULL OR NOT EXISTS (
+      SELECT 1 FROM profiles WHERE id = v_owner.deleted_by AND COALESCE(status, 'active') = 'active'
+    ) THEN
+      RAISE EXCEPTION 'owner_deleted' USING ERRCODE = 'P0001';
+    END IF;
+    v_to := v_owner.deleted_by;
+  END IF;
+
+  PERFORM set_config('ganamos.payout_update', 'on', true);
+  UPDATE posts SET reward_refunded_at = NOW() WHERE id = p_post_id;
+  PERFORM set_config('ganamos.payout_update', 'off', true);
+
+  UPDATE profiles
+  SET balance = COALESCE(balance, 0) + v_post.reward, updated_at = NOW()
+  WHERE id = v_to
+  RETURNING balance INTO v_balance;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'owner_not_found' USING ERRCODE = 'P0002';
+  END IF;
+
+  INSERT INTO transactions (user_id, type, amount, status, memo)
+  VALUES (v_to, 'internal', v_post.reward, 'completed', p_memo)
+  RETURNING id INTO v_tx_id;
+
+  RETURN QUERY SELECT v_tx_id, v_post.reward::integer, v_balance;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.refund_post_reward(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.refund_post_reward(uuid, text) TO service_role;

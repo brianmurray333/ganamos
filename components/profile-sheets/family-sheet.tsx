@@ -105,8 +105,10 @@ export function FamilySheet({
   const [tab, setTab] = useState<Tab>("members")
   const [selected, setSelected] = useState<Member | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
-  // Removing a kid deletes their account: what that would do, for the confirmation
-  const [removal, setRemoval] = useState<KidRemovalPreviewView | null>(null)
+  // What removing someone would do, from the server (not the role shown: a
+  // kid moved to the parents still has a kid's account): a kid's account
+  // deleted (the preview), or "plain" (they just leave). Null while loading.
+  const [removal, setRemoval] = useState<KidRemovalPreviewView | "plain" | null>(null)
   const [removalError, setRemovalError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
@@ -172,9 +174,10 @@ export function FamilySheet({
     setConfirmRemove(true)
     setRemoval(null)
     setRemovalError(null)
-    if (m.role !== "kid") return
     try {
       const res = await fetch(`/api/family/remove-kid?kidId=${encodeURIComponent(m.id)}`, { cache: "no-store" })
+      // Not a kid of yours to delete: removing them only takes them out of the family
+      if (res.status === 403) return setRemoval("plain")
       const data = await res.json()
       if (!data.success) throw new Error(data.error)
       setRemoval(data.preview)
@@ -620,34 +623,32 @@ export function FamilySheet({
 
               {confirmRemove ? (
                 <div className="w-full space-y-phi-2">
-                  {selected.role === "kid" ? (
-                    removalError ? (
-                      <p className="text-center text-phi-sm text-destructive">{removalError}</p>
-                    ) : !removal ? (
-                      <p className="text-center text-phi-sm text-muted-foreground" aria-busy="true">Checking {firstName(selected.name)}&apos;s account...</p>
-                    ) : (
-                      <div className="space-y-1 text-center text-phi-sm text-muted-foreground" data-testid="remove-kid-summary">
-                        {kidRemovalLines(removal).map((line) => (
-                          <p key={line}>{line}</p>
-                        ))}
-                        {kidRemovalBlocker(removal) && <p className="font-medium text-destructive">{kidRemovalBlocker(removal)}</p>}
-                      </div>
-                    )
-                  ) : (
+                  {removalError ? (
+                    <p className="text-center text-phi-sm text-destructive">{removalError}</p>
+                  ) : !removal ? (
+                    <p className="text-center text-phi-sm text-muted-foreground" aria-busy="true">Checking {firstName(selected.name)}&apos;s account...</p>
+                  ) : removal === "plain" ? (
                     <p className="text-center text-phi-sm text-muted-foreground">
                       {`${firstName(selected.name)} leaves the family. You can add them again with the family link.`}
                     </p>
+                  ) : (
+                    <div className="space-y-1 text-center text-phi-sm text-muted-foreground" data-testid="remove-kid-summary">
+                      {kidRemovalLines(removal).map((line) => (
+                        <p key={line}>{line}</p>
+                      ))}
+                      {kidRemovalBlocker(removal) && <p className="font-medium text-destructive">{kidRemovalBlocker(removal)}</p>}
+                    </div>
                   )}
                   <Button
                     size="xl"
                     variant="destructive"
                     className="w-full"
-                    disabled={busy || (selected.role === "kid" && (!removal || !!kidRemovalBlocker(removal)))}
+                    disabled={busy || !removal || (removal !== "plain" && !!kidRemovalBlocker(removal))}
                     onClick={() => removeMember(selected)}
                   >
                     {busy
                       ? "Removing..."
-                      : selected.role === "kid" && removal?.kind === "managed"
+                      : removal && removal !== "plain" && removal.kind === "managed"
                         ? `Delete ${firstName(selected.name)}'s account`
                         : `Remove ${firstName(selected.name)}`}
                   </Button>

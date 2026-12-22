@@ -218,4 +218,51 @@ describe('Removing a kid deletes their account', () => {
     expect((await queryOne<{ status: string }>('SELECT status FROM profiles WHERE id = $1', [kid.id]))!.status).toBe('deleted')
     expect(await queryDB('SELECT id FROM connected_accounts WHERE connected_user_id = $1', [kid.id])).toHaveLength(0)
   })
+
+  it("a refund that lands after the kid was removed goes to the parent who removed them, not the deleted account", async () => {
+    // Two removals at once: one has taken the kid's own funded post down and
+    // not refunded it yet; the other has already swept and deleted the kid
+    const { parent, kid } = await family()
+    const service = getServiceClient()
+    const { data: tx } = await service
+      .from('transactions')
+      .insert({ user_id: kid.id, type: 'internal', amount: -300, status: 'completed', memo: 'Post reward for: Wash the car' })
+      .select('id')
+      .single()
+    const { data: post } = await service
+      .from('posts')
+      .insert({ user_id: kid.id, title: 'Wash the car', description: 'Wash the car', reward: 300, fixed: false, under_review: false, funding_transaction_id: (tx as any).id } as any)
+      .select('id')
+      .single()
+    const postId = (post as any).id as string
+    await queryDB('UPDATE posts SET deleted_at = now() WHERE id = $1', [postId])
+    authState.userId = parent.id
+
+    expect((await remove(kid.id)).status).toBe(200)
+    expect(await balanceOf(parent.id)).toBe(1000 + 2400)
+
+    const { error } = await service.rpc('refund_post_reward', { p_post_id: postId, p_memo: 'Refund for deleted post: Wash the car' })
+    expect(error).toBeNull()
+    expect(await balanceOf(parent.id)).toBe(1000 + 2400 + 300)
+    expect(await balanceOf(kid.id)).toBe(0)
+  })
+
+  it('a kid whose family role was moved to parent still previews as an account deletion', async () => {
+    const { parent, kid, familyId } = await family()
+    await queryDB(`UPDATE group_members SET role = 'admin' WHERE group_id = $1 AND user_id = $2`, [familyId, kid.id])
+    authState.userId = parent.id
+
+    const res = await preview(kid.id)
+    expect(res.status).toBe(200)
+    expect((await res.json()).preview).toMatchObject({ kind: 'managed', balance: 2400 })
+  })
+
+  it("an adult's preview is refused, so removing them only takes them out of the family", async () => {
+    const { parent, familyId } = await family()
+    const adult = await seedUser({ name: 'Sam Lee' })
+    await queryDB(`INSERT INTO group_members (group_id, user_id, role, status) VALUES ($1, $2, 'admin', 'approved')`, [familyId, adult.id])
+    authState.userId = parent.id
+
+    expect((await preview(adult.id)).status).toBe(403)
+  })
 })
