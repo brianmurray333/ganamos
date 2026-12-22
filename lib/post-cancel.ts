@@ -36,8 +36,9 @@ export async function cancelPostAndRefund(
     .update({ deleted_at: nowIso })
     .eq("id", post.id)
     .is("deleted_at", null)
-    .eq("fixed", false)
-    .eq("under_review", false)
+    .not("fixed", "is", true)
+    .not("under_review", "is", true)
+    // fixed / under_review may be NULL (= false), as remove_kid_account reads them
     // Never delete (and refund) while a reward payout is paid or in flight
     .is("reward_paid_at", null)
     .is("anonymous_reward_paid_at", null)

@@ -569,4 +569,28 @@ describe('Removing a kid deletes their account', () => {
     expect(new Set(rows.map((r) => r.owner)).size).toBe(1)
     expect(rows.every((r) => r.secdef)).toBe(true)
   })
+
+  it('not even the service role can write removed_kids directly', async () => {
+    const { parent, kid } = await family()
+    const service = getServiceClient()
+    expect((await service.from('removed_kids' as any).insert({ kid_id: kid.id, parent_id: parent.id } as any)).error).not.toBeNull()
+    const grants = await queryDB<{ privilege_type: string }>(
+      `SELECT privilege_type FROM information_schema.role_table_grants
+       WHERE table_schema = 'public' AND table_name = 'removed_kids' AND grantee IN ('service_role','authenticated','anon')
+         AND privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE')`,
+    )
+    expect(grants).toEqual([])
+  })
+
+  it("posts.fixed and under_review can't be NULL, so the app's and the database's open-job checks agree", async () => {
+    // (Both read NULL as false anyway: the app with IS NOT TRUE, the database with COALESCE)
+    const rows = await queryDB<{ column_name: string; is_nullable: string }>(
+      `SELECT column_name, is_nullable FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'posts' AND column_name IN ('fixed', 'under_review') ORDER BY column_name`,
+    )
+    expect(rows).toEqual([
+      { column_name: 'fixed', is_nullable: 'NO' },
+      { column_name: 'under_review', is_nullable: 'NO' },
+    ])
+  })
 })

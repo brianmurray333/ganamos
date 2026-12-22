@@ -66,7 +66,10 @@ CREATE TABLE IF NOT EXISTS public.removed_kids (
   removed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE public.removed_kids ENABLE ROW LEVEL SECURITY;
+-- Not even the service role writes it directly (only remove_kid_account,
+-- which runs as the table's owner)
 REVOKE ALL ON TABLE public.removed_kids FROM PUBLIC, anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.removed_kids FROM service_role;
 
 -- A user may update their own profile row, but not its status or its
 -- deleted_at / deleted_by: only the service role changes those.
@@ -248,7 +251,7 @@ BEGIN
   END IF;
   IF EXISTS (
     SELECT 1 FROM posts
-    WHERE deleted_at IS NULL AND under_review
+    WHERE deleted_at IS NULL AND COALESCE(under_review, FALSE)
       AND (submitted_fix_by_id = p_kid_id::text OR assigned_to = p_kid_id OR user_id = p_kid_id)
   ) THEN
     RETURN jsonb_build_object('ok', FALSE, 'reason', 'fix_in_review');
@@ -258,7 +261,7 @@ BEGIN
   -- records, not a payout in progress.
   IF EXISTS (
     SELECT 1 FROM posts
-    WHERE deleted_at IS NULL AND fixed AND fixed_by = p_kid_id
+    WHERE deleted_at IS NULL AND COALESCE(fixed, FALSE) AND fixed_by = p_kid_id
       AND reward_paid_at IS NULL AND anonymous_reward_paid_at IS NULL
       AND COALESCE(reward, 0) > 0
       AND COALESCE(fixed_at, v_now) > v_now - INTERVAL '1 day'

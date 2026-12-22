@@ -26,8 +26,19 @@
  * account that isn't active or has a negative balance.
  *
  * A soft delete keeps the auth user and all history, so the account can be
- * restored by hand (status back to 'active' and a parent link added). A
- * restore doesn't bring back the sats (they stay with the parent), the
+ * restored by hand, in one transaction, as postgres with the service role's
+ * claims (the guard triggers undo status, deleted_at and deleted_by changes
+ * for anyone else, and the service role itself can't write removed_kids):
+ *   BEGIN;
+ *   SET LOCAL request.jwt.claims = '{"role":"service_role"}';
+ *   DELETE FROM removed_kids WHERE kid_id = '<kid>';  -- else later sats
+ *                                                     -- still go to the parent
+ *   UPDATE profiles SET status = 'active', deleted_at = NULL, deleted_by = NULL
+ *     WHERE id = '<kid>';
+ *   INSERT INTO connected_accounts (primary_user_id, connected_user_id)
+ *     VALUES ('<parent>', '<kid>');  -- via_family NULL: a direct link
+ *   COMMIT;
+ * A restore doesn't bring back the sats (they stay with the parent), the
  * cancelled jobs or the pet's pairing.
  *
  * Callers authenticate the parent; who may remove whom is checked here and in
@@ -152,7 +163,7 @@ async function openJobs(admin: SupabaseClient, kidId: string): Promise<OpenJob[]
     .from("posts")
     .select("id, user_id, title, reward")
     .is("deleted_at", null)
-    .eq("fixed", false)
+    .not("fixed", "is", true)
     .or(`user_id.eq.${kidId},and(assigned_to.eq.${kidId},group_id.is.null)`)
   return (data || []) as OpenJob[]
 }
@@ -163,7 +174,7 @@ async function givenJobCount(admin: SupabaseClient, kidId: string): Promise<numb
     .from("posts")
     .select("id", { count: "exact", head: true })
     .is("deleted_at", null)
-    .eq("fixed", false)
+    .not("fixed", "is", true)
     .eq("assigned_to", kidId)
     .not("group_id", "is", null)
     .neq("user_id", kidId)
