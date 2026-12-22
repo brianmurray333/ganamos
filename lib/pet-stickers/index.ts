@@ -20,7 +20,9 @@ export const STICKERS = [
 export type StickerId = (typeof STICKERS)[number]["id"]
 /** The plain pet animation with no caption (no sticker picked) */
 export const PLAIN_PET = "pet" as const
-export type StickerArt = StickerId | typeof PLAIN_PET
+/** The pet fainted (asked from the fainted screen); not a sticker kids pick */
+export const FAINTED_PET = "fainted" as const
+export type StickerArt = StickerId | typeof PLAIN_PET | typeof FAINTED_PET
 
 export const PET_KINDS = ["cat", "dog", "squirrel", "turtle", "bunny", "owl", "panda", "fox", "bear"] as const
 export type PetKind = (typeof PET_KINDS)[number]
@@ -35,6 +37,7 @@ export function parseStickerId(value: unknown): StickerId | null {
 /** Any art the image route draws: a sticker or the plain pet. */
 export function parseStickerArt(value: unknown): StickerArt | null {
   if (value === PLAIN_PET) return PLAIN_PET
+  if (value === FAINTED_PET) return FAINTED_PET
   return parseStickerId(value)
 }
 

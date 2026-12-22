@@ -12,6 +12,8 @@ describe('pet stickers', () => {
     expect(parseStickerId('MA')).toBeNull()
     expect(parseStickerId(3)).toBeNull()
     expect(parseStickerArt('pet')).toBe('pet')
+    expect(parseStickerArt('fainted')).toBe('fainted')
+    expect(parseStickerId('fainted')).toBeNull() // not a sticker kids pick
     expect(parseStickerArt('../x')).toBeNull()
   })
 
@@ -30,7 +32,7 @@ describe('pet stickers', () => {
   it('draws every sticker for every pet inside the screen', () => {
     const o = new Screen()
     for (const pet of PET_KINDS)
-      for (const art of [...STICKERS.map((s) => s.id), 'pet' as const])
+      for (const art of [...STICKERS.map((s) => s.id), 'pet' as const, 'fainted' as const])
         for (let t = 0; t < 7000; t += 350) {
           o.clear()
           drawSticker(o, pet, art, t)

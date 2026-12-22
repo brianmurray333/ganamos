@@ -191,6 +191,15 @@ export function drawSticker(o: Screen, pet: PetKind, art: StickerArt, t: number,
       o.text("jobs?", 95, cy, 16, "center")
       break
     }
+    case "fainted": {
+      // The pet's fainting animation once, then swaying on its last frames
+      const n = frameCount(pet, "die")
+      const step = Math.floor(t / 400)
+      drawPet(o, pet, "die", step < n ? step : n - 2 + (step % 2), 0, y0)
+      o.text("Help!", 95, cy - 18, 16, "center")
+      o.text("I fainted!", 95, cy + 2, 10, "center")
+      break
+    }
     default: {
       // The plain pet, centered, blinking now and then
       drawPet(o, pet, "default", [0, 0, 0, 3, 0][Math.floor(t / 500) % 5], 34, y0)
@@ -208,6 +217,7 @@ const LOOP_MS: Record<StickerArt, number> = {
   coach: 1200,
   nojobs: 7000,
   pet: 2500,
+  fainted: 4800,
 }
 
 // ---- GIF (two colors: off and the panel's on color) ----

@@ -30,13 +30,14 @@ function setup({
   kidStatus = 'active',
   momStatus = 'active',
   deviceStatus = 'paired',
+  coins = 40,
 } = {}) {
   DEVICE = `device-${++deviceN}`
   db = createFakeSupabase({
-    devices: [{ id: DEVICE, user_id: owner, status: deviceStatus, pet_type: 'rabbit' }],
+    devices: [{ id: DEVICE, user_id: owner, status: deviceStatus, pet_type: 'rabbit', pet_name: 'Biscuit' }],
     connected_accounts: parents.map((p, i) => ({ id: `c${i}`, primary_user_id: p, connected_user_id: KID })),
     profiles: [
-      { id: KID, name: 'Brynn Murray', email: 'kid@example.com', status: kidStatus },
+      { id: KID, name: 'Brynn Murray', email: 'kid@example.com', status: kidStatus, pet_coins: coins },
       { id: MOM, name: 'Annie Murray', email: 'annie@example.com', status: momStatus },
       { id: DAD, name: 'Brian Murray', email: 'brian@example.com', status: 'active' },
     ],
@@ -128,6 +129,22 @@ describe('POST /api/device/ask-for-jobs', () => {
     expect((await ask()).status).toBe(502)
     expect(db.tables.job_asks).toHaveLength(0)
     sendJobAskEmail.mockImplementation(async () => ({ success: true }))
+  })
+
+  it('a fainted ask uses the pet name and coins from the database, not the request', async () => {
+    setup({ coins: 40 })
+    const { status } = await ask({ reason: 'fainted', coins: 5, petName: '<b>Hacked</b>' })
+    expect(status).toBe(200)
+    expect((sendJobAskEmail.mock.calls[0] as any)[0].fainted).toEqual({ petName: 'Biscuit', coins: 40, cost: 100 })
+  })
+
+  it('ignores an unknown reason, and the fainted wording when the kid can pay', async () => {
+    setup()
+    await ask({ reason: '<script>' })
+    expect((sendJobAskEmail.mock.calls[0] as any)[0].fainted).toBeNull()
+    setup({ coins: 250 })
+    await ask({ reason: 'fainted' })
+    expect((sendJobAskEmail.mock.calls[2] as any)[0].fainted).toBeNull()
   })
 
   it('clamps the job count the pet sends', async () => {
