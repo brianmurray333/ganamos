@@ -417,7 +417,13 @@ export default function NewJobPage() {
       
       console.log('Checking payment status for hash:', paymentHash)
       
-      const statusResponse = await fetch(`/api/invoice-status?r_hash=${paymentHash}`)
+      // The macaroon proves this invoice is ours; the preimage comes back
+      // only once it's paid
+      const statusResponse = await fetch('/api/invoice-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ macaroon }),
+      })
       
       console.log('Invoice status response:', statusResponse.status, statusResponse.ok)
       

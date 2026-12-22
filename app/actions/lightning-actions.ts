@@ -1,13 +1,10 @@
 "use server"
 
 import { createServerSupabaseClient } from "@/lib/supabase"
-import { createInvoice, checkInvoice } from "@/lib/lightning"
+import { createInvoice } from "@/lib/lightning"
 import { revalidatePath } from "next/cache"
-import { v4 as uuidv4 } from "uuid"
-import { sendBitcoinReceivedEmail } from "@/lib/transaction-emails"
-import { alertLargeDeposit } from "@/lib/sms-alerts"
-import { checkBalanceCap } from "@/lib/safety-caps"
 import { isActiveChildOf, isActiveProfileStatus } from "@/lib/connected-account-access"
+import { isAfterDepositCutoff, settlePendingDeposit } from "@/lib/deposit-settlement"
 
 /*
  * Deposits (Lightning invoices that add sats to an account).
@@ -25,12 +22,16 @@ import { isActiveChildOf, isActiveProfileStatus } from "@/lib/connected-account-
  *   child that is still active), may make or check its invoices. Anyone else
  *   gets the same answer as for an invoice that doesn't exist, so the check
  *   can't be used to learn about other accounts.
+ * - Deposits made before DEPOSIT_RULES_CUTOFF keep the old rule: only the
+ *   account itself may check them.
  * - The amount credited is what the Lightning node says was paid, nothing else.
- * - credit_deposit flips the deposit pending -> completed and credits the
- *   balance in one database transaction, so an invoice is credited once.
+ * - credit_deposit_checked (lib/deposit-settlement.ts), with the account
+ *   locked, re-checks the deposit is pending, the account is live and the
+ *   balance cap allows it, then credits once.
  * - A deposit for an account that is deleted, suspended, or no longer linked to
  *   the parent checking it is not credited here: it stays pending for manual
- *   handling (and is logged).
+ *   handling (and is logged). One blocked by the balance cap stays pending too,
+ *   and the app is told it's blocked, not received.
  */
 
 const NOT_FOUND = "Transaction not found or already processed"
@@ -195,7 +196,7 @@ export async function checkDepositStatus(rHash: string) {
     // aren't theirs.
     const { data: rows, error: txError } = await admin
       .from("transactions")
-      .select("id, user_id, amount, status, type")
+      .select("id, user_id, amount, status, type, created_at")
       .eq("r_hash_str", rHash)
       .eq("type", "deposit")
       .limit(2)
@@ -204,10 +205,15 @@ export async function checkDepositStatus(rHash: string) {
       if (rows && rows.length > 1) console.error("SECURITY ALERT: more than one deposit with the same payment hash", { rHash })
       return { success: false, error: NOT_FOUND }
     }
-    const transaction = rows[0] as { id: string; user_id: string; amount: number; status: string }
+    const transaction = rows[0] as { id: string; user_id: string; amount: number; status: string; created_at?: string }
     const ownerId = transaction.user_id
 
-    if (!(await mayActForDeposit(admin, callerId, ownerId))) {
+    // Someone else's (a parent's) check is only for deposits made under the
+    // current rules; older ones stay owner-only
+    const allowed =
+      (callerId === ownerId || isAfterDepositCutoff(transaction.created_at)) &&
+      (await mayActForDeposit(admin, callerId, ownerId))
+    if (!allowed) {
       // Not yours (or the account is no longer live / linked): same answer as
       // a missing invoice. A paid one stays pending for manual handling.
       console.error("SECURITY ALERT: deposit check refused", {
@@ -225,99 +231,25 @@ export async function checkDepositStatus(rHash: string) {
       return { success: false, error: NOT_FOUND }
     }
 
-    const invoiceStatus = await checkInvoice(rHash)
-    if (!invoiceStatus.success) {
-      return {
-        success: false,
-        error: "Failed to check invoice status",
-        details: (invoiceStatus as any).error || (invoiceStatus as any).details,
-      }
+    const result = await settlePendingDeposit(admin, transaction, rHash)
+    switch (result.kind) {
+      case "unpaid":
+        return { success: true, settled: false }
+      case "credited":
+        revalidatePath("/profile")
+        revalidatePath("/")
+        revalidatePath("/wallet")
+        return { success: true, settled: true, amount: result.amount, newBalance: result.balance }
+      case "already":
+        return { success: true, settled: true, amount: result.amount, newBalance: null }
+      case "capped":
+        // Paid, but not added: say so, and don't call it received
+        return { success: false, settled: false, blocked: true, error: result.message }
+      case "owner_inactive":
+        return { success: false, error: NOT_FOUND }
+      default:
+        return { success: false, error: result.error }
     }
-
-    const state = (invoiceStatus as any).state
-    const settled = (invoiceStatus as any).settled === true && (state === undefined || state === null || state === "SETTLED")
-    if (!settled) {
-      return { success: true, settled: false }
-    }
-
-    // The node's figure is the only amount that counts
-    const raw = (invoiceStatus as any).amountPaid
-    const amountPaid = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : NaN
-    if (!Number.isSafeInteger(amountPaid) || amountPaid <= 0) {
-      console.error("SECURITY ALERT: settled deposit without a valid paid amount; not credited", {
-        transactionId: transaction.id,
-        amountPaid: raw,
-      })
-      return { success: false, error: "Could not read the paid amount" }
-    }
-    if (transaction.amount > 0 && transaction.amount !== amountPaid) {
-      console.warn("SECURITY ALERT: Amount mismatch detected!", {
-        transactionId: transaction.id,
-        preSpecifiedAmount: transaction.amount,
-        actualAmountPaid: amountPaid,
-        ownerId,
-      })
-    }
-
-    const { data: profile } = await admin.from("profiles").select("balance").eq("id", ownerId).single()
-    if (!profile) {
-      return { success: false, error: "User profile not found" }
-    }
-    const calculatedNewBalance = (Number((profile as any).balance) || 0) + amountPaid
-    const balanceCapCheck = await checkBalanceCap(ownerId, calculatedNewBalance, false)
-    if (!balanceCapCheck.allowed) {
-      console.warn(`[Safety Caps] Deposit blocked: balance ${calculatedNewBalance} exceeds hard cap for user ${ownerId}`)
-      return {
-        success: false,
-        error: balanceCapCheck.message || "Deposit would exceed maximum allowed balance.",
-        settled: true, // Invoice is settled but we won't credit
-      }
-    }
-
-    // One database transaction: pending -> completed and the balance credit,
-    // for this deposit's own account only. NULL: already credited.
-    const { data: creditedBalance, error: creditError } = await admin.rpc("credit_deposit", {
-      p_transaction_id: transaction.id,
-      p_user_id: ownerId,
-      p_amount: amountPaid,
-    })
-    if (creditError) {
-      console.error("Error crediting deposit:", creditError)
-      return { success: false, error: "Failed to update balance" }
-    }
-    if (creditedBalance === null || creditedBalance === undefined) {
-      return { success: true, settled: true, amount: amountPaid, newBalance: null }
-    }
-
-    revalidatePath("/profile")
-    revalidatePath("/")
-    revalidatePath("/wallet")
-
-    await admin.from("activities").insert({
-      id: uuidv4(),
-      user_id: ownerId,
-      type: "deposit",
-      related_id: transaction.id,
-      related_table: "transactions",
-      timestamp: new Date().toISOString(),
-      metadata: { amount: amountPaid, status: "completed" },
-    })
-
-    const { data: recipientProfile } = await admin.from("profiles").select("email, name").eq("id", ownerId).single()
-    if (recipientProfile?.email && !recipientProfile.email.includes("@ganamos.app")) {
-      sendBitcoinReceivedEmail({
-        toEmail: recipientProfile.email,
-        userName: recipientProfile.name || "User",
-        amountSats: amountPaid,
-        date: new Date(),
-        transactionType: "deposit",
-      }).catch((error) => console.error("Error sending Bitcoin received email:", error))
-    }
-    alertLargeDeposit(ownerId, amountPaid, recipientProfile?.email).catch((err) =>
-      console.error("[Security Alert] SMS for large deposit failed:", err),
-    )
-
-    return { success: true, settled: true, amount: amountPaid, newBalance: creditedBalance }
   } catch (error) {
     console.error("Unexpected error in checkDepositStatus:", error)
     return {

@@ -33,11 +33,12 @@ vi.mock('next/headers', () => ({ cookies: vi.fn(async () => ({})) }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/transaction-emails', () => ({ sendBitcoinReceivedEmail: vi.fn(async () => ({ success: true })) }))
 vi.mock('@/lib/sms-alerts', () => ({ alertLargeDeposit: vi.fn(async () => {}) }))
-vi.mock('@/lib/safety-caps', () => ({ checkBalanceCap: vi.fn(async () => ({ allowed: true, capLevel: 'none' })) }))
 vi.mock('@/lib/lightning', () => ({ createInvoice: vi.fn(), checkInvoice: vi.fn(), payInvoice: vi.fn() }))
 
 import { createDepositInvoice, checkDepositStatus } from '@/app/actions/lightning-actions'
 import { createInvoice, checkInvoice } from '@/lib/lightning'
+import { settlePendingDeposits } from '@/lib/deposit-settlement'
+import { getAnonClient } from './helpers/db-client'
 
 const hash = () => crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '')
 const balance = async (id: string) => Number((await queryOne<{ balance: number }>('SELECT balance FROM profiles WHERE id = $1', [id]))!.balance)
@@ -177,5 +178,72 @@ describe('deposits while viewing as a kid (real database)', () => {
     paid(500)
     expect(await checkDepositStatus(rHash)).toMatchObject({ success: true, settled: true })
     expect(await balance(parent.id)).toBe(5500)
+  })
+
+  it('a deposit made before the new rules: the parent may not check it; the kid still may', async () => {
+    const { parent, kid } = await family()
+    const rHash = await kidInvoice(parent.id, kid.id)
+    await queryDB(`UPDATE transactions SET created_at = '2026-12-01T00:00:00Z' WHERE r_hash_str = $1`, [rHash])
+    paid(1000)
+
+    state.userId = parent.id
+    expect(await checkDepositStatus(rHash)).toMatchObject({ success: false })
+    expect(checkInvoice).not.toHaveBeenCalled()
+    expect(await balance(kid.id)).toBe(200)
+
+    state.userId = kid.id
+    expect(await checkDepositStatus(rHash)).toMatchObject({ success: true, settled: true })
+    expect(await balance(kid.id)).toBe(1200)
+    expect(await balance(parent.id)).toBe(5000)
+  })
+
+  it('over the balance cap: "blocked", not received; the deposit stays pending', async () => {
+    const parent = await seedUser({ balance: 5000 })
+    const kid = await seedUser({ balance: 39_500 })
+    await seedConnectedAccount(parent.id, kid.id)
+    const rHash = await kidInvoice(parent.id, kid.id)
+    paid(1000)
+    const r: any = await checkDepositStatus(rHash)
+    expect(r).toMatchObject({ success: false, settled: false, blocked: true })
+    expect(await balance(kid.id)).toBe(39_500)
+    expect((await queryOne<any>('SELECT status FROM transactions WHERE r_hash_str = $1', [rHash]))!.status).toBe('pending')
+  })
+
+  it('two paid invoices checked at once cannot both pass the cap (locked in the database)', async () => {
+    const parent = await seedUser({ balance: 5000 })
+    const kid = await seedUser({ balance: 38_500 })
+    await seedConnectedAccount(parent.id, kid.id)
+    const a = await kidInvoice(parent.id, kid.id)
+    const b = await kidInvoice(parent.id, kid.id)
+    paid(1000)
+    state.userId = parent.id
+    const results: any[] = await Promise.all([checkDepositStatus(a), checkDepositStatus(b)])
+    expect(results.filter(r => r.success && r.settled)).toHaveLength(1)
+    expect(results.filter(r => r.blocked)).toHaveLength(1)
+    expect(await balance(kid.id)).toBe(39_500)
+  })
+
+  it('credit_deposit_checked is server-only', async () => {
+    const { error } = await getAnonClient().rpc('credit_deposit_checked', {
+      p_transaction_id: crypto.randomUUID(),
+      p_amount: 1,
+    })
+    expect(error).not.toBeNull()
+  })
+
+  it('the cron credits a deposit paid after the screen closed, to the kid, once', async () => {
+    const { parent, kid } = await family()
+    const rHash = await kidInvoice(parent.id, kid.id)
+    // Only this invoice is paid; anything else pending in the test DB is open
+    vi.mocked(checkInvoice).mockImplementation(async (h: string) =>
+      (h === rHash
+        ? { success: true, settled: true, amountPaid: '1000', state: 'SETTLED' }
+        : { success: true, settled: false, amountPaid: '0', state: 'OPEN' }) as any,
+    )
+    await settlePendingDeposits(getServiceClient())
+    await settlePendingDeposits(getServiceClient())
+    expect(await balance(kid.id)).toBe(1200)
+    expect(await balance(parent.id)).toBe(5000)
+    expect((await queryOne<any>('SELECT status FROM transactions WHERE r_hash_str = $1', [rHash]))!.status).toBe('completed')
   })
 })

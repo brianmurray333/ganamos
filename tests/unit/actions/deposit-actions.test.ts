@@ -38,6 +38,8 @@ const STRANGER = 'stranger-1'
 const R_HASH = 'a1b2c3d4e5f6789012345678901234567890abcdef1234567890abcdef123456'
 const TX_ID = 'tx-deposit-1'
 const DEPOSIT = 1000
+const AFTER_CUTOFF = '2026-12-23T10:00:00.000Z'
+const BEFORE_CUTOFF = '2026-12-01T10:00:00.000Z'
 
 type Row = Record<string, any>
 type Tables = Record<string, Row[]>
@@ -54,6 +56,8 @@ function createFakeDb(initial: Tables) {
     sessionUser: PARENT as string | null,
     latency: (_table: string, _op: string, _columns: string) => 0,
     failCredit: false,
+    // Balance limit the locked credit enforces (check_balance_cap's hard cap)
+    capLimit: Infinity,
     failInsert: null as null | { message: string },
   }
   const matches = (row: Row, filters: [string, any][]) => filters.every(([c, v]) => row[c] === v)
@@ -112,6 +116,26 @@ function createFakeDb(initial: Tables) {
     return { data: profile.balance, error: null }
   }
 
+  // Same as SQL credit_deposit_checked: the owner from the row, with the owner
+  // locked (one step, no yield): still pending, owner live, under the cap,
+  // then credit_deposit.
+  async function creditDepositChecked(a: { p_transaction_id: string; p_amount: number }) {
+    await wait(opts.latency('rpc', 'credit_deposit_checked', ''))
+    if (a.p_amount == null || a.p_amount <= 0) return { data: null, error: { message: 'invalid_amount' } }
+    const row = tables.transactions.find(t => t.id === a.p_transaction_id)
+    const owner = row && tables.profiles.find(p => p.id === row.user_id)
+    if (!row || !owner || row.type !== 'deposit') return { data: { result: 'not_found' }, error: null }
+    if (row.status === 'completed') return { data: { result: 'already' }, error: null }
+    if (row.status !== 'pending') return { data: { result: 'not_found' }, error: null }
+    if (!(owner.status == null || owner.status === 'active') || owner.deleted_at) return { data: { result: 'owner_inactive' }, error: null }
+    if ((owner.balance || 0) + a.p_amount > opts.capLimit) return { data: { result: 'capped', cap_level: 'hard' }, error: null }
+    if (opts.failCredit) return { data: null, error: { message: 'profile_not_found' } }
+    row.status = 'completed'
+    row.amount = a.p_amount
+    owner.balance = (owner.balance || 0) + a.p_amount
+    return { data: { result: 'credited', balance: owner.balance, user_id: owner.id }, error: null }
+  }
+
   const client = {
     auth: {
       getUser: vi.fn(async () => ({ data: { user: opts.sessionUser ? { id: opts.sessionUser } : null }, error: null })),
@@ -120,7 +144,7 @@ function createFakeDb(initial: Tables) {
     },
     from: vi.fn((table: string) => builder(table)),
     rpc: vi.fn((fn: string, args: any) =>
-      fn === 'credit_deposit' ? creditDeposit(args) : Promise.resolve({ data: null, error: { message: `unexpected rpc ${fn}` } }),
+      fn === 'credit_deposit' ? creditDeposit(args) : fn === 'credit_deposit_checked' ? creditDepositChecked(args) : Promise.resolve({ data: null, error: { message: `unexpected rpc ${fn}` } }),
     ),
   }
   return { tables, opts, client }
@@ -140,7 +164,7 @@ function seed(tx: Partial<Row> = {}, extra: Partial<Tables> = {}): Tables {
       { primary_user_id: OTHER_PARENT, connected_user_id: OTHER_KID },
     ],
     transactions: [
-      { id: TX_ID, user_id: KID, type: 'deposit', amount: DEPOSIT, status: 'pending', r_hash_str: R_HASH, ...tx },
+      { id: TX_ID, user_id: KID, type: 'deposit', amount: DEPOSIT, status: 'pending', r_hash_str: R_HASH, created_at: AFTER_CUTOFF, ...tx },
     ],
     activities: [],
     ...extra,
@@ -269,7 +293,8 @@ describe('checkDepositStatus', () => {
     expect(balances()).toEqual({ ...before, [KID]: before[KID] + DEPOSIT })
     expect(tx()).toMatchObject({ status: 'completed', amount: DEPOSIT })
     expect(activities()).toEqual([expect.objectContaining({ user_id: KID, related_id: TX_ID })])
-    expect(db.client.rpc).toHaveBeenCalledWith('credit_deposit', { p_transaction_id: TX_ID, p_user_id: KID, p_amount: DEPOSIT })
+    // The owner isn't even passed: the locked credit reads it from the row
+    expect(db.client.rpc).toHaveBeenCalledWith('credit_deposit_checked', { p_transaction_id: TX_ID, p_amount: DEPOSIT })
     expect(revalidatePath).toHaveBeenCalledWith('/wallet')
     // A @ganamos.app kid gets no email
     expect(sendBitcoinReceivedEmail).not.toHaveBeenCalled()
@@ -303,12 +328,44 @@ describe('checkDepositStatus', () => {
     expect(balances()).toEqual(before)
   })
 
-  it('stops at the hard balance cap (checked on the kid) and leaves the deposit pending', async () => {
-    vi.mocked(checkBalanceCap).mockResolvedValue({ allowed: false, capLevel: 'hard', message: 'cap' } as any)
+  it('stops at the balance cap (on the kid): says "blocked", not received, and leaves the deposit pending', async () => {
+    db.opts.capLimit = 200 + DEPOSIT - 1 // the kid's balance + this deposit is one over
     const before = balances()
-    expect(await checkDepositStatus(R_HASH)).toMatchObject({ success: false, settled: true })
-    expect(checkBalanceCap).toHaveBeenCalledWith(KID, before[KID] + DEPOSIT, false)
+    const r: any = await checkDepositStatus(R_HASH)
+    expect(r).toMatchObject({ success: false, settled: false, blocked: true })
+    expect(r.error).toMatch(/balance limit/)
     expect(balances()).toEqual(before)
+    expect(tx().status).toBe('pending')
+  })
+
+  it('the cap is per account: the parent being near it does not block the kid', async () => {
+    db.opts.capLimit = 5000 // parent is at it already; the kid is far below
+    expect(await checkDepositStatus(R_HASH)).toMatchObject({ success: true, settled: true })
+    expect(bal(KID)).toBe(200 + DEPOSIT)
+  })
+
+  it('two different paid invoices checked at once cannot both pass the cap', async () => {
+    const R2 = 'b'.repeat(64)
+    useDb(seed({}, {}))
+    db.tables.transactions.push({ id: 'tx-2', user_id: KID, type: 'deposit', amount: DEPOSIT, status: 'pending', r_hash_str: R2, created_at: AFTER_CUTOFF })
+    db.opts.capLimit = 200 + DEPOSIT // room for exactly one
+    db.opts.latency = () => 1
+    const results: any[] = await Promise.all([checkDepositStatus(R_HASH), checkDepositStatus(R2)])
+    expect(results.filter(r => r.success && r.settled)).toHaveLength(1)
+    expect(results.filter(r => r.blocked)).toHaveLength(1)
+    expect(bal(KID)).toBe(200 + DEPOSIT)
+  })
+
+  it('a kid deleted between the access check and the credit is not credited (re-checked under the lock)', async () => {
+    // Passed the access check; the kid is removed just as the credit starts
+    db.opts.latency = (_t, op) => {
+      if (op === 'credit_deposit_checked') db.tables.profiles.find(p => p.id === KID)!.status = 'deleted'
+      return 0
+    }
+    const r: any = await checkDepositStatus(R_HASH)
+    expect(checkInvoice).toHaveBeenCalled()
+    expect(r.success).toBe(false)
+    expect(bal(KID)).toBe(200)
     expect(tx().status).toBe('pending')
   })
 
@@ -483,13 +540,37 @@ describe('checkDepositStatus', () => {
     })
 
     it("the parent checking never gets the kid's sats, even with a cap or a credit error", async () => {
-      vi.mocked(checkBalanceCap).mockResolvedValue({ allowed: false, capLevel: 'hard' } as any)
+      db.opts.capLimit = 0
       await checkDepositStatus(R_HASH)
+      db.opts.capLimit = Infinity
       db.opts.failCredit = true
-      vi.mocked(checkBalanceCap).mockResolvedValue({ allowed: true, capLevel: 'none' } as any)
       await checkDepositStatus(R_HASH)
       expect(bal(PARENT)).toBe(5000)
-      expect(db.client.rpc).not.toHaveBeenCalledWith('credit_deposit', expect.objectContaining({ p_user_id: PARENT }))
+      db.opts.failCredit = false
+      await checkDepositStatus(R_HASH)
+      expect(bal(PARENT)).toBe(5000)
+      expect(bal(KID)).toBe(200 + DEPOSIT)
+    })
+
+    it('a deposit made before the new rules: the parent may not check it (no node call, no credit)', async () => {
+      useDb(seed({ created_at: BEFORE_CUTOFF }), PARENT)
+      const before = balances()
+      expect(await checkDepositStatus(R_HASH)).toEqual({ success: false, error: 'Transaction not found or already processed' })
+      expect(checkInvoice).not.toHaveBeenCalled()
+      expect(balances()).toEqual(before)
+      expect(tx().status).toBe('pending')
+    })
+
+    it.each([undefined, null, 'garbage'])('a deposit with created_at %s counts as old (parent refused)', async created_at => {
+      useDb(seed({ created_at }), PARENT)
+      expect(await checkDepositStatus(R_HASH)).toMatchObject({ success: false })
+      expect(checkInvoice).not.toHaveBeenCalled()
+    })
+
+    it('a deposit made before the new rules: the account itself may still check it', async () => {
+      useDb(seed({ created_at: BEFORE_CUTOFF }), KID)
+      expect(await checkDepositStatus(R_HASH)).toMatchObject({ success: true, settled: true })
+      expect(bal(KID)).toBe(200 + DEPOSIT)
     })
 
     it('never uses getSession (unverified) to decide who is asking', async () => {

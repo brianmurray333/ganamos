@@ -1,480 +1,184 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { GET, OPTIONS } from '@/app/api/invoice-status/route'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import crypto from 'crypto'
 import { NextRequest } from 'next/server'
-import { checkInvoice } from '@/lib/lightning'
-import { expectCorsHeadersPresent } from '@/tests/unit/helpers/posts-api-mocks'
-import {
-  createInvoiceStatusRequest,
-  createMockSettledInvoiceResponse,
-  createMockUnsettledInvoiceResponse,
-  createMockInvoiceErrorResponse,
-  TEST_R_HASH_HEX,
-  TEST_R_HASH_BASE64,
-  TEST_PREIMAGE,
-} from '@/tests/unit/helpers/invoice-status-helpers'
 
-// Mock the Lightning module
-vi.mock('@/lib/lightning', () => ({
-  checkInvoice: vi.fn(),
-}))
+vi.mock('@/lib/lightning', () => ({ checkInvoice: vi.fn(), createInvoice: vi.fn() }))
 
-// Re-export for backward compatibility with the test file
-const VALID_R_HASH_HEX = TEST_R_HASH_HEX
-const VALID_R_HASH_BASE64 = TEST_R_HASH_BASE64
-const VALID_PREIMAGE = TEST_PREIMAGE
-const createMockRequest = createInvoiceStatusRequest
-const createMockSettledInvoice = createMockSettledInvoiceResponse
-const createMockUnsettledInvoice = createMockUnsettledInvoiceResponse
-const createMockErrorResponse = createMockInvoiceErrorResponse
+import { GET, POST, OPTIONS } from '@/app/api/invoice-status/route'
+import { checkInvoice, createInvoice } from '@/lib/lightning'
+import { createMacaroon, getL402RootKeys, verifyL402Token, createL402Challenge, L402_SERVICES } from '@/lib/l402'
 
-describe('GET /api/invoice-status', () => {
-  beforeEach(() => {
-    // Clear all mocks before each test
-    vi.clearAllMocks()
+/**
+ * /api/invoice-status: a browser paying a job's L402 invoice from another
+ * wallet (no account) gets the preimage once the invoice is paid, by proving
+ * with the macaroon that the invoice is theirs. Nobody else gets a preimage,
+ * and an unpaid invoice never yields one.
+ */
+
+let ipCounter = 0
+const preimageFor = () => crypto.randomBytes(32).toString('hex')
+const hashOf = (preimage: string) => crypto.createHash('sha256').update(Buffer.from(preimage, 'hex')).digest('hex')
+const macaroonFor = (hash: string, key = getL402RootKeys().current) =>
+  Buffer.from(JSON.stringify(createMacaroon(hash, L402_SERVICES.posts.location, key, [{ condition: 'amount', value: '1010' }]))).toString('base64')
+
+function post(body: unknown, ip?: string) {
+  return POST(
+    new NextRequest('http://localhost/api/invoice-status', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': ip ?? `10.0.0.${++ipCounter}` },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    }),
+  )
+}
+const get = (q: string, ip?: string) =>
+  GET(new NextRequest(`http://localhost/api/invoice-status${q}`, { headers: { 'x-forwarded-for': ip ?? `10.1.0.${++ipCounter}` } }))
+
+const settledWith = (preimage: string) => ({ success: true, settled: true, state: 'SETTLED', amountPaid: '1010', preimage }) as any
+const openWith = (preimage: string) => ({ success: true, settled: false, state: 'OPEN', amountPaid: '0', preimage }) as any
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+describe('POST /api/invoice-status (with the macaroon)', () => {
+  it('returns the preimage for your paid invoice', async () => {
+    const pre = preimageFor()
+    const hash = hashOf(pre)
+    vi.mocked(checkInvoice).mockResolvedValue(settledWith(pre))
+    const res = await post({ macaroon: macaroonFor(hash) })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ success: true, settled: true, r_hash: hash, preimage: pre })
+    expect(checkInvoice).toHaveBeenCalledWith(hash)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*')
   })
 
-  afterEach(() => {
-    vi.restoreAllMocks()
+  it('never returns a preimage while the invoice is unpaid (LND reports one for open invoices)', async () => {
+    const pre = preimageFor()
+    vi.mocked(checkInvoice).mockResolvedValue(openWith(pre))
+    const data = await (await post({ macaroon: macaroonFor(hashOf(pre)) })).json()
+    expect(data).toMatchObject({ success: true, settled: false, preimage: null })
   })
 
-  describe('Input Validation', () => {
-    it('should return 400 when r_hash parameter is missing', async () => {
-      const request = createMockRequest()
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(400)
-      expect(data).toEqual({
-        error: 'r_hash parameter is required',
-      })
-    })
-
-    it('should include CORS headers on 400 error response', async () => {
-      const request = createMockRequest()
-
-      const response = await GET(request)
-
-      expectCorsHeadersPresent(response)
-      expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
-      expect(response.headers.get('Access-Control-Allow-Methods')).toBe('GET, OPTIONS')
-      expect(response.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type')
-    })
-
-    it('should not call checkInvoice when r_hash is missing', async () => {
-      const request = createMockRequest()
-
-      await GET(request)
-
-      expect(checkInvoice).not.toHaveBeenCalled()
-    })
+  it.each(['ACCEPTED', 'CANCELED', undefined])('settled=true with state %s is not settled: no preimage', async state => {
+    const pre = preimageFor()
+    vi.mocked(checkInvoice).mockResolvedValue({ ...settledWith(pre), state })
+    expect(await (await post({ macaroon: macaroonFor(hashOf(pre)) })).json()).toMatchObject({ settled: false, preimage: null })
   })
 
-  describe('Invoice Status Checking - Settled Invoices', () => {
-    it('should return 200 with settled: true for paid invoice', async () => {
-      const mockInvoice = createMockSettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(data).toEqual({
-        success: true,
-        settled: true,
-        r_hash: VALID_R_HASH_HEX,
-        preimage: VALID_PREIMAGE,
-        error: undefined,
-      })
-    })
-
-    it('should include preimage when invoice is settled', async () => {
-      const customPreimage = 'custom1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab'
-      const mockInvoice = createMockSettledInvoice({ preimage: customPreimage })
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.preimage).toBe(customPreimage)
-      expect(data.settled).toBe(true)
-    })
-
-    it('should handle settled invoice with different amount paid', async () => {
-      const mockInvoice = createMockSettledInvoice({ amountPaid: '5000' })
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(data.success).toBe(true)
-      expect(data.settled).toBe(true)
-    })
-
-    it('should include CORS headers on settled invoice response', async () => {
-      const mockInvoice = createMockSettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-
-      expectCorsHeadersPresent(response)
-      expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
-      expect(response.headers.get('Access-Control-Allow-Methods')).toBe('GET, OPTIONS')
-    })
-
-    it('should call checkInvoice with correct r_hash parameter', async () => {
-      const mockInvoice = createMockSettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      await GET(request)
-
-      expect(checkInvoice).toHaveBeenCalledWith(VALID_R_HASH_HEX)
-      expect(checkInvoice).toHaveBeenCalledTimes(1)
-    })
+  it("won't hand over a preimage that isn't this invoice's", async () => {
+    const pre = preimageFor()
+    vi.mocked(checkInvoice).mockResolvedValue(settledWith(preimageFor()))
+    expect(await (await post({ macaroon: macaroonFor(hashOf(pre)) })).json()).toMatchObject({ settled: true, preimage: null })
   })
 
-  describe('Invoice Status Checking - Unsettled Invoices', () => {
-    it('should return 200 with settled: false for unpaid invoice', async () => {
-      const mockInvoice = createMockUnsettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(data).toEqual({
-        success: true,
-        settled: false,
-        r_hash: VALID_R_HASH_HEX,
-        preimage: null,
-        error: undefined,
-      })
-    })
-
-    it('should not include preimage when invoice is unsettled', async () => {
-      const mockInvoice = createMockUnsettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.preimage).toBeNull()
-      expect(data.settled).toBe(false)
-    })
-
-    it('should include CORS headers on unsettled invoice response', async () => {
-      const mockInvoice = createMockUnsettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-
-      expectCorsHeadersPresent(response)
-    })
-
-    it('should handle invoice state transitions correctly', async () => {
-      const mockInvoice = {
-        success: true,
-        settled: false,
-        amountPaid: '0',
-        state: 'OPEN',
-        creationDate: '1609459200',
-        preimage: null,
-      }
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.settled).toBe(false)
-      expect(data.success).toBe(true)
-    })
+  it('refuses a macaroon signed with another key (forged)', async () => {
+    const pre = preimageFor()
+    vi.mocked(checkInvoice).mockResolvedValue(settledWith(pre))
+    const res = await post({ macaroon: macaroonFor(hashOf(pre), 'attacker-key') })
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: 'Invalid macaroon' })
+    expect(checkInvoice).not.toHaveBeenCalled()
   })
 
-  describe('Error Handling - Lightning Node Errors', () => {
-    it('should return 500 when checkInvoice fails', async () => {
-      const mockError = createMockErrorResponse('Failed to check invoice', 'Network error')
-      vi.mocked(checkInvoice).mockResolvedValue(mockError)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(200) // Note: Endpoint returns 200 even on checkInvoice failure, includes error in JSON
-      expect(data.success).toBe(false)
-      expect(data.error).toBe('Failed to check invoice')
-      expect(data.settled).toBe(false)
-    })
-
-    it('should handle Lightning node configuration errors', async () => {
-      const mockError = createMockErrorResponse('Lightning configuration missing')
-      vi.mocked(checkInvoice).mockResolvedValue(mockError)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.success).toBe(false)
-      expect(data.error).toBe('Lightning configuration missing')
-    })
-
-    it('should handle LND API errors gracefully', async () => {
-      const mockError = createMockErrorResponse(
-        'LND API error: 500 Internal Server Error',
-        { status: 500, message: 'Internal error' }
-      )
-      vi.mocked(checkInvoice).mockResolvedValue(mockError)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.success).toBe(false)
-      expect(data.error).toBe('LND API error: 500 Internal Server Error')
-    })
-
-    it('should include CORS headers on Lightning node error responses', async () => {
-      const mockError = createMockErrorResponse('Failed to check invoice')
-      vi.mocked(checkInvoice).mockResolvedValue(mockError)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-
-      expectCorsHeadersPresent(response)
-    })
-
-    it('should return 500 when unexpected error occurs in route handler', async () => {
-      vi.mocked(checkInvoice).mockRejectedValue(new Error('Unexpected error'))
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(500)
-      expect(data).toEqual({
-        error: 'Failed to check invoice status',
-      })
-    })
-
-    it('should include CORS headers on 500 error response', async () => {
-      vi.mocked(checkInvoice).mockRejectedValue(new Error('Unexpected error'))
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-
-      expectCorsHeadersPresent(response)
-      expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
-    })
+  it('refuses a real macaroon edited to point at another invoice', async () => {
+    const victim = hashOf(preimageFor())
+    const m = JSON.parse(Buffer.from(macaroonFor(hashOf(preimageFor())), 'base64').toString())
+    m.identifier = victim
+    const res = await post({ macaroon: Buffer.from(JSON.stringify(m)).toString('base64') })
+    expect(res.status).toBe(401)
+    expect(checkInvoice).not.toHaveBeenCalled()
   })
 
-  describe('Hash Format Handling', () => {
-    it('should accept hex format r_hash', async () => {
-      const mockInvoice = createMockSettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(data.r_hash).toBe(VALID_R_HASH_HEX)
-      expect(checkInvoice).toHaveBeenCalledWith(VALID_R_HASH_HEX)
-    })
-
-    it('should accept base64 format r_hash', async () => {
-      const mockInvoice = createMockSettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_BASE64 })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(data.r_hash).toBe(VALID_R_HASH_BASE64)
-      expect(checkInvoice).toHaveBeenCalledWith(VALID_R_HASH_BASE64)
-    })
-
-    it('should handle URL-encoded r_hash parameter', async () => {
-      const mockInvoice = createMockSettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const encodedHash = encodeURIComponent(VALID_R_HASH_BASE64)
-      const request = createMockRequest({ r_hash: encodedHash })
-
-      const response = await GET(request)
-
-      expect(response.status).toBe(200)
-      expect(checkInvoice).toHaveBeenCalledWith(encodedHash)
-    })
+  it.each([
+    ['nothing', {}],
+    ['not base64 JSON', { macaroon: '!!!not-a-macaroon' }],
+    ['JSON without fields', { macaroon: Buffer.from('{"a":1}').toString('base64') }],
+    ['a huge value', { macaroon: 'A'.repeat(9000) }],
+    ['a bad body', 'not json'],
+  ])('rejects %s', async (_l, body) => {
+    const res = await post(body)
+    expect(res.status).toBe(400)
+    expect(checkInvoice).not.toHaveBeenCalled()
   })
 
-  describe('Response Structure', () => {
-    it('should return correct response structure for success case', async () => {
-      const mockInvoice = createMockSettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data).toHaveProperty('success')
-      expect(data).toHaveProperty('settled')
-      expect(data).toHaveProperty('r_hash')
-      expect(data).toHaveProperty('preimage')
-      // error property is only present when there is an error (undefined is stripped from JSON)
-      expect(data.error).toBeUndefined()
-    })
-
-    it('should return correct response structure for error case', async () => {
-      const mockError = createMockErrorResponse('Test error')
-      vi.mocked(checkInvoice).mockResolvedValue(mockError)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data).toHaveProperty('success', false)
-      expect(data).toHaveProperty('settled', false)
-      expect(data).toHaveProperty('r_hash')
-      expect(data).toHaveProperty('error')
-    })
-
-    it('should default settled to false when not provided', async () => {
-      const mockInvoice = {
-        success: true,
-        // Note: settled is missing
-        amountPaid: '0',
-        state: 'OPEN',
-      }
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice as any)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.settled).toBe(false)
-    })
-
-    it('should default preimage to null when not provided', async () => {
-      const mockInvoice = createMockUnsettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: VALID_R_HASH_HEX })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(data.preimage).toBeNull()
-    })
+  it('a signed macaroon whose identifier is not a payment hash is rejected', async () => {
+    const res = await post({ macaroon: macaroonFor('not-a-hash') })
+    expect(res.status).toBe(400)
+    expect(checkInvoice).not.toHaveBeenCalled()
   })
 
-  describe('CORS Preflight Handling', () => {
-    it('should return 200 for OPTIONS preflight request', async () => {
-      const response = await OPTIONS()
-
-      expect(response.status).toBe(200)
-    })
-
-    it('should include correct CORS headers on OPTIONS response', async () => {
-      const response = await OPTIONS()
-
-      expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*')
-      expect(response.headers.get('Access-Control-Allow-Methods')).toBe('GET, OPTIONS')
-      expect(response.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type')
-    })
-
-    it('should return empty body for OPTIONS request', async () => {
-      const response = await OPTIONS()
-
-      const text = await response.text()
-      expect(text).toBe('')
-    })
+  it('rate-limits per IP', async () => {
+    const pre = preimageFor()
+    vi.mocked(checkInvoice).mockResolvedValue(openWith(pre))
+    const m = macaroonFor(hashOf(pre))
+    let last = 0
+    for (let i = 0; i < 61; i++) last = (await post({ macaroon: m }, '203.0.113.7')).status
+    expect(last).toBe(429)
   })
 
-  describe('Edge Cases', () => {
-    it('should handle empty string r_hash parameter', async () => {
-      const request = createMockRequest({ r_hash: '' })
+  it('anonymous job flow end to end: challenge -> pay elsewhere -> poll with the macaroon -> L402 token works', async () => {
+    const pre = preimageFor()
+    const hash = hashOf(pre)
+    vi.mocked(createInvoice).mockResolvedValue({ success: true, paymentRequest: 'lnbc1010', rHash: hash } as any)
+    const challenge = await createL402Challenge(1010, 'Job', L402_SERVICES.posts.location)
+    expect(challenge.success).toBe(true)
+    const macaroon = challenge.challenge!.macaroon
 
-      const response = await GET(request)
-      const data = await response.json()
+    // Not paid yet
+    vi.mocked(checkInvoice).mockResolvedValue(openWith(pre))
+    expect(await (await post({ macaroon })).json()).toMatchObject({ settled: false, preimage: null })
 
-      // Empty string is falsy in JavaScript, so it's treated as missing parameter
-      expect(response.status).toBe(400)
-      expect(data.error).toBe('r_hash parameter is required')
-      expect(checkInvoice).not.toHaveBeenCalled()
-    })
+    // Paid from another wallet
+    vi.mocked(checkInvoice).mockResolvedValue(settledWith(pre))
+    const data = await (await post({ macaroon })).json()
+    expect(data.preimage).toBe(pre)
 
-    it('should handle very long r_hash values', async () => {
-      const longHash = 'a'.repeat(200)
-      const mockInvoice = createMockSettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: longHash })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(checkInvoice).toHaveBeenCalledWith(longHash)
-      expect(data.r_hash).toBe(longHash)
-    })
-
-    it('should handle special characters in r_hash', async () => {
-      const specialHash = 'abc+def/123=='
-      const mockInvoice = createMockSettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const request = createMockRequest({ r_hash: specialHash })
-
-      const response = await GET(request)
-
-      expect(response.status).toBe(200)
-      expect(checkInvoice).toHaveBeenCalledWith(specialHash)
-    })
-
-    it('should handle multiple query parameters gracefully', async () => {
-      const mockInvoice = createMockSettledInvoice()
-      vi.mocked(checkInvoice).mockResolvedValue(mockInvoice)
-
-      const url = new URL('http://localhost:3000/api/invoice-status')
-      url.searchParams.set('r_hash', VALID_R_HASH_HEX)
-      url.searchParams.set('extra_param', 'ignored')
-      
-      const request = new NextRequest(url.toString(), { method: 'GET' })
-
-      const response = await GET(request)
-      const data = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(data.r_hash).toBe(VALID_R_HASH_HEX)
-    })
+    const verified = await verifyL402Token({ macaroon, preimage: data.preimage }, { service: L402_SERVICES.posts.location })
+    expect(verified).toMatchObject({ success: true, paymentHash: hash })
   })
+})
+
+describe('GET /api/invoice-status?r_hash= (old clients)', () => {
+  it('says whether it is paid, but never returns a preimage', async () => {
+    const pre = preimageFor()
+    const hash = hashOf(pre)
+    vi.mocked(checkInvoice).mockResolvedValue(settledWith(pre))
+    const data = await (await get(`?r_hash=${hash}`)).json()
+    expect(data).toEqual({ success: true, settled: true, r_hash: hash })
+    expect(JSON.stringify(data)).not.toContain(pre)
+  })
+
+  it('an unpaid invoice is not settled, and no preimage', async () => {
+    const pre = preimageFor()
+    vi.mocked(checkInvoice).mockResolvedValue(openWith(pre))
+    const data = await (await get(`?r_hash=${hashOf(pre)}`)).json()
+    expect(data).toEqual({ success: true, settled: false, r_hash: hashOf(pre) })
+  })
+
+  it('requires a hex payment hash', async () => {
+    expect((await get('')).status).toBe(400)
+    expect((await get('?r_hash=abc')).status).toBe(400)
+    expect(checkInvoice).not.toHaveBeenCalled()
+  })
+
+  it('reports a node error without details', async () => {
+    vi.mocked(checkInvoice).mockResolvedValue({ success: false, error: 'lnd down', details: 'secret' } as any)
+    const data = await (await get(`?r_hash=${'a'.repeat(64)}`)).json()
+    expect(data).toMatchObject({ success: false, settled: false })
+    expect(JSON.stringify(data)).not.toContain('secret')
+  })
+
+  it('rate-limits per IP', async () => {
+    vi.mocked(checkInvoice).mockResolvedValue(openWith(preimageFor()))
+    let last = 0
+    for (let i = 0; i < 61; i++) last = (await get(`?r_hash=${'b'.repeat(64)}`, '203.0.113.9')).status
+    expect(last).toBe(429)
+  })
+})
+
+it('OPTIONS allows GET and POST from any origin', async () => {
+  const res = await OPTIONS()
+  expect(res.headers.get('Access-Control-Allow-Methods')).toBe('GET, POST, OPTIONS')
+  expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*')
 })
