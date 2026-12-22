@@ -185,6 +185,7 @@ describe('PetSetupSheet from the pet QR code', () => {
     // No device id to watch: counts as hatched, and the buttons appear
     await screen.findByText('Mooshoo hatched!')
     expect(screen.getByRole('button', { name: /Give Charlotte a job/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Later' })).toBeNull()  // the X closes the sheet
   })
 
   it('goes back to the name step when the hatch fails', async () => {

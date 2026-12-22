@@ -814,9 +814,6 @@ export function PetSetupSheet({
                   <Button size="xl" className="w-full text-white" onClick={() => setStep("job")}>
                     Give {pairedFor} a job
                   </Button>
-                  <Button size="xl" variant="outline" className="w-full" onClick={() => onOpenChange(false)}>
-                    Later
-                  </Button>
                 </>
               ) : step === "pair" ? (
                 <>
