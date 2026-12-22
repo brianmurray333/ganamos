@@ -143,7 +143,7 @@ export function PetSettingsSheet({
                 </div>
                 <div className="text-center">
                   <p className="text-phi-lg font-semibold">{petName || "Your Pet"}</p>
-                  {device.pairing_code && !device.pairing_code.startsWith("USED-") && (
+                  {device.pairing_code && /^[A-Z0-9]{6}$/.test(device.pairing_code) && (
                     <p className="text-phi-sm text-muted-foreground">Pairing code {device.pairing_code}</p>
                   )}
                   {lastConnected && <p className="text-phi-sm text-muted-foreground">{lastConnected}</p>}

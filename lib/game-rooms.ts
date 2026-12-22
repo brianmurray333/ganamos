@@ -79,6 +79,31 @@ export function consumedPairingCode(): string {
   return `USED-${randomBytes(9).toString("hex").toUpperCase()}`
 }
 
+/**
+ * A pet's pairing code as it is stored once the pet has proven its device id
+ * (devices.pairing_code). The bare code then no longer finds the pet, so it
+ * can't be used to read the pet's details; but the pet can still link its
+ * game secret later (a firmware update), by sending its id with the code:
+ * see isOwnerLinkCode.
+ */
+export function linkedPairingCode(deviceId: string, code: string): string {
+  return `LINK-${createHash("sha256").update(`${deviceId}:${code.toUpperCase()}`, "utf8").digest("hex")}`
+}
+
+/** A code a pet shows on its screen (not yet used up) */
+export function isLivePairingCode(v: unknown): v is string {
+  return typeof v === "string" && /^[A-Z0-9]{6}$/.test(v)
+}
+
+/** Whether `code`, sent with this device's id, matches what is stored for it */
+export function isOwnerLinkCode(stored: unknown, deviceId: string, code: string | null): boolean {
+  if (!code || typeof stored !== "string") return false
+  const want = isLivePairingCode(stored) ? code.toUpperCase() : linkedPairingCode(deviceId, code)
+  const a = Buffer.from(stored, "utf8")
+  const b = Buffer.from(want, "utf8")
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
 export type GameDevice = { id: string; user_id: string; pet_name: string }
 
 /** The X-Device-Id / X-Device-Secret pair on a request, when well-formed */
