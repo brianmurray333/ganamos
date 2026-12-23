@@ -14,6 +14,7 @@ export type EmailType =
   | "device_job_completion"
   | "group_join_request"
   | "group_join_request_confirmation"
+  | "group_invite"
   | "group_admin_closed_issue"
   | "security_alert"
   | "withdrawal_approval"

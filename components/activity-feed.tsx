@@ -27,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { cn, formatSatsValue, formatShortAgo } from "@/lib/utils"
 import { ListBlock, ListRow } from "@/components/profile-sheets/sheet-list"
+import { openProfileSheet, profileSheetOf } from "@/lib/profile-sheet-link"
 import type { Transaction } from "@/lib/database.types"
 
 type ActivityType = 
@@ -54,6 +55,8 @@ type ActivityItem = {
   amount?: number;
   timestamp: Date;
   postId?: string;
+  /** Where the row goes when it isn't a post */
+  href?: string;
   location?: string;
 };
 
@@ -150,9 +153,15 @@ export function ActivityIcon({ type }: { type: string }) {
 }
 
 function ActivityRow({ activity }: { activity: ActivityItem }) {
+  const href = activity.postId ? `/post/${activity.postId}` : activity.href
+  // A profile sheet (e.g. Groups for an invite): this list is itself a sheet
+  // on the profile, where the link alone wouldn't open it
+  const sheet = profileSheetOf(href)
+  const onProfile = typeof window !== "undefined" && window.location.pathname === "/profile"
   return (
     <ListRow
-      href={activity.postId ? `/post/${activity.postId}` : undefined}
+      href={sheet && onProfile ? undefined : href}
+      onClick={sheet && onProfile ? () => openProfileSheet(sheet) : undefined}
       leading={<ActivityIcon type={activity.type} />}
       title={activity.title}
       meta={formatShortAgo(activity.timestamp)}
@@ -246,6 +255,7 @@ type ActivityRecord = {
     result?: string;
     group_name?: string;
     requester_name?: string;
+    inviter_name?: string;
   };
 };
 
@@ -256,6 +266,7 @@ const transformActivity = (activity: ActivityRecord): ActivityItem => {
   let amount: number | undefined;
   let postId: string | undefined = activity.related_id;
   let type: ActivityType = "internal";
+  let href: string | undefined;
 
   switch (activity.type) {
     case "post":
@@ -378,6 +389,13 @@ const transformActivity = (activity: ActivityRecord): ActivityItem => {
       type = "group_joined";
       postId = undefined;
       break;
+    case "group_invite_received":
+      title = `${(meta.inviter_name || "Someone").split(" ")[0]} invited you`;
+      description = meta.group_name;
+      type = "group_joined";
+      postId = undefined;
+      href = "/profile?sheet=groups";
+      break;
     default:
       title = activity.type.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
       description = meta.title;
@@ -391,6 +409,7 @@ const transformActivity = (activity: ActivityRecord): ActivityItem => {
     amount,
     timestamp: new Date(activity.timestamp),
     postId,
+    href,
   };
 };
 
