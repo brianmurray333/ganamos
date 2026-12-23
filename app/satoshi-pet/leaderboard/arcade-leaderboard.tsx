@@ -10,9 +10,10 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { ArrowLeft } from "lucide-react"
 import { PetScreen, type PetScreenMode } from "../pet-screen"
+import { GameIcon, PetAvatar } from "../leaderboard-icons"
 
 type Game = "flappy" | "satcatcher" | "pickleball"
-type Entry = { rank: number; petName: string; score: number }
+type Entry = { rank: number; petName: string; petType?: string | null; score: number }
 type Board = { entries: Entry[]; plays: number } | "error"
 
 const GAMES: { id: Game; name: string; unit: string; how: string; label: string }[] = [
@@ -80,12 +81,15 @@ function HighScores({ board, unit }: { board: Board | undefined; unit: string })
           {board.entries.map((e, i) => (
             <li
               key={e.rank}
-              className="grid grid-cols-[3.8em_1fr_4.6em] items-baseline gap-x-3"
+              className="grid grid-cols-[3.8em_1fr_4.6em] items-center gap-x-3"
               style={{ color: ROW_COLORS[i] ?? "#f4f4f4", textShadow: `0 0 8px ${ROW_COLORS[i] ?? "#f4f4f4"}66` }}
             >
               <span>{ORDINAL[e.rank - 1] ?? e.rank}</span>
-              <span className="truncate" title={e.petName}>
-                {e.petName.toUpperCase()}
+              <span className="flex min-w-0 items-center gap-2">
+                <PetAvatar petType={e.petType} size={16} />
+                <span className="truncate" title={e.petName}>
+                  {e.petName.toUpperCase()}
+                </span>
               </span>
               <span className="text-right tabular-nums">{String(e.score).padStart(5, "0")}</span>
             </li>
@@ -123,8 +127,13 @@ function GameSection({ g, i, fontClass }: { g: (typeof GAMES)[number]; i: number
     >
       <div className="mx-auto max-w-3xl lg:max-w-none">
         <p className={`${fontClass} text-center text-[10px] text-white/40`}>GAME {i + 1}</p>
-        <h2 id={`${g.id}-title`} className={`${fontClass} mt-3 text-center text-xl text-[#3bd9ff] sm:text-2xl lg:text-xl`} style={{ textShadow: "0 0 14px rgba(59,217,255,.5)" }}>
-          {g.name.toUpperCase()}
+        <h2
+          id={`${g.id}-title`}
+          className={`${fontClass} mt-3 flex items-center justify-center gap-3 text-center text-xl text-[#3bd9ff] sm:text-2xl lg:text-xl`}
+          style={{ textShadow: "0 0 14px rgba(59,217,255,.5)" }}
+        >
+          <GameIcon game={g.id} size={28} style={{ filter: "drop-shadow(0 0 6px rgba(59,217,255,.55))" }} />
+          <span>{g.name.toUpperCase()}</span>
         </h2>
         {/* Same height in each column so the tables line up */}
         <p className="mt-4 text-center text-sm text-white/60 lg:min-h-[2.5rem]">{g.how}</p>
