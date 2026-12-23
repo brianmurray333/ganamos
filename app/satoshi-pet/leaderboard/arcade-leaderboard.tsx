@@ -60,45 +60,58 @@ function HighScores({ board, unit }: { board: Board | undefined; unit: string })
         <span>NAME</span>
         <span className="text-right">{unit}</span>
       </div>
-      {board === undefined ? (
-        <p className="arcade-blink py-10 text-center text-xs text-white/80" aria-busy="true">
-          LOADING...
-        </p>
-      ) : board === "error" ? (
-        <p className="py-10 text-center text-[10px] leading-5 text-[#ff3b3b]">
-          SIGNAL LOST
-          <br />
-          <span className="text-white/60">TRY AGAIN SOON</span>
-        </p>
-      ) : board.entries.length === 0 ? (
-        <p className="py-10 text-center text-[10px] leading-6 text-white/70">
-          NO SCORES YET
-          <br />
-          <span className="arcade-blink text-[#ffe23b]">BE THE FIRST!</span>
-        </p>
-      ) : (
+      {/* Always ten rows tall, whatever the number of scores, so the three
+          boards (and the game screens under them) line up */}
+      <div className="relative">
         <ol className="mt-2 space-y-2.5 text-[10px] sm:text-xs" aria-label={`Top ${unit.toLowerCase()} scores`}>
-          {board.entries.map((e, i) => (
-            <li
-              key={e.rank}
-              className="grid grid-cols-[3.8em_1fr_4.6em] items-center gap-x-3"
-              style={{ color: ROW_COLORS[i] ?? "#f4f4f4", textShadow: `0 0 8px ${ROW_COLORS[i] ?? "#f4f4f4"}66` }}
-            >
-              <span>{ORDINAL[e.rank - 1] ?? e.rank}</span>
-              <span className="flex min-w-0 items-center gap-2">
-                <PetAvatar petType={e.petType} size={16} />
-                <span className="truncate" title={e.petName}>
-                  {e.petName.toUpperCase()}
+          {Array.from({ length: 10 }, (_, i) => {
+            const e = board && board !== "error" ? board.entries[i] : undefined
+            if (!e) {
+              return (
+                <li key={`empty-${i}`} aria-hidden="true" className="invisible grid grid-cols-[3.8em_1fr_4.6em] items-center gap-x-3">
+                  <span>{ORDINAL[i]}</span>
+                  <span className="flex min-w-0 items-center gap-2"><span className="inline-block h-4 w-4" />-</span>
+                  <span className="text-right">00000</span>
+                </li>
+              )
+            }
+            return (
+              <li
+                key={e.rank}
+                className="grid grid-cols-[3.8em_1fr_4.6em] items-center gap-x-3"
+                style={{ color: ROW_COLORS[i] ?? "#f4f4f4", textShadow: `0 0 8px ${ROW_COLORS[i] ?? "#f4f4f4"}66` }}
+              >
+                <span>{ORDINAL[e.rank - 1] ?? e.rank}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <PetAvatar petType={e.petType} size={16} />
+                  <span className="truncate" title={e.petName}>
+                    {e.petName.toUpperCase()}
+                  </span>
                 </span>
-              </span>
-              <span className="text-right tabular-nums">{String(e.score).padStart(5, "0")}</span>
-            </li>
-          ))}
+                <span className="text-right tabular-nums">{String(e.score).padStart(5, "0")}</span>
+              </li>
+            )
+          })}
         </ol>
-      )}
-      {board && board !== "error" && board.plays > 0 && (
-        <p className="mt-5 text-center text-[9px] text-white/40">{board.plays.toLocaleString()} GAMES PLAYED</p>
-      )}
+        {board === undefined ? (
+          <p className="arcade-blink absolute inset-0 grid place-content-center text-center text-xs text-white/80" aria-busy="true">
+            LOADING...
+          </p>
+        ) : board === "error" ? (
+          <p className="absolute inset-0 grid place-content-center text-center text-[10px] leading-5 text-[#ff3b3b]">
+            SIGNAL LOST
+            <span className="text-white/60">TRY AGAIN SOON</span>
+          </p>
+        ) : board.entries.length === 0 ? (
+          <p className="absolute inset-0 grid place-content-center text-center text-[10px] leading-6 text-white/70">
+            NO SCORES YET
+            <span className="arcade-blink text-[#ffe23b]">BE THE FIRST!</span>
+          </p>
+        ) : null}
+      </div>
+      <p className="mt-5 text-center text-[9px] text-white/40" aria-hidden={!(board && board !== "error" && board.plays > 0)}>
+        {board && board !== "error" && board.plays > 0 ? `${board.plays.toLocaleString()} GAMES PLAYED` : "\u00a0"}
+      </p>
     </div>
   )
 }
