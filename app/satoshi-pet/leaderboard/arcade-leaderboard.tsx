@@ -18,7 +18,7 @@ type Board = { entries: Entry[]; plays: number } | "error"
 
 const GAMES: { id: Game; name: string; unit: string; how: string; label: string }[] = [
   { id: "flappy", name: "Flappy Pet", unit: "WALLS", how: "Tap to flap through the gaps.", label: "Play Flappy Pet: tap to flap" },
-  { id: "satcatcher", name: "Sat Catcher", unit: "SATS", how: "Tap to turn around. Catch sats, dodge rocks.", label: "Play Sat Catcher: tap to turn around" },
+  { id: "satcatcher", name: "Sat Catcher", unit: "SATS", how: "Tap to turn around. Catch sats, dodge skulls.", label: "Play Sat Catcher: tap to turn around" },
   {
     id: "pickleball",
     name: "Pickleball",

@@ -17,7 +17,7 @@ type Board = Entry[] | "error" | undefined
 
 const GAMES: Record<Game, { title: string; unit: string; hint: string; mode: PetScreenMode }> = {
   flappy: { title: "Flappy Pet", unit: "WALLS", hint: "Tap the screen (or press space) to flap through the gaps.", mode: "flappy" },
-  satcatcher: { title: "Sat Catcher", unit: "SATS", hint: "Tap to turn around. Catch sats, dodge rocks.", mode: "satcatcher" },
+  satcatcher: { title: "Sat Catcher", unit: "SATS", hint: "Tap to turn around. Catch sats, dodge skulls.", mode: "satcatcher" },
   pickleball: { title: "Pickleball", unit: "RALLY", hint: "Tap once for a high ball, twice for a low one.", mode: "pickleball" },
 }
 const RANKS = ["1ST", "2ND", "3RD", "4TH", "5TH"]
