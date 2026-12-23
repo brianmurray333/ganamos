@@ -213,8 +213,20 @@ export async function POST(request: Request) {
       })
     )
 
+    // An admin whose in-app notice already added theirs (app/api/group-join-requests)
+    const { data: received } = await adminSupabase
+      .from("activities")
+      .select("user_id, metadata")
+      .eq("type", "group_join_request_received")
+      .eq("related_id", groupId)
+      .in("user_id", adminIds)
+      .gte("timestamp", pendingSince)
+    const hasActivity = new Set(
+      (received || []).filter((a: any) => a.metadata?.requester_id === requesterId).map((a: any) => a.user_id)
+    )
+
     // Create activity for each admin
-    for (const admin of adminProfiles || []) {
+    for (const admin of (adminProfiles || []).filter((a) => !hasActivity.has(a.id))) {
       activityPromises.push(
         adminSupabase.from("activities").insert({
           id: uuidv4(),

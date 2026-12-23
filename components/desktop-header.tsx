@@ -41,7 +41,7 @@ export function DesktopHeader() {
   const isDocsDomain = typeof window !== 'undefined' &&
     window.location.hostname === 'docs.ganamos.earth'
   const pathname = isDocsDomain && rawPathname === '/' ? '/docs' : rawPathname
-  // NotificationsProvider removed - pending requests feature disabled
+  // No pending-requests dot; admins get a toast instead (JoinRequestNotices)
   const hasPendingRequests = false
   const donationModal = useDonationModal() // May be undefined if provider not available
   const { theme, setTheme } = useTheme()

@@ -8,6 +8,7 @@ import { GroupsSheet } from "@/components/profile-sheets/groups-sheet"
 import { FindGroupSheet } from "@/components/profile-sheets/find-group-sheet"
 import { FamilySheet } from "@/components/profile-sheets/family-sheet"
 import { GroupSheet } from "@/components/profile-sheets/group-sheet"
+import { useJoinRequestOpens } from "@/lib/join-request-link"
 import { PetSetupSheet } from "@/components/pet-setup-sheet"
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -222,6 +223,17 @@ export default function ProfilePage() {
   const [openGroup, setOpenGroup] = useState<{ id: string; name?: string } | null>(null);
   // A group and Find a group open over the Groups sheet; closing them goes back to it
   const [groupSheetOpen, setGroupSheetOpen] = useState(false);
+  // Review on a join-request toast while the profile is showing
+  useJoinRequestOpens((t) => {
+    if (t.family) {
+      setGroupSheetOpen(false);
+      setProfileSheet("family");
+    } else {
+      setOpenGroup({ id: t.groupId });
+      setProfileSheet("groups");
+      setGroupSheetOpen(true);
+    }
+  });
   const [findGroupOpen, setFindGroupOpen] = useState(false);
   // Bumped when a group changes, so the list under the group sheet reloads
   const [groupsKey, setGroupsKey] = useState(0);

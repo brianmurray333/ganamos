@@ -77,7 +77,7 @@ function TabIcon({ icon: Icon, active }: { icon: typeof Home; active: boolean })
 export function BottomNav() {
   const pathname = usePathname()
   const router = useRouter()
-  // NotificationsProvider removed - pending requests feature disabled
+  // No pending-requests dot; admins get a toast instead (JoinRequestNotices)
   const hasPendingRequests = false
   const { user, session, sessionLoaded } = useAuth()
   const [showAuthModal, setShowAuthModal] = useState(false)

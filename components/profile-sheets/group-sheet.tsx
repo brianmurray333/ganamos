@@ -11,7 +11,7 @@
  * It opens over the Groups sheet; closing it goes back there.
  */
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Check, Copy, LogOut, Pencil, Share2, Trash2, X } from "lucide-react"
 import { BottomSheet, BottomSheetContent, BottomSheetTitle } from "@/components/ui/bottom-sheet"
@@ -28,12 +28,25 @@ import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { formatSatsValue, formatShortAgo } from "@/lib/utils"
 import { SheetHeader } from "./sheet-header"
 import { ActionRow, ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
+import { useJoinRequestOpens } from "@/lib/join-request-link"
 
 type Member = { rowId: string; userId: string; role: string; name: string | null; username: string | null; avatarUrl: string | null }
 type Post = { id: string; title: string; reward: number; fixed: boolean; under_review: boolean | null; created_at: string }
 type GroupInfo = { id: string; name: string; description: string | null; invite_code: string; group_code: string; created_by: string }
 
 const firstName = (name: string | null) => (name || "").split(" ")[0] || "Someone"
+
+/** How often an admin's open Members tab checks for new requests to join */
+export const PENDING_POLL_MS = 10_000
+
+const toPendingMember = (r: any): Member => ({
+  rowId: r.id,
+  userId: r.user_id,
+  role: r.role,
+  name: r.profile?.name ?? null,
+  username: r.profile?.username ?? null,
+  avatarUrl: r.profile?.avatar_url ?? null,
+})
 
 export function GroupSheet({
   open,
@@ -146,6 +159,42 @@ export function GroupSheet({
   }, [groupId])
 
   const isAdmin = myRole === "admin"
+
+  // Requests to join stay current while an admin has Members open
+  const pendingFor = useRef<string | null>(null)
+  pendingFor.current = open && isAdmin && state === "ready" ? groupId : null
+  const refreshPending = async () => {
+    if (!groupId) return
+    const { data, error } = await supabase
+      .from("group_members")
+      .select("id, user_id, role, profile:user_id(name, username, avatar_url)")
+      .eq("group_id", groupId)
+      .eq("status", "pending")
+    if (error || pendingFor.current !== groupId) return
+    setPending(((data as any[]) || []).map(toPendingMember))
+  }
+  const watchPending = open && isAdmin && state === "ready" && tab === "members"
+  useEffect(() => {
+    if (!watchPending) return
+    const refresh = () => {
+      if (document.visibilityState !== "hidden") refreshPending()
+    }
+    const timer = setInterval(refresh, PENDING_POLL_MS)
+    window.addEventListener("focus", refresh)
+    document.addEventListener("visibilitychange", refresh)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener("focus", refresh)
+      document.removeEventListener("visibilitychange", refresh)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchPending, groupId])
+  // Review on a join-request toast for this group: Members, fresh
+  useJoinRequestOpens((t) => {
+    if (t.family || t.groupId !== groupId) return
+    setTab("members")
+    if (open && state === "ready") setReloadKey((k) => k + 1)
+  })
   const isCreator = !!group && group.created_by === me
   const inviteUrl = group ? `https://www.ganamos.earth/groups/join/${group.invite_code}` : ""
   const reload = () => setReloadKey((k) => k + 1)

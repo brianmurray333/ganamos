@@ -20,13 +20,14 @@ import { formatDistanceToNow } from "date-fns"
 import { Share2 } from "lucide-react"
 import type { Group, GroupMember, Post } from "@/lib/types"
 import { requestToJoinGroup } from "@/lib/request-join"
+import { JoinRequestPending } from "@/components/join-request-pending"
 
 export default function GroupPage({ params }: { params: { id: string } }) {
   const { id: groupId } = params
   const { user, activeUserId } = useAuth()
   const router = useRouter()
   const supabase = createBrowserSupabaseClient()
-  // NotificationsProvider removed - clearPendingForGroup disabled
+  // No pending-requests dot to clear (admins get a toast: JoinRequestNotices)
   const clearPendingForGroup = () => {}
   
   // Use activeUserId for child accounts, fall back to user.id for main account
@@ -641,59 +642,7 @@ export default function GroupPage({ params }: { params: { id: string } }) {
 
   // User has a pending request
   if (userStatus === "pending") {
-    return (
-      <div className="container px-4 py-6 mx-auto max-w-md">
-        <div className="flex items-center mb-6">
-          <Button variant="ghost" size="icon" onClick={() => router.back()} className="mr-2">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="m15 18-6-6 6-6" />
-            </svg>
-            <span className="sr-only">Back</span>
-          </Button>
-          <h1 className="text-2xl font-bold">Pending Approval</h1>
-        </div>
-
-        <Card className="mb-6">
-          <CardContent className="p-6">
-            <div className="text-center mb-6">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="48"
-                height="48"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="mx-auto mb-4 text-yellow-500"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" x2="12" y1="8" y2="12" />
-                <line x1="12" x2="12.01" y1="16" y2="16" />
-              </svg>
-              <h2 className="text-xl font-bold mb-2">{group.name}</h2>
-              <p className="text-muted-foreground mb-4">
-                Your request to join this group is pending approval from the admin.
-              </p>
-              <Button variant="outline" onClick={() => router.push("/profile")}>
-                Return to Profile
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    )
+    return <JoinRequestPending groupName={group.name} onBack={() => router.push("/profile")} />
   }
 
   // User is an approved member

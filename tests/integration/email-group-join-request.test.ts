@@ -39,7 +39,7 @@ vi.mock('@/lib/transaction-emails', () => ({
     mockEmailStore.storeEmail({
       type: 'group_join_request',
       to: params.toEmail,
-      subject: `New Join Request for ${params.groupName}`,
+      subject: `${params.requesterName} wants to join ${params.groupName}`,
       html: '', // Mock HTML content
       metadata: {
         adminName: params.adminName,

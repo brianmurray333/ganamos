@@ -14,6 +14,7 @@
 
 import { useAnimatedList, type ListItemState } from "@/lib/use-animated-list"
 import { useEffect, useState } from "react"
+import { useJoinRequestOpens } from "@/lib/join-request-link"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/components/auth-provider"
 import { openSendSats, SATS_SENT_EVENT } from "@/components/send-sats-sheet"
@@ -161,6 +162,11 @@ export function FamilySheet({
     setSelected(null)
     openSendSats(m.username ? { to: m.username } : { recipientId: m.id })
   }
+
+  // Review on a family join-request toast: load the requests afresh
+  useJoinRequestOpens((t) => {
+    if (t.family && open) setReloadKey((k) => k + 1)
+  })
 
   // After a send, balances and activity change
   useEffect(() => {

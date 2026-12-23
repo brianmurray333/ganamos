@@ -510,40 +510,23 @@ export async function sendGroupJoinRequestEmail(params: {
 }) {
   const { toEmail, adminName, requesterName, groupName, groupId, date } = params
 
-  // Format date
-  const formattedDate = date.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-    timeZoneName: 'short'
-  })
-
-  // Get first name only
-  const firstName = adminName.split(' ')[0]
-
-  const safeRequesterName = escapeHtml(requesterName)
+  // Names are user-chosen: one line each in the subject, escaped in the HTML
+  const oneLine = (v: string) => String(v ?? '').replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const fullName = oneLine(requesterName) || 'Someone'
+  const group = oneLine(groupName) || 'your group'
+  const first = fullName.split(' ')[0]
+  const subject = `${fullName} wants to join ${group}`
 
   const html = renderEmail({
-    title: 'New Join Request',
-    preheader: `${requesterName} has requested to join ${groupName}.`,
-    greeting: escapeHtml(firstName),
-    paragraphs: [
-      `<strong>${safeRequesterName}</strong> has requested to join your group.`,
-      `<strong>${escapeHtml(groupName)}</strong>`,
-    ],
-    details: [
-      ['Requested By', safeRequesterName],
-      ['Date', formattedDate],
-    ],
-    button: { label: 'Review Request', href: `${EMAIL_BASE_URL}/groups/${groupId}` },
+    title: `${escapeHtml(first)} wants to join`,
+    preheader: subject,
+    paragraphs: [`<strong>${escapeHtml(fullName)}</strong> asked to join <strong>${escapeHtml(group)}</strong>.`],
+    button: { label: 'Review', href: `${EMAIL_BASE_URL}/groups/${groupId}` },
   })
 
   return await sendEmail(
     toEmail,
-    `New join request for ${groupName}`,
+    subject,
     html,
     {
       type: 'group_join_request',
