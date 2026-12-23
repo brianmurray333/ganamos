@@ -62,8 +62,8 @@ describe('group_members updates from a user session', () => {
     await client.from('group_members').update({ user_id: victimParent.id, role: 'admin', status: 'approved' } as any).eq('id', rowA!.id)
     await client.from('group_members').update({ user_id: victimKid.id, status: 'approved' } as any).eq('id', rowB!.id)
 
-    const link = await queryOne('SELECT 1 FROM connected_accounts WHERE primary_user_id = $1 AND connected_user_id = $2', [attacker.id, victimKid.id])
-    expect(link).toBeNull()
+    const links = await queryDB('SELECT 1 FROM connected_accounts WHERE primary_user_id = $1 AND connected_user_id = $2', [attacker.id, victimKid.id])
+    expect(links).toHaveLength(0)
     const rows = await queryDB<{ user_id: string }>('SELECT user_id FROM group_members WHERE group_id = $1', [familyId])
     expect(rows.map(r => r.user_id).sort()).toEqual([attacker.id, kidA.id, kidB.id].sort())
   })
