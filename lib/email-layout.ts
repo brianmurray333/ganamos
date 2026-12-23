@@ -83,6 +83,13 @@ export const GMAIL_DARK_MODE_CSS =
   "u + .body .gmail-blend-screen { background:#000000; mix-blend-mode:screen; }" +
   " u + .body .gmail-blend-difference { background:#000000; mix-blend-mode:difference; }"
 
+/** On phones the call-to-action button spans the full width */
+export const MOBILE_BUTTON_CSS =
+  "@media only screen and (max-width:600px) {" +
+  " .email-btn-table { width:100% !important; }" +
+  " .email-btn { display:block !important; text-align:center !important; }" +
+  " }"
+
 /** White text that stays white in Gmail's dark mode (needs GMAIL_DARK_MODE_CSS and body class="body") */
 export function whiteText(html: string): string {
   return `<span class="gmail-blend-screen" style="display:inline-block;"><span class="gmail-blend-difference" style="display:inline-block;color:#ffffff;">${html}</span></span>`
@@ -150,9 +157,9 @@ export function renderEmail(content: EmailContent): string {
 
   if (content.button) {
     parts.push(`
-      <table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 24px;">
-        <tr><td style="border-radius:10px;background:${theme.button};">
-          <a href="${content.button.href}" style="display:inline-block;padding:14px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;">${whiteText(content.button.label)}</a>
+      <table role="presentation" class="email-btn-table" cellpadding="0" cellspacing="0" style="margin:8px 0 24px;">
+        <tr><td align="center" style="border-radius:10px;background:${theme.button};">
+          <a href="${content.button.href}" class="email-btn" style="display:inline-block;padding:14px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px;">${whiteText(content.button.label)}</a>
         </td></tr>
       </table>`)
   }
@@ -170,7 +177,7 @@ export function renderEmail(content: EmailContent): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light">
   <title>${escapeHtml(content.title)}</title>
-  <style>${GMAIL_DARK_MODE_CSS}</style>
+  <style>${GMAIL_DARK_MODE_CSS} ${MOBILE_BUTTON_CSS}</style>
 </head>
 <body class="body" style="margin:0;padding:0;background:#f3f4f6;font-family:${FONT};">
   ${content.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(content.preheader)}</div>` : ""}
