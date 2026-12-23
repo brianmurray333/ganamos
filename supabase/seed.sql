@@ -677,3 +677,7 @@ REVOKE ALL ON FUNCTION public.is_group_member(UUID, UUID) FROM PUBLIC, anon, aut
 -- connected_accounts is written only by the server (see 20261108010000);
 -- undo the blanket GRANT above for it so local/CI match production.
 REVOKE INSERT, UPDATE ON connected_accounts FROM anon, authenticated;
+
+-- Game scores are written only by the server (see 20261223040000).
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.flappy_bird_game FROM anon, authenticated;
+REVOKE ALL ON FUNCTION public.flappy_bird_game_set_pet_name() FROM PUBLIC, anon, authenticated;

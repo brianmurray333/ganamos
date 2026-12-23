@@ -61,6 +61,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
         device_id,
         pet_name,
         pet_type,
+        pet_ref,
         devices (
           pet_name,
           pet_type
@@ -81,8 +82,8 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
         const { data, error } = await select().range(page * PAGE, page * PAGE + PAGE - 1);
         if (error) { scoresError = error; break; }
         for (const r of data || []) {
-          // A removed pet's scores have no device: each counts on its own
-          const key = r.device_id ? String(r.device_id) : `row:${r.id}`;
+          // A removed pet has no device any more: pet_ref still names it
+          const key = String(r.device_id ?? r.pet_ref ?? `row:${r.id}`);
           if (seen.has(key)) continue;
           seen.add(key);
           best.push(r);
@@ -134,7 +135,8 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=60',
+          // Short, so a new high score shows up on the site within about 30 s
+          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=30',
         },
       }
     );

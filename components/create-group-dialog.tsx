@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
+import { useAuth } from "@/components/auth-provider"
 import { toast } from "@/components/ui/toast"
 import { v4 as uuidv4 } from "@/lib/uuid"
 import type { Group } from "@/lib/types"
@@ -29,8 +30,16 @@ export function CreateGroupDialog({ open, onOpenChange, userId, onSuccess }: Cre
   const [createdGroup, setCreatedGroup] = useState<Group | null>(null)
   const supabase = createBrowserSupabaseClient()
 
+  const { isConnectedAccount } = useAuth()
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+
+    // Kids don't create groups (the buttons are hidden while viewing as one)
+    if (isConnectedAccount) {
+      toast.error("Switch to your account to create a group")
+      return
+    }
 
     if (!name.trim()) {
       toast.error("Group name required", {

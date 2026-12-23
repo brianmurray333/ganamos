@@ -11,18 +11,36 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { seedUser, seedConnectedAccount, queryOne, queryDB } from './helpers/test-isolation'
 import { getServiceClient } from './helpers/db-client'
 
-const state = vi.hoisted(() => ({ userId: null as string | null }))
+const state = vi.hoisted(() => ({
+  userId: null as string | null,
+  // atOnce(): told when a call has read its session
+  onGetUser: null as null | (() => void),
+  // atOnce(): holds each credit_deposit_checked call until all have arrived
+  rpcGate: null as null | (() => Promise<void>),
+}))
 
 vi.mock('@/lib/supabase', async () => {
   const { getServiceClient } = await import('./helpers/db-client')
   return {
     createServerSupabaseClient: vi.fn((opts?: { supabaseKey?: string }) => {
       const service = getServiceClient()
-      if (opts?.supabaseKey) return service
+      if (opts?.supabaseKey) {
+        // The admin client, with atOnce()'s gate in front of the crediting step
+        const admin = Object.create(service)
+        admin.rpc = (fn: string, ...args: any[]) =>
+          state.rpcGate && fn === 'credit_deposit_checked'
+            ? state.rpcGate().then(() => (service.rpc as any)(fn, ...args))
+            : (service.rpc as any)(fn, ...args)
+        return admin
+      }
       // The cookie client: only its verified user matters to these actions
       const c = Object.create(service)
       c.auth = {
-        getUser: async () => ({ data: { user: state.userId ? { id: state.userId } : null }, error: null }),
+        getUser: async () => {
+          const id = state.userId
+          state.onGetUser?.()
+          return { data: { user: id ? { id } : null }, error: null }
+        },
         getSession: async () => { throw new Error('getSession must not be used') },
       }
       return c
@@ -63,9 +81,51 @@ async function kidInvoice(parentId: string, kidId: string, amount = 1000) {
   return rHash
 }
 
+/**
+ * Several deposit checks whose crediting steps (credit_deposit_checked) reach
+ * the database at the same moment, each as its own signed-in user.
+ *
+ * The calls start one at a time: each waits until the one before has read its
+ * session. Started together, vitest can hand one of them the real next/headers
+ * instead of the mock (its module mocker shares one import stack between
+ * concurrent dynamic import()s of the same module), and that call fails closed
+ * as "Not authenticated" before it reaches the database. Then they are held at
+ * credit_deposit_checked until all have arrived, and let go together.
+ * Returns the results and whether all of them did arrive at the gate.
+ */
+async function atOnce(calls: Array<{ userId: string; rHash: string }>) {
+  let arrived = 0
+  let release!: () => void
+  const gate = new Promise<void>(r => { release = r })
+  // A call that never gets there must not hang the test: its result shows why
+  const timer = setTimeout(release, 5000)
+  state.rpcGate = () => {
+    if (++arrived === calls.length) release()
+    return gate
+  }
+  try {
+    const pending: Promise<any>[] = []
+    for (const c of calls) {
+      state.userId = c.userId
+      const signedIn = new Promise<void>(r => { state.onGetUser = r })
+      const p = checkDepositStatus(c.rHash)
+      pending.push(p)
+      await Promise.race([signedIn, p])
+    }
+    const results: any[] = await Promise.all(pending)
+    return { results, allAtGate: arrived === calls.length }
+  } finally {
+    clearTimeout(timer)
+    state.rpcGate = null
+    state.onGetUser = null
+  }
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   state.userId = null
+  state.onGetUser = null
+  state.rpcGate = null
 })
 
 describe('deposits while viewing as a kid (real database)', () => {
@@ -93,11 +153,16 @@ describe('deposits while viewing as a kid (real database)', () => {
     const rHash = await kidInvoice(parent.id, kid.id)
     paid(1000)
 
-    state.userId = parent.id
-    const a = checkDepositStatus(rHash)
-    state.userId = other.id
-    const b = checkDepositStatus(rHash)
-    await Promise.all([a, b])
+    const { results, allAtGate } = await atOnce([
+      { userId: parent.id, rHash },
+      { userId: other.id, rHash },
+    ])
+    expect(allAtGate).toBe(true)
+    // Both are told it's received; only one of them credited it
+    expect(results).toEqual(expect.arrayContaining([
+      { success: true, settled: true, amount: 1000, newBalance: 1200 },
+      { success: true, settled: true, amount: 1000, newBalance: null },
+    ]))
 
     expect(await balance(kid.id)).toBe(1200)
     expect(await balance(parent.id)).toBe(5000)
@@ -218,11 +283,23 @@ describe('deposits while viewing as a kid (real database)', () => {
     const a = await kidInvoice(parent.id, kid.id)
     const b = await kidInvoice(parent.id, kid.id)
     paid(1000)
-    state.userId = parent.id
-    const results: any[] = await Promise.all([checkDepositStatus(a), checkDepositStatus(b)])
-    expect(results.filter(r => r.success && r.settled)).toHaveLength(1)
-    expect(results.filter(r => r.blocked)).toHaveLength(1)
+    const { results, allAtGate } = await atOnce([
+      { userId: parent.id, rHash: a },
+      { userId: parent.id, rHash: b },
+    ])
+    // Both crediting steps were in the database together
+    expect(allAtGate).toBe(true)
+    // One is received; the other is "blocked", not received and not an error
+    const won = results.findIndex(r => r.success && r.settled)
+    expect(won).toBeGreaterThanOrEqual(0)
+    expect(results[won]).toEqual({ success: true, settled: true, amount: 1000, newBalance: 39_500 })
+    expect(results[1 - won]).toMatchObject({ success: false, settled: false, blocked: true })
     expect(await balance(kid.id)).toBe(39_500)
+    // The winner's deposit is completed; the other is not credited and stays
+    // pending, held back by the cap
+    const tx = async (h: string) => (await queryOne<any>('SELECT status, held_reason FROM transactions WHERE r_hash_str = $1', [h]))!
+    expect(await tx([a, b][won])).toMatchObject({ status: 'completed' })
+    expect(await tx([a, b][1 - won])).toEqual({ status: 'pending', held_reason: 'balance_cap' })
   })
 
   it('credit_deposit_checked is server-only', async () => {

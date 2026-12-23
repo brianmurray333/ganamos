@@ -574,6 +574,8 @@ export interface Database {
           /** The pet's name and kind when it scored (set by a trigger) */
           pet_name: string | null
           pet_type: string | null
+          /** The pet's id, kept after device_id goes null (set by a trigger) */
+          pet_ref: string | null
         }
         Insert: {
           id?: string

@@ -945,7 +945,8 @@ export default function ProfilePage() {
         open={profileSheet === "groups"}
         onOpenChange={(o) => setProfileSheet(o ? "groups" : null)}
         userId={targetUserId || null}
-        onCreate={() => {
+        // Kids don't create groups: no button while viewing as one
+        onCreate={isConnectedAccount ? undefined : () => {
           createFromGroupsRef.current = true;
           setProfileSheet(null);
           setShowCreateGroupDialog(true);
