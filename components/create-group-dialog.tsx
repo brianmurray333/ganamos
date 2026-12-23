@@ -13,7 +13,8 @@ import { useAuth } from "@/components/auth-provider"
 import { toast } from "@/components/ui/toast"
 import { v4 as uuidv4 } from "@/lib/uuid"
 import type { Group } from "@/lib/types"
-import { Share2 } from "lucide-react"
+import { Share } from "lucide-react"
+import { CopyField } from "@/components/copy-field"
 
 interface CreateGroupDialogProps {
   open: boolean
@@ -133,32 +134,6 @@ export function CreateGroupDialog({ open, onOpenChange, userId, onSuccess }: Cre
   const inviteUrl = createdGroup?.invite_code 
     ? `https://www.ganamos.earth/groups/join/${createdGroup.invite_code}`
     : ""
-
-  const handleCopyLink = async () => {
-    if (inviteUrl) {
-      try {
-        await navigator.clipboard.writeText(inviteUrl)
-        toast.success("Copied to clipboard", {
-          description: "Invite link copied",
-        })
-      } catch (error) {
-        console.error("Failed to copy:", error)
-      }
-    }
-  }
-
-  const handleCopyCode = async () => {
-    if (createdGroup?.group_code) {
-      try {
-        await navigator.clipboard.writeText(createdGroup.group_code)
-        toast.success("Copied to clipboard", {
-          description: "Group code copied",
-        })
-      } catch (error) {
-        console.error("Failed to copy:", error)
-      }
-    }
-  }
 
   const handleShareLink = async () => {
     const shareText = `Join my group "${createdGroup?.name}" on Ganamos!\n\nUse invite link: ${inviteUrl}\n\nOr enter code: ${createdGroup?.group_code}`
@@ -335,23 +310,22 @@ export function CreateGroupDialog({ open, onOpenChange, userId, onSuccess }: Cre
                   </svg>
                   Invite Link
                 </p>
-                <div className="flex items-center space-x-2">
-                  <button
+                <div className="flex items-center gap-2">
+                  <CopyField
+                    value={inviteUrl}
+                    label="Copy invite link"
+                    valueClassName="font-mono text-sm"
+                  />
+                  <Button
                     type="button"
-                    onClick={handleCopyLink}
-                    className="flex-1 h-10 bg-gray-50 dark:bg-gray-800 rounded-md px-3 text-left text-sm font-mono truncate hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors cursor-pointer border border-transparent hover:border-gray-200 dark:hover:border-gray-600"
-                  >
-                    {inviteUrl}
-                  </button>
-                  <Button 
-                    type="button"
-                    variant="outline" 
-                    size="icon" 
-                    className="h-10 w-10 shrink-0" 
+                    variant="outline"
+                    size="icon"
+                    className="h-11 w-11 shrink-0"
                     onClick={handleShareLink}
                     title="Share link"
+                    aria-label="Share link"
                   >
-                    <Share2 className="h-4 w-4" />
+                    <Share className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 </div>
               </div>
@@ -377,35 +351,35 @@ export function CreateGroupDialog({ open, onOpenChange, userId, onSuccess }: Cre
                   </svg>
                   Group Code
                 </p>
-                <div className="flex items-center space-x-2">
-                  <button
+                <div className="flex items-center gap-2">
+                  <CopyField
+                    value={createdGroup?.group_code ?? ""}
+                    label="Copy group code"
+                    className="pl-11"
+                    valueClassName="text-center font-mono text-xl font-bold tracking-widest"
+                  />
+                  <Button
                     type="button"
-                    onClick={handleCopyCode}
-                    className="flex-1 h-10 bg-gray-50 dark:bg-gray-800 rounded-md flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors cursor-pointer border border-transparent hover:border-gray-200 dark:hover:border-gray-600"
-                  >
-                    <span className="font-mono text-xl font-bold tracking-widest">
-                      {createdGroup?.group_code}
-                    </span>
-                  </button>
-                  <Button 
-                    type="button"
-                    variant="outline" 
-                    size="icon" 
-                    className="h-10 w-10 shrink-0" 
+                    variant="outline"
+                    size="icon"
+                    className="h-11 w-11 shrink-0"
                     onClick={handleShareCode}
                     title="Share code"
+                    aria-label="Share code"
                   >
-                    <Share2 className="h-4 w-4" />
+                    <Share className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 </div>
               </div>
             </div>
 
-            {/* Continue Button - matches Start button styling */}
-            <Button 
+            {/* Secondary style: the share buttons above are what matters here */}
+            <Button
               type="button"
+              size="xl"
+              variant="outline"
               onClick={handleContinue}
-              className="w-full h-12 bg-green-600 hover:bg-green-700 text-white text-lg font-semibold"
+              className="w-full"
             >
               Continue
             </Button>
