@@ -10,7 +10,8 @@ import { SheetHeader } from "./sheet-header"
 /**
  * The user's groups as a bottom sheet on the profile: find one by code, the
  * list (tap a group to open its sheet) and "Create group" docked at the
- * bottom, always in reach as the list grows.
+ * bottom, always in reach as the list grows. No "Create group" while viewing
+ * as a kid (onCreate left out): kids don't create groups.
  */
 export function GroupsSheet({
   open,
@@ -24,7 +25,7 @@ export function GroupsSheet({
   open: boolean
   onOpenChange: (open: boolean) => void
   userId: string | null
-  onCreate: () => void
+  onCreate?: () => void
   onFind: () => void
   onSelect: (group: Group) => void
   /** Changes when a group was created, renamed, left or deleted */
@@ -49,11 +50,13 @@ export function GroupsSheet({
           {open && userId && <GroupsList key={refreshKey} userId={userId} onSelect={onSelect} />}
         </div>
         {/* Docked: always in reach, whatever the list's length */}
-        <div className="shrink-0 bg-background px-5 pb-phi-2 pt-phi-3">
-          <Button size="xl" variant="outline" className="w-full" onClick={onCreate}>
-            Create group
-          </Button>
-        </div>
+        {onCreate && (
+          <div className="shrink-0 bg-background px-5 pb-phi-2 pt-phi-3">
+            <Button size="xl" variant="outline" className="w-full" onClick={onCreate}>
+              Create group
+            </Button>
+          </div>
+        )}
       </BottomSheetContent>
     </BottomSheet>
   )
