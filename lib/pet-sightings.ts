@@ -116,14 +116,20 @@ export async function wasPairingCodeSeenRecently(
 }
 
 /*
- * "Someone opened this pet's QR link" (/pet/CODE): a third namespace in the
+ * "Someone has this pet's setup open" (/pet/CODE): a third namespace in the
  * same table (`pet-scan:`). The pet's next 404 says `scanned: true`, and it
  * swaps its QR code for a rocking egg while the grown-up finishes setup.
  * It reveals nothing but that, and only to whoever already has the code.
+ *
+ * The mark is short-lived: the open setup sheet refreshes it every
+ * PAIRING_SCAN_HEARTBEAT_SECONDS and clears it when it closes, so a parent
+ * who backs out leaves the pet showing its QR again within one check-in.
  */
 
-/** A scan counts while setup is likely still going on. */
-export const PAIRING_SCAN_WINDOW_SECONDS = 600
+/** A scan counts this long after its last refresh. */
+export const PAIRING_SCAN_WINDOW_SECONDS = 45
+/** How often an open setup sheet refreshes its scan (well inside the window). */
+export { PAIRING_SCAN_HEARTBEAT_SECONDS } from "./pet-scan-timing"
 
 export function hashPairingScan(code: string, key = process.env.SUPABASE_SECRET_API_KEY || ""): string | null {
   const clean = normalizePairingCode(code)
@@ -142,7 +148,18 @@ export async function recordPairingCodeScanned(admin: SupabaseClient, code: stri
   }
 }
 
-/** True if this pet's QR link was opened within the window. Never throws. */
+/** Setup was closed: the pet goes back to its QR code. Never throws. */
+export async function clearPairingCodeScanned(admin: SupabaseClient, code: string | null): Promise<void> {
+  const scanHash = code ? hashPairingScan(code) : null
+  if (!scanHash) return
+  try {
+    await admin.from("pet_sightings").delete().eq("ip_hash", scanHash)
+  } catch (error) {
+    console.error("[pet-sightings] scan clear failed:", error)
+  }
+}
+
+/** True if this pet's setup was open within the window. Never throws. */
 export async function wasPairingCodeScannedRecently(
   admin: SupabaseClient,
   code: string | null,

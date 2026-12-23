@@ -39,7 +39,12 @@ function mockFetch(responses: Record<string, { status?: number; body: any }>) {
   }) as any
 }
 
+// What the sheet asked for, leaving out the family lookup and the "setting
+// up" heartbeat to the pet (tested on their own)
+const actions = () => calls.filter((c) => !c.url.startsWith('/api/family') && c.url !== '/api/device/scanned')
+
 beforeEach(() => {
+  localStorage.clear()
   window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as any
   push.mockReset()
   auth.current.activeUserId = null
@@ -71,7 +76,7 @@ describe('PetSetupSheet from the pet QR code', () => {
     await nameAndHatch('Mochi')
 
     await screen.findByText('Mochi hatched!')
-    expect(calls.map((c) => c.url).filter((u) => u !== '/api/family')).toEqual(['/api/child-account', '/api/device/register'])
+    expect(actions().map((c) => c.url)).toEqual(['/api/child-account', '/api/device/register'])
     expect(calls.find((c) => c.url.includes('register'))?.body).toMatchObject({ deviceCode: 'AB12CD', petName: 'Mochi', petType: 'cat', targetUserId: 'kid-9' })
     expect(onPaired).toHaveBeenCalled()
 
@@ -91,7 +96,7 @@ describe('PetSetupSheet from the pet QR code', () => {
 
     await screen.findByText('Pip hatched!')
     // (plus a look at whether Marlowe has a pet already)
-    expect(calls.map((c) => c.url).filter((u) => u !== '/api/family' && !u.startsWith('/api/device/list'))).toEqual(['/api/device/register'])
+    expect(actions().map((c) => c.url).filter((u) => !u.startsWith('/api/device/list'))).toEqual(['/api/device/register'])
     expect(calls.find((c) => c.url.includes('register'))?.body.targetUserId).toBe('kid-2')
   })
 
@@ -117,8 +122,8 @@ describe('PetSetupSheet from the pet QR code', () => {
 
     expect(screen.queryByText("Who's this pet for?")).toBeNull()
     await nameAndHatch('Bo')
-    await waitFor(() => expect(calls.length).toBe(1))
-    expect(calls[0].body.targetUserId).toBe('kid-3')
+    await waitFor(() => expect(actions().length).toBe(1))
+    expect(actions()[0].body.targetUserId).toBe('kid-3')
   })
 
   it('starts on the kid the parent was viewing', async () => {
@@ -451,5 +456,110 @@ describe('PetSetupSheet: a pet that does not hatch', () => {
     expect(screen.getByRole('button', { name: /Give Ava a job/ })).toBeInTheDocument()
     clickButton('Done')
     expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+})
+
+describe('PetSetupSheet: getting to "Who\'s this pet for?" fast', () => {
+  it('asks the family only for roles (the light lookup)', async () => {
+    mockFetch({ '/api/family': { body: { success: true, family: { members: [] } } } })
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    await screen.findByRole('radio', { name: /My kid/ })
+    expect(calls.filter((c) => c.url.startsWith('/api/family')).map((c) => c.url)).toEqual(['/api/family?only=roles'])
+  })
+
+  it("shows the list at once from last time's family, before the family answers", async () => {
+    localStorage.setItem('ganamos_family_parents_parent-1', JSON.stringify(['annie']))
+    auth.current.connectedAccounts = [
+      { id: 'annie', name: 'Annie' },
+      { id: 'kid-b', name: 'Brynn' },
+    ]
+    global.fetch = vi.fn((url: any) =>
+      String(url).includes('/api/family')
+        ? (new Promise(() => {}) as any) // never answers
+        : (Promise.resolve({ ok: true, status: 200, json: async () => ({}) }) as any),
+    ) as any
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    const radios = screen.getAllByRole('radio').map((r) => r.textContent)
+    expect(radios).toEqual(['Brynn', 'Another kid', 'Me', 'Annie'])
+  })
+
+  it("remembers the family's parents for next time", async () => {
+    mockFetch({ '/api/family': { body: { success: true, family: { members: [{ id: 'annie', role: 'parent' }, { id: 'kid-b', role: 'kid' }] } } } })
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    await screen.findByRole('radio', { name: /Me/ })
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('ganamos_family_parents_parent-1')!)).toEqual(['annie']))
+  })
+
+  it("waits for the linked accounts too, so a kid isn't missing from the list", async () => {
+    ;(auth.current as any).connectedAccountsLoaded = false
+    mockFetch({ '/api/family': { body: { success: true, family: { members: [] } } } })
+    const { rerender } = render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByRole('radio')).toBeNull()
+    expect(screen.queryByText(/Kid already on Ganamos/)).toBeNull()
+    ;(auth.current as any).connectedAccountsLoaded = true
+    auth.current.connectedAccounts = [{ id: 'kid-b', name: 'Brynn' }]
+    rerender(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    await screen.findByRole('radio', { name: /Brynn/ })
+    delete (auth.current as any).connectedAccountsLoaded
+  })
+})
+
+describe("PetSetupSheet: the kid's name field", () => {
+  it("isn't focused on its own; tapping My kid focuses it, right under My kid", async () => {
+    mockFetch({ '/api/family': { body: { success: true, family: { members: [] } } } })
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    // No kids: My kid starts picked, and its field shows, but no keyboard yet
+    await waitFor(() => expect(screen.getByRole('radio', { name: /My kid/ })).toHaveAttribute('aria-checked', 'true'))
+    const field = screen.getByLabelText("Your kid's first name")
+    expect(document.activeElement).not.toBe(field)
+    // Under "My kid" and above "Me", not below the whole list
+    const myKid = screen.getByRole('radio', { name: /My kid/ })
+    const me = screen.getByRole('radio', { name: /^Me/ })
+    expect(myKid.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(field.compareDocumentPosition(me) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // No contact-card AutoFill (iOS keys it off "name" and autocomplete)
+    expect(field).toHaveAttribute('autocomplete', 'off')
+    expect(field.getAttribute('name')).not.toMatch(/name/i)
+    expect(field.id).not.toMatch(/name/i)
+
+    fireEvent.click(me)
+    expect(screen.queryByLabelText("Your kid's first name")).toBeNull()
+    fireEvent.click(myKid)
+    expect(document.activeElement).toBe(screen.getByLabelText("Your kid's first name"))
+  })
+
+  it('Enter with a name goes on', async () => {
+    mockFetch({ '/api/family': { body: { success: true, family: { members: [] } } } })
+    render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="AB12CD" onPaired={vi.fn()} />)
+    const field = await screen.findByLabelText("Your kid's first name")
+    fireEvent.change(field, { target: { value: 'Katie' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(await screen.findByText('Choose your pet')).toBeInTheDocument()
+  })
+})
+
+describe('PetSetupSheet: the pet shows its egg only while setup is open', () => {
+  it('marks the code while open and clears it on close', async () => {
+    mockFetch({ '/api/family': { body: { success: true, family: { members: [] } } } })
+    const beacons: any[] = []
+    ;(navigator as any).sendBeacon = vi.fn((_u: string, b: Blob) => {
+      beacons.push(b)
+      return true
+    })
+    const { rerender } = render(<PetSetupSheet open onOpenChange={vi.fn()} pairCode="ab12cd" onPaired={vi.fn()} />)
+    await waitFor(() => expect(calls.find((c) => c.url === '/api/device/scanned')?.body).toEqual({ code: 'AB12CD', open: true }))
+    rerender(<PetSetupSheet open={false} onOpenChange={vi.fn()} pairCode="ab12cd" onPaired={vi.fn()} />)
+    expect(beacons).toHaveLength(1)
+    const text = await new Promise<string>((r) => { const fr = new FileReader(); fr.onload = () => r(String(fr.result)); fr.readAsText(beacons[0]) })
+    expect(JSON.parse(text)).toEqual({ code: 'AB12CD', open: false })
+    delete (navigator as any).sendBeacon
+  })
+
+  it('without a code from the pet, sends nothing', async () => {
+    mockFetch({})
+    render(<PetSetupSheet open onOpenChange={vi.fn()} onPaired={vi.fn()} />)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(calls.some((c) => c.url === '/api/device/scanned')).toBe(false)
   })
 })
