@@ -247,6 +247,21 @@ export default function NewPostPage() {
     fetchFamilyMembers()
   }, [user, supabase, step])
 
+  // ?for=<kidId> (the "Post a job" button on a "<kid> wants more jobs"
+  // notice): pre-pick that kid, but only if they're in this parent's own
+  // family list, and only once, so the parent can still change it
+  const forKidApplied = useRef(false)
+  useEffect(() => {
+    if (forKidApplied.current || !familyMembers.length || restoredDraft) return
+    forKidApplied.current = true
+    const forKid = new URLSearchParams(window.location.search).get("for")
+    const kid = forKid ? familyMembers.find((m) => m.id === forKid) : null
+    if (!kid) return
+    setAssignedTo(kid.id)
+    setAssignedToProfile(kid)
+    setSelectedGroupId(null)
+  }, [familyMembers, restoredDraft])
+
   // Close the username search the same way from every path (X, drag, Escape, outside tap)
   const closeUsernameSearch = () => {
     setShowUsernameSearch(false)

@@ -9,6 +9,7 @@ import { DesktopHeader } from "@/components/desktop-header"
 import { MainContent } from "@/components/main-content"
 import { ViewingAsBanner } from "@/components/viewing-as-banner"
 import { AuthProvider } from "@/components/auth-provider"
+import { JobAskNotices } from "@/components/job-ask-notices"
 import { SendSatsSheetHost } from "@/components/send-sats-sheet"
 import { ReceiveSatsSheetHost } from "@/components/receive-sats-sheet"
 import { DonationModalProvider } from "@/components/donation-modal-provider"
@@ -143,6 +144,8 @@ export default function RootLayout({
                   <ReceiveSatsSheetHost />
                 </PendingReviewsProvider>
                 <Toaster />
+                {/* "<Kid> wants more jobs" toasts for parents, on any page */}
+                <JobAskNotices />
               </ConditionalThemeProvider>
             </DonationModalProvider>
           </DashboardCacheProvider>
