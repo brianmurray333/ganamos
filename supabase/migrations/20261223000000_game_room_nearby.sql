@@ -150,7 +150,8 @@ BEGIN
        AND r.host_device_id <> p_device
        AND (SELECT COUNT(*) FROM game_room_players WHERE room_id = r.id AND status = 'joined') < r.max_players
        AND (game_room_can_see(d.user_id, r.host_user_id) OR r.id = v_nearby)
-     ORDER BY r.created_at DESC
+     -- The room proven nearby always gets a slot, ahead of newer family rooms
+     ORDER BY (r.id = v_nearby) DESC NULLS LAST, r.created_at DESC
      LIMIT 10
   ) s;
   RETURN jsonb_build_object('rooms', v_out, 'balance', COALESCE(v_balance, 0));
