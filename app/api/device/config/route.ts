@@ -14,6 +14,7 @@ import { bestFirmwareOffer, firmwareReleasesAbove } from "@/lib/firmware"
 import { PET_ECONOMY } from "@/lib/pet-economy"
 import { listOpenJobPosts } from "@/lib/device-jobs"
 import { currentMonthlyItem } from "@/lib/pet-shop/catalog"
+import { releasedNewGames } from "@/lib/game-types"
 
 // Force dynamic rendering and disable caching
 export const dynamic = 'force-dynamic'
@@ -636,6 +637,10 @@ export async function GET(request: NextRequest) {
         .catch(() => undefined),
       // This month's new shop item (the pet sparkles Shop and shows an alert)
       shopNew: currentMonthlyItem()?.id ?? null,
+      // The new games (pong, satfighter) the pet may show on its game menu,
+      // from the release switch in lib/game-types.ts. The original games
+      // (flappy, pickleball, satcatcher) are always on and never listed here.
+      releasedGames: releasedNewGames(),
     }
     
     // Always send rejection fields - empty strings when no rejection to clear Arduino's cached state

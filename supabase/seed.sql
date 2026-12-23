@@ -686,3 +686,6 @@ REVOKE ALL ON FUNCTION public.flappy_bird_game_set_pet_name() FROM PUBLIC, anon,
 REVOKE UPDATE ON public.group_members FROM anon, authenticated;
 GRANT UPDATE (role, updated_at) ON public.group_members TO authenticated;
 REVOKE ALL ON FUNCTION public.ganamos_guard_member_update() FROM PUBLIC, anon, authenticated;
+
+-- Group invites are server-only (see 20261223060000).
+REVOKE ALL ON public.group_invites FROM PUBLIC, anon, authenticated;

@@ -542,6 +542,35 @@ export async function sendGroupJoinRequestEmail(params: {
 }
 
 /**
+ * Tell someone a group admin invited them to a group. The button opens their
+ * groups in the app, where they accept or decline.
+ */
+export async function sendGroupInviteEmail(params: {
+  toEmail: string
+  inviteeName: string
+  inviterName: string
+  groupName: string
+  groupId: string
+}) {
+  const { toEmail, inviteeName, inviterName, groupName, groupId } = params
+  const inviter = (inviterName || 'Someone').trim().split(' ')[0] || 'Someone'
+  const line = `${inviter} invited you to ${groupName}`
+
+  const html = renderEmail({
+    title: 'Group invite',
+    preheader: line,
+    greeting: escapeHtml((inviteeName || '').trim().split(' ')[0] || 'there'),
+    paragraphs: [`<strong>${escapeHtml(inviter)}</strong> invited you to <strong>${escapeHtml(groupName)}</strong>.`],
+    button: { label: 'Join', href: `${EMAIL_BASE_URL}/profile?sheet=groups` },
+  })
+
+  return await sendEmail(toEmail, line, html, {
+    type: 'group_invite',
+    metadata: { inviterName, groupName, groupId },
+  })
+}
+
+/**
  * Send email confirmation to user when they request to join a group
  */
 export async function sendGroupJoinRequestConfirmationEmail(params: {

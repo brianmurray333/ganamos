@@ -27,7 +27,7 @@ interface LeaderboardResponse {
  * Includes caching with 5-minute revalidation for performance.
  *
  * Query:
- * - game: flappy (default), pickleball or satcatcher
+ * - game: flappy (default), pickleball, satcatcher, pong or satfighter (released or not)
  * - best=1: one entry per pet (its best score), top 10
  * 
  * Returns:

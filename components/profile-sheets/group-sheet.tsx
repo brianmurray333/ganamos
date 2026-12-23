@@ -2,8 +2,8 @@
 
 /**
  * One group as a bottom sheet, laid out like the Family sheet, in three tabs:
- * - Members: the members (+ Add shares the invite link) and requests to join
- *   for admins. Tap a member for their card: send sats, and for an admin,
+ * - Members: the members, and for admins requests to join and open invites.
+ *   + Add (admins, not while viewing as a kid) opens AddMembersSheet. Tap a member for their card: send sats, and for an admin,
  *   make them an admin or remove them.
  * - Activity: the group's jobs.
  * - Settings: the description (the creator edits it) and the group's
@@ -28,6 +28,7 @@ import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { formatSatsValue, formatShortAgo } from "@/lib/utils"
 import { SheetHeader } from "./sheet-header"
 import { ActionRow, ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
+import { AddMembersSheet, type AddPerson } from "./add-members-sheet"
 import { useJoinRequestOpens } from "@/lib/join-request-link"
 
 type Member = { rowId: string; userId: string; role: string; name: string | null; username: string | null; avatarUrl: string | null }
@@ -67,7 +68,7 @@ export function GroupSheet({
   onFamily?: () => void
 }) {
   const router = useRouter()
-  const { user, activeUserId } = useAuth()
+  const { user, activeUserId, isConnectedAccount } = useAuth()
   const supabase = createBrowserSupabaseClient()
   const me = activeUserId || user?.id
 
@@ -85,6 +86,8 @@ export function GroupSheet({
   const [busy, setBusy] = useState(false)
   const [tab, setTab] = useState<"members" | "activity" | "settings">("members")
   const [description, setDescription] = useState("")
+  const [addOpen, setAddOpen] = useState(false)
+  const [invited, setInvited] = useState<AddPerson[]>([])
 
   useEffect(() => {
     if (!open || !groupId || !me) return
@@ -140,8 +143,13 @@ export function GroupSheet({
           .eq("group_id", groupId)
           .eq("status", "pending")
         if (!cancelled) setPending(((data as any[]) || []).map(toMember))
+        // Open invites (server-only table)
+        const res = await fetch(`/api/groups/add-member?groupId=${encodeURIComponent(groupId)}`).catch(() => null)
+        const body = res?.ok ? await res.json().catch(() => null) : null
+        if (!cancelled) setInvited(body?.invited || [])
       } else {
         setPending([])
+        setInvited([])
       }
       setState("ready")
     })().catch(() => !cancelled && setState("error"))
@@ -159,6 +167,8 @@ export function GroupSheet({
   }, [groupId])
 
   const isAdmin = myRole === "admin"
+  // Kids don't add people: never while viewing as one
+  const canAdd = isAdmin && !isConnectedAccount && (!activeUserId || activeUserId === user?.id)
 
   // Requests to join stay current while an admin has Members open
   const pendingFor = useRef<string | null>(null)
@@ -258,6 +268,16 @@ export function GroupSheet({
       if (error) throw error
     }, `${firstName(m.name)} was removed`)
 
+  const cancelInvite = (p: AddPerson) =>
+    run(async () => {
+      const res = await fetch(
+        `/api/groups/add-member?groupId=${encodeURIComponent(groupId!)}&userId=${encodeURIComponent(p.id)}`,
+        { method: "DELETE" },
+      )
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error)
+    }, "Invite canceled")
+
   const rename = () =>
     run(async () => {
       const name = newName.trim()
@@ -351,7 +371,7 @@ export function GroupSheet({
             {state === "ready" && group && tab === "members" && (
               <>
                 <section className="space-y-phi-2">
-                  <SectionTitle title="Members" addLabel="Add a member" onAdd={isAdmin ? share : undefined} />
+                  <SectionTitle title="Members" addLabel="Add people" onAdd={canAdd ? () => setAddOpen(true) : undefined} />
                   <ListBlock>
                     {members.map((m) => (
                       <ListRow
@@ -389,6 +409,27 @@ export function GroupSheet({
                         }
                       />
                     ))}
+                    {canAdd &&
+                      invited.map((p) => (
+                        <ListRow
+                          key={`invite-${p.id}`}
+                          muted
+                          leading={<PersonAvatar name={p.name} url={p.avatarUrl} />}
+                          title={p.name || p.username}
+                          subtitle="Invited"
+                          trailing={
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => cancelInvite(p)}
+                              aria-label={`Cancel invite for ${p.name || p.username}`}
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted"
+                            >
+                              <X className="h-5 w-5" />
+                            </button>
+                          }
+                        />
+                      ))}
                   </ListBlock>
                 </section>
 
@@ -494,6 +535,16 @@ export function GroupSheet({
           </div>
         </BottomSheetContent>
       </BottomSheet>
+
+      {group && canAdd && (
+        <AddMembersSheet
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          groupId={group.id}
+          onShareLink={share}
+          onChanged={reload}
+        />
+      )}
 
       {/* One member's card */}
       <BottomSheet open={!!selected} onOpenChange={(o) => !busy && !o && setSelected(null)}>
