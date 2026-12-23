@@ -69,6 +69,33 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: true, family: null })
   }
 
+  // ?only=roles: just who's a parent and who's a kid (pet setup's "Who's this
+  // pet for?"), without the stats, activity and game time below. Same members
+  // and roles as the full answer, nothing more; fewer round trips.
+  if (url.searchParams.get("only") === "roles") {
+    const { data: rows } = await admin
+      .from("group_members")
+      .select("user_id, role, status")
+      .eq("group_id", familyId)
+      .eq("status", "approved")
+    const approvedRows = rows || []
+    if (!approvedRows.some((m: any) => m.user_id === viewerId)) {
+      return NextResponse.json({ success: false, error: "Not a member of this family" }, { status: 403 })
+    }
+    const ids = approvedRows.map((m: any) => m.user_id as string)
+    const { data: links } = await admin.from("connected_accounts").select("connected_user_id").in("primary_user_id", ids)
+    const kidSet = new Set((links || []).map((c: any) => c.connected_user_id as string))
+    return NextResponse.json({
+      success: true,
+      family: {
+        members: approvedRows.map((m: any) => ({
+          id: m.user_id,
+          role: m.role !== "admin" && kidSet.has(m.user_id) ? "kid" : "parent",
+        })),
+      },
+    })
+  }
+
   // Belt and braces: the viewer must be an approved member of this family
   const { data: me } = await admin
     .from("group_members")

@@ -13,6 +13,8 @@ import {
   recordPairingCodeScanned,
   wasPairingCodeScannedRecently,
   PAIRING_SCAN_WINDOW_SECONDS,
+  PAIRING_SCAN_HEARTBEAT_SECONDS,
+  clearPairingCodeScanned,
 } from "@/lib/pet-sightings"
 
 const KEY = "test-secret"
@@ -29,6 +31,12 @@ function fakeAdmin(rows: Array<{ ip_hash: string; last_seen: string }> = []) {
         else table.push(row)
         return { error: null }
       },
+      delete: () => ({
+        eq: async (col: "ip_hash", v: string) => {
+          for (let i = table.length - 1; i >= 0; i--) if (table[i][col] === v) table.splice(i, 1)
+          return { error: null }
+        },
+      }),
       select: () => {
         const filters: Array<(r: { ip_hash: string; last_seen: string }) => boolean> = []
         const q = {
@@ -117,5 +125,31 @@ describe("pet sightings", () => {
     expect(hashPairingScan("AB12CD", KEY)).not.toBe(hashPairingCode("AB12CD", KEY))
     const later = Date.now() + (PAIRING_SCAN_WINDOW_SECONDS + 5) * 1000
     expect(await wasPairingCodeScannedRecently(admin as any, "AB12CD", later)).toBe(false)
+  })
+
+  it("lets a scan lapse within a minute unless the open setup refreshes it", async () => {
+    // Short enough that a parent who backs out frees the pet quickly; the
+    // heartbeat stays well inside it so a slow request doesn't drop the egg
+    expect(PAIRING_SCAN_WINDOW_SECONDS).toBeLessThanOrEqual(60)
+    expect(PAIRING_SCAN_HEARTBEAT_SECONDS * 2).toBeLessThan(PAIRING_SCAN_WINDOW_SECONDS)
+    process.env.SUPABASE_SECRET_API_KEY = KEY
+    const admin = fakeAdmin()
+    await recordPairingCodeScanned(admin as any, "AB12CD")
+    const justInside = Date.now() + (PAIRING_SCAN_WINDOW_SECONDS - 5) * 1000
+    expect(await wasPairingCodeScannedRecently(admin as any, "AB12CD", justInside)).toBe(true)
+  })
+
+  it("clears a scan when setup closes, and only that code's scan", async () => {
+    process.env.SUPABASE_SECRET_API_KEY = KEY
+    const admin = fakeAdmin()
+    await recordPairingCodeSeen(admin as any, "AB12CD")
+    await recordPairingCodeScanned(admin as any, "AB12CD")
+    await recordPairingCodeScanned(admin as any, "ZZ99ZZ")
+    await clearPairingCodeScanned(admin as any, "ab12cd")
+    expect(await wasPairingCodeScannedRecently(admin as any, "AB12CD")).toBe(false)
+    expect(await wasPairingCodeScannedRecently(admin as any, "ZZ99ZZ")).toBe(true)
+    // The pet's own sighting (needed to pair) is untouched
+    expect(await wasPairingCodeSeenRecently(admin as any, "AB12CD")).toBe(true)
+    await clearPairingCodeScanned(admin as any, null) // no-op
   })
 })

@@ -68,3 +68,26 @@ describe('GET /api/family?as=', () => {
     expect((await get(`?as=${kid.id}`)).status).toBe(403)
   })
 })
+
+describe('GET /api/family?only=roles (pet setup)', () => {
+  it('says only who is a parent and who is a kid', async () => {
+    const { parent, kid } = await familyWithKid()
+    authState.userId = parent.id
+    const res = await get('?only=roles')
+    expect(res.status).toBe(200)
+    const { family } = await res.json()
+    expect(family.members).toEqual(
+      expect.arrayContaining([
+        { id: parent.id, role: 'parent' },
+        { id: kid.id, role: 'kid' },
+      ]),
+    )
+    expect(family.members).toHaveLength(2)
+    expect(family.inviteCode).toBeUndefined()
+  })
+
+  it('needs a signed-in user', async () => {
+    authState.userId = null
+    expect((await get('?only=roles')).status).toBe(401)
+  })
+})

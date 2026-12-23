@@ -146,6 +146,12 @@ function reviewsSummary(toReview: number, waiting: number) {
   );
 }
 
+/** The pet's code in a ?sheet=pet-setup&code= link, if it's a whole one */
+function petLinkCode(params: URLSearchParams): string | null {
+  const code = (params.get("code") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return code.length === 6 ? code : null;
+}
+
 export default function ProfilePage() {
   const { count: reviewCount, waiting: waitingReviews, openList: openReviews } = usePendingReviews();
   const {
@@ -223,7 +229,6 @@ export default function ProfilePage() {
   // means the pet's own Wi-Fi page sent the phone, so it's online already
   const [petSetupOpen, setPetSetupOpen] = useState(false);
   const [petSetupFromPet, setPetSetupFromPet] = useState(false);
-  const [petSetupCode, setPetSetupCode] = useState<string | undefined>(undefined);
   // The kid a parent was viewing as when they scanned the pet (/pet/CODE): picked first
   const [petSetupFor, setPetSetupFor] = useState<string | undefined>(undefined);
   // Bumped after pairing, so the pet shows straight away
@@ -235,11 +240,12 @@ export default function ProfilePage() {
     const sheet = params.get("sheet");
     if (params.get("pet") === "settings") {
       setShowPetSettings(true);
+    } else if (sheet === "pet-setup" && petLinkCode(params)) {
+      // An older link with the pet's own code: setup for a code runs on
+      // /pet/CODE now (it switches back from "viewing as" itself)
+      router.replace(`/pet/${petLinkCode(params)}`);
     } else if (sheet === "pet-setup") {
       setPetSetupFromPet(params.get("from") === "pet");
-      // The pet's own code, from the QR code on its screen (/pet/CODE)
-      const code = (params.get("code") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-      setPetSetupCode(code.length === 6 ? code : undefined);
       const forId = params.get("for") || "";
       setPetSetupFor(/^[0-9a-f-]{36}$/i.test(forId) ? forId : undefined);
       setPetSetupOpen(true);
@@ -262,6 +268,7 @@ export default function ProfilePage() {
     const open = () => setShowPetSettings(true);
     window.addEventListener("ganamos:open-pet-settings", open);
     return () => window.removeEventListener("ganamos:open-pet-settings", open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [isDevicesLoading, setIsDevicesLoading] = useState(true);
   const [isRemoveMode, setIsRemoveMode] = useState(false);
@@ -966,12 +973,10 @@ export default function ProfilePage() {
         onOpenChange={(o) => {
           setPetSetupOpen(o);
           if (!o) {
-            setPetSetupCode(undefined);
             setPetSetupFor(undefined);
           }
         }}
         fromPet={petSetupFromPet}
-        pairCode={petSetupCode}
         forUserId={petSetupFor}
         onPaired={() => {
           setDevicesKey((k) => k + 1);

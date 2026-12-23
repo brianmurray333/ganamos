@@ -45,6 +45,8 @@ type AuthContextType = {
   switchToAccount: (userId: string) => Promise<void>
   resetToMainAccount: () => Promise<void>
   connectedAccounts: Profile[]
+  /** connectedAccounts has loaded at least once for the signed-in user */
+  connectedAccountsLoaded: boolean
   fetchConnectedAccounts: () => Promise<void>
   mockLogin: () => Promise<void>
 }
@@ -107,6 +109,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [activeUserId, setActiveUserId] = useState<string | null>(null)
   const [isConnectedAccount, setIsConnectedAccount] = useState(false)
   const [connectedAccounts, setConnectedAccounts] = useState<Profile[]>([])
+  // The user whose connected accounts have loaded (pet setup waits for them)
+  const [connectedAccountsFor, setConnectedAccountsFor] = useState<string | null>(null)
   const [mainAccountProfile, setMainAccountProfile] = useState<Profile | null>(null)
   const [accountResolved, setAccountResolved] = useState(false)
   const [switchingToUserId, setSwitchingToUserId] = useState<string | null>(null)
@@ -442,6 +446,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.error('fetchConnectedAccounts catch:', error)
     } finally {
       fetchingConnectedAccounts.current = false
+      setConnectedAccountsFor(user.id)
     }
   }, [user, supabase])
 
@@ -1392,6 +1397,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         switchToAccount,
         resetToMainAccount,
         connectedAccounts,
+        connectedAccountsLoaded: !!user && connectedAccountsFor === user.id,
         fetchConnectedAccounts,
         mockLogin,
       }}

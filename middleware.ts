@@ -212,7 +212,10 @@ export async function middleware(req: NextRequest) {
       })
       // Redirect to login with return URL
       const redirectUrl = new URL("/auth/login", req.url)
-      redirectUrl.searchParams.set("redirect", path)
+      // Keep the query: a deep link like /profile?sheet=pet-setup&code=…
+      // must still open its sheet after sign-in (it used to land on a bare
+      // /profile). Sign-in only follows allow-listed paths (safeRedirectPath).
+      redirectUrl.searchParams.set("redirect", `${path}${req.nextUrl.search}`)
       return NextResponse.redirect(redirectUrl)
     }
 

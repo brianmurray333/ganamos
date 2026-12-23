@@ -12,6 +12,7 @@
  */
 
 import { useEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Check, ChevronLeft, Gamepad2, HandCoins, Loader2, Package, User, UserPlus, Wifi } from "lucide-react"
 import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -26,6 +27,7 @@ import { SATOSHI_PET_STORE_URL } from "@/lib/pet-order-constants"
 import { cn } from "@/lib/utils"
 import { FirstJobStep } from "@/components/first-job-step"
 import { SheetCornerButton, SheetHeader } from "./profile-sheets/sheet-header"
+import { usePetScanHeartbeat } from "@/lib/pet-scan-heartbeat"
 
 type Step = "intro" | "who" | "choose" | "name" | "pair" | "done" | "job"
 
@@ -75,6 +77,27 @@ const KID_AVATAR: Partial<Record<PetType, string>> = {
 const DEFAULT_KID_AVATAR = "/images/avatars/ghibli-5.png"
 
 const firstName = (name: string | null | undefined) => (name || "").trim().split(/\s+/)[0] || ""
+
+/** Last known parents in this user's family: "Who's this pet for?" shows at
+ * once on the next setup while the family reloads behind it */
+const parentsCacheKey = (userId: string) => `ganamos_family_parents_${userId}`
+function readCachedParents(userId: string | undefined): string[] | null {
+  if (!userId) return null
+  try {
+    const ids = JSON.parse(localStorage.getItem(parentsCacheKey(userId)) || "null")
+    return Array.isArray(ids) && ids.every((i) => typeof i === "string") ? ids : null
+  } catch {
+    return null
+  }
+}
+function cacheParents(userId: string | undefined, ids: string[]) {
+  if (!userId) return
+  try {
+    localStorage.setItem(parentsCacheKey(userId), JSON.stringify(ids))
+  } catch {
+    // private mode: no cache, just the usual wait
+  }
+}
 
 /**
  * The egg while the pet hatches on the device, then the pet coming out.
@@ -305,7 +328,7 @@ export function PetSetupSheet({
   /** A pet was paired: reload it on the profile */
   onPaired: () => void
 }) {
-  const { activeUserId, user, profile, accountResolved, connectedAccounts, fetchConnectedAccounts } = useAuth()
+  const { activeUserId, user, profile, accountResolved, connectedAccounts, connectedAccountsLoaded, fetchConnectedAccounts } = useAuth()
   // Acting as themselves, a parent says who the pet is for; viewing as a kid,
   // it's that kid's
   const asksWho = !activeUserId
@@ -326,6 +349,9 @@ export function PetSetupSheet({
   // the bottom with "Me". Who's a parent comes from the family (null until
   // it has loaded; [] if it couldn't).
   const [parentIds, setParentIds] = useState<string[] | null>(null)
+  // The list needs the linked accounts too (older callers don't say: loaded)
+  const accountsReady = connectedAccountsLoaded !== false
+  const listReady = parentIds !== null && accountsReady
   const linked = (connectedAccounts || []).filter((a) => a && a.id !== user?.id)
   const kids = linked.filter((a) => !parentIds?.includes(a.id))
   const otherParents = linked.filter((a) => parentIds?.includes(a.id))
@@ -378,26 +404,40 @@ export function PetSetupSheet({
   useEffect(() => {
     if (!open || !asksWho) return
     let live = true
-    setParentIds(null)
+    // Last time's answer shows the list at once; the fresh one replaces it
+    const cached = readCachedParents(user?.id)
+    setParentIds(cached)
     // A slow answer doesn't hold the list up for long
     const giveUp = setTimeout(() => live && setParentIds((p) => p ?? []), 4000)
-    fetch("/api/family", { cache: "no-store" })
+    // Only who's a parent: much lighter than the whole family page
+    fetch("/api/family?only=roles", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (!live) return
+        if (!json) {
+          setParentIds((p) => p ?? [])
+          return
+        }
         const members = (json?.family?.members || []) as Array<{ id: string; role: string }>
-        // Too late (the list already showed): keep it as it is
-        setParentIds((p) => p ?? members.filter((m) => m.role === "parent").map((m) => m.id))
+        const ids = members.filter((m) => m.role === "parent").map((m) => m.id)
+        cacheParents(user?.id, ids)
+        setParentIds(ids)
       })
-      .catch(() => live && setParentIds([]))
+      .catch(() => live && setParentIds((p) => p ?? []))
     return () => {
       live = false
       clearTimeout(giveUp)
     }
-  }, [open, asksWho])
+  }, [open, asksWho, user?.id])
+
+  // Dev only: how long until the parent can pick who it's for
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production" || !open || !asksWho || !listReady || typeof performance === "undefined") return
+    console.debug(`[pet-setup] "Who's this pet for?" ready ${Math.round(performance.now())} ms after navigation start`)
+  }, [open, asksWho, listReady])
 
   // Each kid's pet, once the kids are known
-  const kidIdsKey = parentIds === null ? null : kids.map((k) => k.id).join(",")
+  const kidIdsKey = !listReady ? null : kids.map((k) => k.id).join(",")
   useEffect(() => {
     if (!open || !asksWho || kidIdsKey === null) return
     const ids = kidIdsKey ? kidIdsKey.split(",") : []
@@ -440,11 +480,44 @@ export function PetSetupSheet({
   const defaultKey = defaultKid ? defaultKid.id : kids.length ? "none" : "new"
   useEffect(() => {
     // Only on this step: once they've moved on, who it's for is settled
-    if (!open || !asksWho || step !== "who" || pickedFor.current || parentIds === null) return
+    if (!open || !asksWho || step !== "who" || pickedFor.current || !listReady) return
     const kid = kids.find((k) => k.id === defaultKey)
     setOwner(kid ? { kind: "kid", id: kid.id, name: kid.name || kid.username || "" } : defaultKey === "new" ? { kind: "new" } : { kind: "none" })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, asksWho, defaultKey, parentIds, step])
+  }, [open, asksWho, defaultKey, listReady, step])
+
+  // The kid's name field: kept in view above the docked Continue while the
+  // keyboard is up (the sheet rests on the keyboard; this scrolls inside it)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const kidFieldRef = useRef<HTMLDivElement>(null)
+  const kidNameRef = useRef<HTMLInputElement>(null)
+  const revealKidField = () => {
+    const reveal = () => {
+      const box = scrollRef.current
+      const field = kidFieldRef.current
+      if (!box || !field || document.activeElement !== kidNameRef.current) return
+      const b = box.getBoundingClientRect()
+      const f = field.getBoundingClientRect()
+      const pad = 12
+      if (f.bottom > b.bottom - pad) box.scrollTop += f.bottom - b.bottom + pad
+      else if (f.top < b.top + pad) box.scrollTop -= b.top + pad - f.top
+    }
+    // Now, and again as the keyboard finishes opening and the sheet settles
+    reveal()
+    for (const ms of [100, 300, 600]) setTimeout(reveal, ms)
+    const vv = window.visualViewport
+    if (vv) {
+      const onResize = () => reveal()
+      vv.addEventListener("resize", onResize)
+      kidNameRef.current?.addEventListener("blur", () => vv.removeEventListener("resize", onResize), { once: true })
+    }
+  }
+
+  // The pet shows its egg while this setup is open for its code, and goes
+  // back to its QR code when it closes (lib/pet-scan-heartbeat.ts). Done
+  // once paired: the pet has moved on from its code by then.
+  const scanCode = pairCode ? cleanPairingCode(pairCode) : null
+  usePetScanHeartbeat(scanCode, open && step !== "job" && !(step === "done" && pairedKidId !== null))
 
   const PET_CHECK_MS = 1500
   const openPair = async () => {
@@ -730,7 +803,7 @@ export function PetSetupSheet({
               ? "name"
               : undefined
   // Not while the list is still loading: nobody has been shown to pick
-  const whoReady = parentIds !== null && owner.kind !== "none" && (owner.kind !== "new" || kidName.trim().length > 0)
+  const whoReady = listReady && owner.kind !== "none" && (owner.kind !== "new" || kidName.trim().length > 0)
   const next = () => {
     if (step === "intro") setStep(asksWho ? "who" : "choose")
     else if (step === "who") setStep("choose")
@@ -779,7 +852,7 @@ export function PetSetupSheet({
             </SheetCornerButton>
           )}
 
-          <div className="flex min-h-0 flex-1 flex-col gap-phi-5 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-3">
+          <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-phi-5 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-3">
             {step === "intro" && (
               <>
                 <div className="space-y-phi-3 text-center">
@@ -816,19 +889,19 @@ export function PetSetupSheet({
 
             {/* Until the family has loaded nobody is known to be a kid or a
                 parent: the list waits rather than reshuffling under a tap */}
-            {step === "who" && parentIds === null && (
+            {step === "who" && !listReady && (
               <div className="flex justify-center py-phi-5" aria-busy="true">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
             )}
             {/* No kids here yet: they may be on the other parent's account.
                 Joining that family brings them in, instead of a second copy. */}
-            {step === "who" && parentIds !== null && !kids.length && (
+            {step === "who" && listReady && !kids.length && (
               <p className="-mb-phi-3 text-phi-sm text-muted-foreground">
                 Kid already on Ganamos? Ask the other parent for a family invite.
               </p>
             )}
-            {step === "who" && parentIds !== null && (
+            {step === "who" && listReady && (
               <div role="radiogroup" aria-label="Who's this pet for?" className="space-y-phi-2">
                 {[
                   ...kids.map((k) => ({
@@ -851,14 +924,21 @@ export function PetSetupSheet({
                   const on =
                     owner.kind === o.pick.kind && (owner.kind !== "kid" || (o.pick.kind === "kid" && owner.id === o.pick.id))
                   return (
+                    <div key={o.key} className="space-y-phi-2">
                     <button
-                      key={o.key}
                       type="button"
                       role="radio"
                       aria-checked={on}
                       onClick={() => {
                         pickedFor.current = true  // their pick stands
-                        setOwner(o.pick)
+                        if (o.pick.kind === "new") {
+                          // Render the name field now and focus it within the
+                          // tap (iOS only opens the keyboard for that)
+                          flushSync(() => setOwner(o.pick))
+                          kidNameRef.current?.focus()
+                        } else {
+                          setOwner(o.pick)
+                        }
                       }}
                       className={cn(
                         "flex w-full items-center justify-between rounded-[13px] border-2 px-4 py-3 text-left text-lg transition-colors",
@@ -885,26 +965,40 @@ export function PetSetupSheet({
                       </span>
                       {on && <Check className="h-5 w-5 text-purple-600 dark:text-purple-300" aria-hidden="true" />}
                     </button>
+                    {/* Right under "My kid", so it's in view when typed in.
+                        Not focused on its own: the keyboard would cover the
+                        list before they've read it. */}
+                    {o.key === "new" && on && (
+                      <div ref={kidFieldRef} className="space-y-1">
+                        <Input
+                          ref={kidNameRef}
+                          value={kidName}
+                          onChange={(e) => setKidName(e.target.value)}
+                          onFocus={revealKidField}
+                          placeholder="Your kid's first name"
+                          aria-label="Your kid's first name"
+                          // Not "name": iOS offers the parent's own contact card
+                          id="pet-kid-first"
+                          name="pet-kid-first"
+                          className="h-12 text-lg"
+                          maxLength={30}
+                          autoComplete="off"
+                          autoCorrect="off"
+                          data-1p-ignore=""
+                          data-lpignore="true"
+                          enterKeyHint="done"
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && whoReady) next()
+                          }}
+                        />
+                        <p className="text-phi-sm text-muted-foreground">
+                          We&apos;ll add them to your family. They don&apos;t need an email.
+                        </p>
+                      </div>
+                    )}
+                    </div>
                   )
                 })}
-                {owner.kind === "new" && (
-                  <div className="space-y-1 pt-phi-1">
-                    <Input
-                      value={kidName}
-                      onChange={(e) => setKidName(e.target.value)}
-                      placeholder="Your kid's first name"
-                      aria-label="Your kid's first name"
-                      className="h-12 text-lg"
-                      maxLength={30}
-                      autoFocus
-                      autoComplete="off"
-                      enterKeyHint="next"
-                    />
-                    <p className="text-phi-sm text-muted-foreground">
-                      We&apos;ll add them to your family. They don&apos;t need an email.
-                    </p>
-                  </div>
-                )}
               </div>
             )}
 
