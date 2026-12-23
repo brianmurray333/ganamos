@@ -33,8 +33,12 @@ describe('the release switch', () => {
   const saved = { ...GAME_RELEASED }
   afterEach(() => Object.assign(GAME_RELEASED, saved))
 
-  it('ships with Pong and Sat Fighter not released', () => {
-    expect(GAME_RELEASED).toEqual({ pong: false, satfighter: false })
+  it('ships with Sat Fighter released and Pong not yet', () => {
+    expect(saved).toEqual({ pong: false, satfighter: true })
+  })
+
+  it('with both off, neither is released', () => {
+    Object.assign(GAME_RELEASED, { pong: false, satfighter: false })
     expect(isGameReleased('pong')).toBe(false)
     expect(isGameReleased('satfighter')).toBe(false)
     expect(releasedNewGames()).toEqual([])

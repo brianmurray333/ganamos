@@ -27,6 +27,8 @@ const config = async () => {
 }
 
 beforeEach(() => {
+  // Each test starts from both new games unreleased, whatever ships
+  Object.assign(GAME_RELEASED, { pong: false, satfighter: false })
   vi.clearAllMocks()
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})

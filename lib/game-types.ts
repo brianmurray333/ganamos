@@ -19,7 +19,7 @@ type NewGame = Exclude<GameType, (typeof ORIGINAL_GAMES)[number]>
  */
 export const GAME_RELEASED: Record<NewGame, boolean> = {
   pong: false,
-  satfighter: false,
+  satfighter: true,
 }
 
 /** Whether the game is shown on the website and offered by the pets */

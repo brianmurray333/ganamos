@@ -24,6 +24,8 @@ const saved = { ...GAME_RELEASED }
 const fetched: string[] = []
 
 beforeEach(() => {
+  // Each test starts from both new games unreleased, whatever ships
+  Object.assign(GAME_RELEASED, { pong: false, satfighter: false })
   fetched.length = 0
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     fetched.push(url)
