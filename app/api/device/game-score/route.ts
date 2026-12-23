@@ -51,7 +51,8 @@ async function buildLeaderboardResponse(
 ) {
   const leaderboardQuery = supabase
     .from("flappy_bird_game")
-    .select("id, score, device_id, created_at, devices!inner(pet_name)")
+    // Left join: a removed pet's scores stay on the board under the name it had
+    .select("id, score, device_id, created_at, pet_name, devices(pet_name)")
     .eq("game", game)
     .order("score", { ascending: false })
     .order("created_at", { ascending: true })
@@ -66,7 +67,7 @@ async function buildLeaderboardResponse(
   const leaderboard: LeaderboardRow[] =
     rows?.map((row, index) => ({
       rank: index + 1,
-      petName: row.devices?.pet_name ?? "Pet",
+      petName: (row.devices as { pet_name?: string | null } | null)?.pet_name || row.pet_name || "Pet",
       score: row.score,
       deviceId: row.device_id,
       isYou: deviceId ? row.device_id === deviceId : false,

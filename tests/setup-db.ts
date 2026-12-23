@@ -155,7 +155,7 @@ afterEach(async () => {
     // Delete game scores for tracked devices (FK to devices)
     if (createdUsers.length > 0) {
       await client.query(
-        `DELETE FROM flappy_bird_game WHERE device_id IN (SELECT id FROM devices WHERE user_id = ANY($1::uuid[]))`,
+        `DELETE FROM flappy_bird_game WHERE user_id = ANY($1::uuid[]) OR device_id IN (SELECT id FROM devices WHERE user_id = ANY($1::uuid[]))`,
         [createdUsers]
       )
     }

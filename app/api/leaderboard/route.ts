@@ -7,6 +7,8 @@ export const revalidate = 300; // Cache for 5 minutes
 interface LeaderboardEntry {
   rank: number;
   petName: string;
+  /** cat, owl...: the pet's kind, for its avatar (null if unknown) */
+  petType: string | null;
   score: number;
   createdAt: string;
 }
@@ -53,11 +55,16 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
       supabase
         .from('flappy_bird_game')
         .select(`
+        id,
         score,
         created_at,
         device_id,
+        pet_name,
+        pet_type,
+        pet_ref,
         devices (
-          pet_name
+          pet_name,
+          pet_type
         )
       `)
         .eq('game', game)
@@ -75,7 +82,8 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
         const { data, error } = await select().range(page * PAGE, page * PAGE + PAGE - 1);
         if (error) { scoresError = error; break; }
         for (const r of data || []) {
-          const key = String(r.device_id);
+          // A removed pet has no device any more: pet_ref still names it
+          const key = String(r.device_id ?? r.pet_ref ?? `row:${r.id}`);
           if (seen.has(key)) continue;
           seen.add(key);
           best.push(r);
@@ -112,7 +120,9 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
     // Transform data to leaderboard format
     const leaderboard: LeaderboardEntry[] = (scores || []).map((entry, index) => ({
       rank: index + 1,
-      petName: (entry.devices as any)?.pet_name || 'Anonymous Pet',
+      // The pet's current name, or its name when it scored if it was removed
+      petName: (entry.devices as any)?.pet_name || entry.pet_name || 'Anonymous Pet',
+      petType: (entry.devices as any)?.pet_type || entry.pet_type || null,
       score: entry.score,
       createdAt: entry.created_at,
     }));

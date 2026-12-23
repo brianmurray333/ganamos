@@ -565,15 +565,22 @@ export interface Database {
       flappy_bird_game: {
         Row: {
           id: string
-          device_id: string
+          /** null once the pet was removed: its scores stay */
+          device_id: string | null
           user_id: string
           score: number
           game: string
           created_at: string
+          /** The pet's name and kind when it scored (set by a trigger) */
+          pet_name: string | null
+          pet_type: string | null
+          /** The pet's id, kept after device_id goes null (set by a trigger) */
+          pet_ref: string | null
         }
         Insert: {
           id?: string
           device_id: string
+          pet_name?: string | null
           user_id: string
           score: number
           game?: string
@@ -581,7 +588,8 @@ export interface Database {
         }
         Update: {
           id?: string
-          device_id?: string
+          device_id?: string | null
+          pet_name?: string | null
           user_id?: string
           score?: number
           game?: string
