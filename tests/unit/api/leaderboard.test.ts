@@ -194,8 +194,8 @@ describe('Leaderboard API - Unit Tests', () => {
 
       const cacheControl = response.headers.get('Cache-Control');
       expect(cacheControl).toContain('public');
-      expect(cacheControl).toContain('s-maxage=300');
-      expect(cacheControl).toContain('stale-while-revalidate=60');
+      expect(cacheControl).toContain('s-maxage=30,');
+      expect(cacheControl).toContain('stale-while-revalidate=30');
     });
 
     it('should call Supabase with correct query parameters', async () => {

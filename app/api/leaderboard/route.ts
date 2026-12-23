@@ -125,7 +125,8 @@ export async function GET(request: NextRequest): Promise<NextResponse<Leaderboar
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=60',
+          // Short, so a new high score shows up on the site within about 30 s
+          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=30',
         },
       }
     );
