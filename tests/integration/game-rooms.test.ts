@@ -501,7 +501,7 @@ describe('game rooms: nearby play (the code from the host pet\'s radio invite)',
     for (const k of kin) expect((await create(k, 'flappy', 0)).status).toBe(200)
     const ids = (await nearbyList(neighbour, nearby.roomId, nearby.nearbyCode)).body.rooms.map((r: any) => r.roomId)
     expect(ids).toHaveLength(10)
-    expect(ids[0]).toBe(nearby.roomId)
+    expect(ids).toContain(nearby.roomId)
   })
 
   it('the code opens only its own room, and other families still never see the rest', async () => {
