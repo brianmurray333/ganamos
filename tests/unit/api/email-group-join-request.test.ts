@@ -167,6 +167,17 @@ describe('POST /api/email/group-join-request', () => {
     expect(sendGroupJoinRequestEmail).toHaveBeenCalledTimes(1)
   })
 
+  it('doesn’t add a second admin activity when the in-app notice already added one', async () => {
+    setup()
+    db.tables.activities.push({
+      id: 'seen', user_id: ADMIN, type: 'group_join_request_received', related_id: GROUP, timestamp: ago(1_000),
+      metadata: { requester_id: PARENT, toast_seen_at: ago(1_000) },
+    })
+    expect((await post({ groupId: GROUP })).status).toBe(200)
+    expect(sendGroupJoinRequestEmail).toHaveBeenCalledTimes(1)
+    expect(db.rows('activities', (a) => a.user_id === ADMIN && a.type === 'group_join_request_received')).toHaveLength(1)
+  })
+
   it('429 past the per-user rate limit', async () => {
     setup()
     const statuses: number[] = []

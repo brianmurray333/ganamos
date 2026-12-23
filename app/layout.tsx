@@ -10,6 +10,7 @@ import { MainContent } from "@/components/main-content"
 import { ViewingAsBanner } from "@/components/viewing-as-banner"
 import { AuthProvider } from "@/components/auth-provider"
 import { JobAskNotices } from "@/components/job-ask-notices"
+import { JoinRequestNotices } from "@/components/join-request-notices"
 import { SendSatsSheetHost } from "@/components/send-sats-sheet"
 import { ReceiveSatsSheetHost } from "@/components/receive-sats-sheet"
 import { DonationModalProvider } from "@/components/donation-modal-provider"
@@ -146,6 +147,8 @@ export default function RootLayout({
                 <Toaster />
                 {/* "<Kid> wants more jobs" toasts for parents, on any page */}
                 <JobAskNotices />
+                {/* "<Name> wants to join <group>" toasts for group admins */}
+                <JoinRequestNotices />
               </ConditionalThemeProvider>
             </DonationModalProvider>
           </DashboardCacheProvider>
