@@ -3,6 +3,7 @@ import { createServerSupabaseClient } from "@/lib/supabase"
 import {
   authenticateGameDevice,
   callGameRpc,
+  withHostLooks,
   gameError,
   isGameType,
   isUuid,
@@ -48,7 +49,9 @@ export async function GET(request: NextRequest) {
     console.error("[game-rooms] list failed:", list.error?.message || current.error?.message)
     return gameError("server_error")
   }
-  return NextResponse.json({ success: true, ...list.data, current: current.data ?? null })
+  // Each room's host pet look, for the pet's join invite
+  const rooms = await withHostLooks(supabase, list.data?.rooms ?? [])
+  return NextResponse.json({ success: true, ...list.data, rooms, current: current.data ?? null })
 }
 
 /**
