@@ -267,3 +267,40 @@ export async function withPlayerLooks(supabase: SupabaseClient, roomId: string, 
     return room
   }
 }
+
+/**
+ * Adds the host pet's look (hostPetType, hostWearing) to each listed room,
+ * for the join invite. Only rooms already in the list (which the device may
+ * see) are looked up, and only the pet's type and worn shop item are added;
+ * never device or account ids. Returns the rooms unchanged on any error.
+ */
+export async function withHostLooks(supabase: SupabaseClient, rooms: any[]): Promise<any[]> {
+  const blank = (r: any) => ({ ...r, hostPetType: null, hostWearing: null })
+  try {
+    if (!Array.isArray(rooms) || rooms.length === 0) return rooms
+    const roomIds = rooms.map((r) => r?.roomId).filter((id) => typeof id === "string")
+    if (!roomIds.length) return rooms.map(blank)
+    const { data: hosts } = await supabase
+      .from("game_room_players")
+      .select("room_id, device_id")
+      .in("room_id", roomIds)
+      .eq("seat", 0)
+    if (!hosts?.length) return rooms.map(blank)
+    const deviceIds = [...new Set(hosts.map((h: { device_id: string }) => h.device_id))]
+    const { data: devices } = await supabase.from("devices").select("id, user_id, pet_type").in("id", deviceIds)
+    const userIds = [...new Set((devices || []).map((d: { user_id: string }) => d.user_id).filter(Boolean))]
+    const { data: outfits } = userIds.length
+      ? await supabase.from("pet_outfits").select("user_id, item_id").in("user_id", userIds)
+      : { data: [] as Array<{ user_id: string; item_id: string | null }> }
+    const deviceById = new Map((devices || []).map((d: any) => [d.id, d]))
+    const wornByUser = new Map((outfits || []).map((o: any) => [o.user_id, o.item_id]))
+    const hostByRoom = new Map(hosts.map((h: any) => [h.room_id, h.device_id]))
+    return rooms.map((r) => {
+      const d: any = deviceById.get(hostByRoom.get(r?.roomId))
+      const worn = d ? wornByUser.get(d.user_id) : null
+      return { ...r, hostPetType: d?.pet_type ?? null, hostWearing: worn && getShopItem(worn) ? worn : null }
+    })
+  } catch {
+    return rooms
+  }
+}
