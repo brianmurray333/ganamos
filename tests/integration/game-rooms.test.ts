@@ -493,6 +493,17 @@ describe('game rooms: nearby play (the code from the host pet\'s radio invite)',
     expect((await act(host, roomId, 'start')).body.room.status).toBe('playing')
   })
 
+  it('the room proven nearby is listed even when 10+ newer family rooms are open', async () => {
+    const [host] = await family(1)
+    const nearby = (await create(host, 'flappy', 0)).body.room
+    // The neighbour's own family opens 11 rooms after it: more than the list's 10
+    const [neighbour, ...kin] = await family(12)
+    for (const k of kin) expect((await create(k, 'flappy', 0)).status).toBe(200)
+    const ids = (await nearbyList(neighbour, nearby.roomId, nearby.nearbyCode)).body.rooms.map((r: any) => r.roomId)
+    expect(ids).toHaveLength(10)
+    expect(ids[0]).toBe(nearby.roomId)
+  })
+
   it('the code opens only its own room, and other families still never see the rest', async () => {
     const [host] = await family(1)
     const neighbour = await seedPlayer()
