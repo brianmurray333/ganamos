@@ -8,20 +8,23 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { PetScreen, type PetScreenMode } from "./pet-screen"
+import { GameIcon, PetAvatar } from "./leaderboard-icons"
 import "./landing.css"
 
 type Game = "flappy" | "satcatcher" | "pickleball"
-type Entry = { rank: number; petName: string; score: number }
+type Entry = { rank: number; petName: string; petType?: string | null; score: number }
 type Board = Entry[] | "error" | undefined
 
 const GAMES: Record<Game, { title: string; unit: string; hint: string; mode: PetScreenMode }> = {
   flappy: { title: "Flappy Pet", unit: "WALLS", hint: "Tap the screen (or press space) to flap through the gaps.", mode: "flappy" },
-  satcatcher: { title: "Sat Catcher", unit: "SATS", hint: "Tap to turn around. Catch sats, dodge rocks.", mode: "satcatcher" },
+  satcatcher: { title: "Sat Catcher", unit: "SATS", hint: "Tap to turn around. Catch sats, dodge skulls.", mode: "satcatcher" },
   pickleball: { title: "Pickleball", unit: "RALLY", hint: "Tap once for a high ball, twice for a low one.", mode: "pickleball" },
 }
 const RANKS = ["1ST", "2ND", "3RD", "4TH", "5TH"]
 const RANK_COLORS = ["#ff3b3b", "#ff9f1a", "#ffe23b", "#3bff74", "#3bd9ff"]
-const ROW: React.CSSProperties = { display: "grid", gridTemplateColumns: "3.6em 1fr 4em", gap: "0 10px", fontSize: "11px" }
+const ROW: React.CSSProperties = { display: "grid", gridTemplateColumns: "3.6em 1fr 4em", gap: "0 10px", alignItems: "center", fontSize: "11px" }
+/** A board's header: the game's menu icon from the pet, then its name */
+const BOARD_TITLE: React.CSSProperties = { margin: "0", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", fontSize: "13px", color: "#ffe23b" }
 
 /** Header links: short labels, so they fit one row on desktop */
 const NAV: [string, string][] = [
@@ -73,7 +76,10 @@ function ScoreRows({ board }: { board: Board }) {
       {board.map((e, i) => (
         <li key={`${e.rank}-${e.petName}`} style={{ ...ROW, color: RANK_COLORS[i] }}>
           <span>{RANKS[i]}</span>
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.petName.toUpperCase()}</span>
+          <span style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+            <PetAvatar petType={e.petType} size={16} />
+            <span title={e.petName} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.petName.toUpperCase()}</span>
+          </span>
           <span style={{ textAlign: "right" }}>{e.score}</span>
         </li>
       ))}
@@ -365,7 +371,7 @@ export function SatoshiPetLanding({
           <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: "20px"}}>
             <div style={{display: "flex", flexDirection: "column", gap: "14px"}}>
               <div style={{flex: "1", background: "#000", border: "4px double rgba(247, 147, 26, 0.75)", borderRadius: "4px", padding: "22px 20px", fontFamily: "var(--spv-arcade), 'Press Start 2P', monospace", color: "#fff", display: "flex", flexDirection: "column", gap: "14px"}}>
-                <p style={{margin: "0", textAlign: "center", fontSize: "13px", color: "#ffe23b"}}>FLAPPY PET</p>
+                <p style={BOARD_TITLE}><GameIcon game="flappy" size={28} /><span>FLAPPY PET</span></p>
                 <p style={{margin: "0", textAlign: "center", fontSize: "10px", color: "#3bd9ff"}}>TOP PETS</p>
                 <div style={{display: "grid", gridTemplateColumns: "3.6em 1fr 4em", gap: "0 10px", fontSize: "9px", color: "rgba(255, 255, 255, 0.5)"}}><span>RANK</span><span>NAME</span><span style={{textAlign: "right"}}>WALLS</span></div>
                 {v.scoreRows("flappy")}
@@ -374,7 +380,7 @@ export function SatoshiPetLanding({
             </div>
             <div style={{display: "flex", flexDirection: "column", gap: "14px"}}>
               <div style={{flex: "1", background: "#000", border: "4px double rgba(247, 147, 26, 0.75)", borderRadius: "4px", padding: "22px 20px", fontFamily: "var(--spv-arcade), 'Press Start 2P', monospace", color: "#fff", display: "flex", flexDirection: "column", gap: "14px"}}>
-                <p style={{margin: "0", textAlign: "center", fontSize: "13px", color: "#ffe23b"}}>SAT CATCHER</p>
+                <p style={BOARD_TITLE}><GameIcon game="satcatcher" size={28} /><span>SAT CATCHER</span></p>
                 <p style={{margin: "0", textAlign: "center", fontSize: "10px", color: "#3bd9ff"}}>TOP PETS</p>
                 <div style={{display: "grid", gridTemplateColumns: "3.6em 1fr 4em", gap: "0 10px", fontSize: "9px", color: "rgba(255, 255, 255, 0.5)"}}><span>RANK</span><span>NAME</span><span style={{textAlign: "right"}}>SATS</span></div>
                 {v.scoreRows("satcatcher")}
@@ -383,7 +389,7 @@ export function SatoshiPetLanding({
             </div>
             <div style={{display: "flex", flexDirection: "column", gap: "14px"}}>
               <div style={{flex: "1", background: "#000", border: "4px double rgba(247, 147, 26, 0.75)", borderRadius: "4px", padding: "22px 20px", fontFamily: "var(--spv-arcade), 'Press Start 2P', monospace", color: "#fff", display: "flex", flexDirection: "column", gap: "14px"}}>
-                <p style={{margin: "0", textAlign: "center", fontSize: "13px", color: "#ffe23b"}}>PICKLEBALL</p>
+                <p style={BOARD_TITLE}><GameIcon game="pickleball" size={28} /><span>PICKLEBALL</span></p>
                 <p style={{margin: "0", textAlign: "center", fontSize: "10px", color: "#3bd9ff"}}>TOP PETS</p>
                 <div style={{display: "grid", gridTemplateColumns: "3.6em 1fr 4em", gap: "0 10px", fontSize: "9px", color: "rgba(255, 255, 255, 0.5)"}}><span>RANK</span><span>NAME</span><span style={{textAlign: "right"}}>RALLY</span></div>
                 {v.scoreRows("pickleball")}

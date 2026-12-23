@@ -23,7 +23,7 @@ import {
   GAME_CHARACTER,
   HEART,
   PIXEL_FONTS,
-  ROCK,
+  SKULL,
   type Sprite,
 } from "./pet-sprites"
 
@@ -343,7 +343,7 @@ function satCatcherScene(getTop: GetTop): Scene {
       if (state === "ready") {
         o.text("Sat Catcher", 64, 4, 16, "center")
         o.text("Tap to turn around", 64, 26, 10, "center")
-        o.text(getTop() ? `Top: ${getTop()}` : "Catch sats, dodge rocks", 64, 39, 10, "center")
+        o.text(getTop() ? `Top: ${getTop()}` : "Catch sats, dodge skulls", 64, 39, 10, "center")
         o.sprite(COIN_FRAMES[Math.floor(now / 120) % 4], 60, 53)
         return
       }
@@ -361,7 +361,7 @@ function satCatcherScene(getTop: GetTop): Scene {
       o.line(0, GROUND + 1, 127, GROUND + 1)
       items.forEach((it, i) => {
         if (!it.on) return
-        if (it.rock) o.sprite(ROCK, it.x, it.y)
+        if (it.rock) o.sprite(SKULL, it.x, it.y)
         else o.sprite(COIN_FRAMES[(Math.floor(now / 120) + i) % 4], it.x, it.y)
       })
       const visible = clock >= hurt || Math.floor(now / 90) % 2 === 0

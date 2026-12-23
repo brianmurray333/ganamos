@@ -10,14 +10,15 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import { ArrowLeft } from "lucide-react"
 import { PetScreen, type PetScreenMode } from "../pet-screen"
+import { GameIcon, PetAvatar } from "../leaderboard-icons"
 
 type Game = "flappy" | "satcatcher" | "pickleball"
-type Entry = { rank: number; petName: string; score: number }
+type Entry = { rank: number; petName: string; petType?: string | null; score: number }
 type Board = { entries: Entry[]; plays: number } | "error"
 
 const GAMES: { id: Game; name: string; unit: string; how: string; label: string }[] = [
   { id: "flappy", name: "Flappy Pet", unit: "WALLS", how: "Tap to flap through the gaps.", label: "Play Flappy Pet: tap to flap" },
-  { id: "satcatcher", name: "Sat Catcher", unit: "SATS", how: "Tap to turn around. Catch sats, dodge rocks.", label: "Play Sat Catcher: tap to turn around" },
+  { id: "satcatcher", name: "Sat Catcher", unit: "SATS", how: "Tap to turn around. Catch sats, dodge skulls.", label: "Play Sat Catcher: tap to turn around" },
   {
     id: "pickleball",
     name: "Pickleball",
@@ -59,42 +60,58 @@ function HighScores({ board, unit }: { board: Board | undefined; unit: string })
         <span>NAME</span>
         <span className="text-right">{unit}</span>
       </div>
-      {board === undefined ? (
-        <p className="arcade-blink py-10 text-center text-xs text-white/80" aria-busy="true">
-          LOADING...
-        </p>
-      ) : board === "error" ? (
-        <p className="py-10 text-center text-[10px] leading-5 text-[#ff3b3b]">
-          SIGNAL LOST
-          <br />
-          <span className="text-white/60">TRY AGAIN SOON</span>
-        </p>
-      ) : board.entries.length === 0 ? (
-        <p className="py-10 text-center text-[10px] leading-6 text-white/70">
-          NO SCORES YET
-          <br />
-          <span className="arcade-blink text-[#ffe23b]">BE THE FIRST!</span>
-        </p>
-      ) : (
+      {/* Always ten rows tall, whatever the number of scores, so the three
+          boards (and the game screens under them) line up */}
+      <div className="relative">
         <ol className="mt-2 space-y-2.5 text-[10px] sm:text-xs" aria-label={`Top ${unit.toLowerCase()} scores`}>
-          {board.entries.map((e, i) => (
-            <li
-              key={e.rank}
-              className="grid grid-cols-[3.8em_1fr_4.6em] items-baseline gap-x-3"
-              style={{ color: ROW_COLORS[i] ?? "#f4f4f4", textShadow: `0 0 8px ${ROW_COLORS[i] ?? "#f4f4f4"}66` }}
-            >
-              <span>{ORDINAL[e.rank - 1] ?? e.rank}</span>
-              <span className="truncate" title={e.petName}>
-                {e.petName.toUpperCase()}
-              </span>
-              <span className="text-right tabular-nums">{String(e.score).padStart(5, "0")}</span>
-            </li>
-          ))}
+          {Array.from({ length: 10 }, (_, i) => {
+            const e = board && board !== "error" ? board.entries[i] : undefined
+            if (!e) {
+              return (
+                <li key={`empty-${i}`} aria-hidden="true" className="invisible grid grid-cols-[3.8em_1fr_4.6em] items-center gap-x-3">
+                  <span>{ORDINAL[i]}</span>
+                  <span className="flex min-w-0 items-center gap-2"><span className="inline-block h-4 w-4" />-</span>
+                  <span className="text-right">00000</span>
+                </li>
+              )
+            }
+            return (
+              <li
+                key={e.rank}
+                className="grid grid-cols-[3.8em_1fr_4.6em] items-center gap-x-3"
+                style={{ color: ROW_COLORS[i] ?? "#f4f4f4", textShadow: `0 0 8px ${ROW_COLORS[i] ?? "#f4f4f4"}66` }}
+              >
+                <span>{ORDINAL[e.rank - 1] ?? e.rank}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <PetAvatar petType={e.petType} size={16} />
+                  <span className="truncate" title={e.petName}>
+                    {e.petName.toUpperCase()}
+                  </span>
+                </span>
+                <span className="text-right tabular-nums">{e.score}</span>
+              </li>
+            )
+          })}
         </ol>
-      )}
-      {board && board !== "error" && board.plays > 0 && (
-        <p className="mt-5 text-center text-[9px] text-white/40">{board.plays.toLocaleString()} GAMES PLAYED</p>
-      )}
+        {board === undefined ? (
+          <p className="arcade-blink absolute inset-0 grid place-content-center text-center text-xs text-white/80" aria-busy="true">
+            LOADING...
+          </p>
+        ) : board === "error" ? (
+          <p className="absolute inset-0 grid place-content-center text-center text-[10px] leading-5 text-[#ff3b3b]">
+            SIGNAL LOST
+            <span className="text-white/60">TRY AGAIN SOON</span>
+          </p>
+        ) : board.entries.length === 0 ? (
+          <p className="absolute inset-0 grid place-content-center text-center text-[10px] leading-6 text-white/70">
+            NO SCORES YET
+            <span className="arcade-blink text-[#ffe23b]">BE THE FIRST!</span>
+          </p>
+        ) : null}
+      </div>
+      <p className="mt-5 text-center text-[9px] text-white/40" aria-hidden={!(board && board !== "error" && board.plays > 0)}>
+        {board && board !== "error" && board.plays > 0 ? `${board.plays.toLocaleString()} ${board.plays === 1 ? "GAME" : "GAMES"} PLAYED` : "\u00a0"}
+      </p>
     </div>
   )
 }
@@ -123,8 +140,13 @@ function GameSection({ g, i, fontClass }: { g: (typeof GAMES)[number]; i: number
     >
       <div className="mx-auto max-w-3xl lg:max-w-none">
         <p className={`${fontClass} text-center text-[10px] text-white/40`}>GAME {i + 1}</p>
-        <h2 id={`${g.id}-title`} className={`${fontClass} mt-3 text-center text-xl text-[#3bd9ff] sm:text-2xl lg:text-xl`} style={{ textShadow: "0 0 14px rgba(59,217,255,.5)" }}>
-          {g.name.toUpperCase()}
+        <h2
+          id={`${g.id}-title`}
+          className={`${fontClass} mt-3 flex items-center justify-center gap-3 text-center text-xl text-[#3bd9ff] sm:text-2xl lg:text-xl`}
+          style={{ textShadow: "0 0 14px rgba(59,217,255,.5)" }}
+        >
+          <GameIcon game={g.id} size={28} style={{ filter: "drop-shadow(0 0 6px rgba(59,217,255,.55))" }} />
+          <span>{g.name.toUpperCase()}</span>
         </h2>
         {/* Same height in each column so the tables line up */}
         <p className="mt-4 text-center text-sm text-white/60 lg:min-h-[2.5rem]">{g.how}</p>
