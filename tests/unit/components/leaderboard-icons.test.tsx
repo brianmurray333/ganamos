@@ -4,7 +4,7 @@
 import React from 'react'
 import { describe, it, expect } from 'vitest'
 import { render } from '@testing-library/react'
-import { GameIcon, PetAvatar, GAME_ICON_PATHS } from '@/app/satoshi-pet/leaderboard-icons'
+import { GameIcon, PetAvatar, GAME_ICON_PATHS, GAME_ICON_PIXELS } from '@/app/satoshi-pet/leaderboard-icons'
 import { PET_TYPES } from '@/lib/pet-types'
 
 /** The lit pixels a path of "M{x} {y}h{n}v1h-{n}z" runs describes */
@@ -18,7 +18,7 @@ function pixels(d: string) {
 }
 
 describe('GameIcon', () => {
-  it.each(['flappy', 'satcatcher', 'pickleball'] as const)('draws the %s menu icon inside the 28 x 28 box', (game) => {
+  it.each(['flappy', 'satcatcher', 'pickleball', 'pong', 'satfighter'] as const)('draws the %s menu icon inside the 28 x 28 box', (game) => {
     const d = GAME_ICON_PATHS[game]
     // Only pixel runs, nothing else in the path
     expect(d.replace(/M\d+ \d+h\d+v1h-\d+z/g, '')).toBe('')
@@ -38,6 +38,15 @@ describe('GameIcon', () => {
     for (let x = 4; x <= 24; x++) expect(lit.has(`${x},18`)).toBe(true)
     expect(lit.has('3,18')).toBe(false)
     expect(lit.has('25,18')).toBe(false)
+  })
+
+  it.each(['pong', 'satfighter'] as const)('builds the %s placeholder from its 28 x 28 pixel rows', (game) => {
+    const rows = GAME_ICON_PIXELS[game]
+    expect(rows).toHaveLength(28)
+    for (const r of rows) expect(r).toMatch(/^[#.]{28}$/)
+    const lit = pixels(GAME_ICON_PATHS[game])
+    expect(lit.size).toBe(rows.join('').split('#').length - 1)
+    rows.forEach((r, y) => [...r].forEach((c, x) => expect(lit.has(`${x},${y}`)).toBe(c === '#')))
   })
 
   it('is decorative and crisp', () => {

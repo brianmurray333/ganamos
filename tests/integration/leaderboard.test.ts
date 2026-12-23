@@ -110,6 +110,20 @@ describe('GET /api/leaderboard?game=&best=1 (satoshipet.com leaderboard)', () =>
     expect(data.leaderboard.length).toBeLessThanOrEqual(10)
   })
 
+  it('keeps Pong and Sat Fighter scores on their own boards', async () => {
+    await seedScores('Ponger', 'pong', [BASE + 4, BASE + 6])
+    await seedScores('Fighter', 'satfighter', [BASE + 2])
+
+    const pong = await get('?game=pong&best=1')
+    expect(pong.status).toBe(200)
+    expect(pong.data.leaderboard[0]).toMatchObject({ petName: 'Ponger', score: BASE + 6 })
+    expect(pong.data.leaderboard.some((e: any) => e.petName === 'Fighter')).toBe(false)
+
+    const fight = await get('?game=satfighter&best=1')
+    expect(fight.status).toBe(200)
+    expect(fight.data.leaderboard[0]).toMatchObject({ petName: 'Fighter', score: BASE + 2 })
+  })
+
   it('refuses an unknown game', async () => {
     expect((await get('?game=chess')).status).toBe(400)
   })

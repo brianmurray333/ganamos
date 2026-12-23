@@ -9,8 +9,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { PetScreen, type PetScreenMode } from "./pet-screen"
 import { GameIcon, PetAvatar } from "./leaderboard-icons"
+import { shownGames, type SiteGame } from "./games"
+import { BoardScroller } from "./board-scroller"
+import type { GameType } from "@/lib/game-types"
 import "./landing.css"
 
+/** The games with a browser version, played in the Play lightbox */
 type Game = "flappy" | "satcatcher" | "pickleball"
 type Entry = { rank: number; petName: string; petType?: string | null; score: number }
 type Board = Entry[] | "error" | undefined
@@ -43,18 +47,43 @@ const PARTS = [
   { n: "5", name: "Jumper Wires", desc: "For connecting buzzer & button", price: "~$7", href: "https://www.amazon.com/EDGELEC-Breadboard-Optional-Assorted-Multicolored/dp/B07GD2BWPY", tint: "#DCF5E5", ink: "#15803d" },
 ]
 
-/** Top 5 pets (each pet's best) for one game, from the same leaderboards the pets show */
-function useTopFive(game: Game): Board {
-  const [board, setBoard] = useState<Board>()
+/** Top 5 pets (each pet's best) for each game, from the same leaderboards the pets show */
+function useTopFives(games: GameType[]): Partial<Record<GameType, Board>> {
+  const [boards, setBoards] = useState<Partial<Record<GameType, Board>>>({})
+  const key = games.join(",")
   useEffect(() => {
     let cancelled = false
-    fetch(`/api/leaderboard?game=${game}&best=1`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-      .then((d) => { if (!cancelled) setBoard(((d.leaderboard as Entry[]) ?? []).slice(0, 5)) })
-      .catch(() => { if (!cancelled) setBoard("error") })
+    for (const game of key.split(",") as GameType[]) {
+      const set = (b: Board) => { if (!cancelled) setBoards((o) => ({ ...o, [game]: b })) }
+      fetch(`/api/leaderboard?game=${game}&best=1`)
+        .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+        .then((d) => set(((d.leaderboard as Entry[]) ?? []).slice(0, 5)))
+        .catch(() => set("error"))
+    }
     return () => { cancelled = true }
-  }, [game])
-  return board
+  }, [key])
+  return boards
+}
+
+const PLAY_BUTTON: React.CSSProperties = {display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "10px", border: "0", borderRadius: "999px", background: "#8b5cf6", color: "#fff", font: "inherit", fontWeight: "800", fontSize: "18px", padding: "14px 22px", cursor: "pointer"}
+
+/** One game's high score board, with its Play button (or "Coming soon" without a browser version) */
+function ScoreBoard({ game, board, onPlay }: { game: SiteGame; board: Board; onPlay: () => void }) {
+  return (
+    <div style={{display: "flex", flexDirection: "column", gap: "14px"}} data-board={game.id}>
+      <div style={{flex: "1", background: "#000", border: "4px double rgba(247, 147, 26, 0.75)", borderRadius: "4px", padding: "22px 20px", fontFamily: "var(--spv-arcade), 'Press Start 2P', monospace", color: "#fff", display: "flex", flexDirection: "column", gap: "14px"}}>
+        <p style={BOARD_TITLE}><GameIcon game={game.id} size={28} /><span>{game.name.toUpperCase()}</span></p>
+        <p style={{margin: "0", textAlign: "center", fontSize: "10px", color: "#3bd9ff"}}>TOP PETS</p>
+        <div style={{display: "grid", gridTemplateColumns: "3.6em 1fr 4em", gap: "0 10px", fontSize: "9px", color: "rgba(255, 255, 255, 0.5)"}}><span>RANK</span><span>NAME</span><span style={{textAlign: "right"}}>{game.unit}</span></div>
+        <ScoreRows board={board} />
+      </div>
+      {game.playable ? (
+        <button type="button" onClick={onPlay} aria-label={`Play ${game.name}`} style={PLAY_BUTTON}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 11h4M8 9v4" /><path d="M15 12h.01M18 10h.01" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.9 7.98A2.38 2.38 0 0 0 4.17 19c.66 0 1.29-.27 1.73-.76L8 16h8l2.1 2.24c.44.49 1.07.76 1.73.76a2.38 2.38 0 0 0 2.37-2.43l-.9-7.98A4 4 0 0 0 17.32 5z" /></svg>Play</button>
+      ) : (
+        <p data-coming-soon={game.id} style={{...PLAY_BUTTON, margin: "0", cursor: "default", background: "transparent", boxShadow: "inset 0 0 0 2px rgba(255, 255, 255, 0.25)", color: "rgba(255, 255, 255, 0.75)"}}><span style={{display: "inline-block", width: "0", height: "22px"}} aria-hidden="true" />Coming soon</p>
+      )}
+    </div>
+  )
 }
 
 function ScoreRows({ board }: { board: Board }) {
@@ -133,11 +162,9 @@ export function SatoshiPetLanding({
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown) }
   }, [menuOpen])
 
-  const boards: Record<Game, Board> = {
-    flappy: useTopFive("flappy"),
-    satcatcher: useTopFive("satcatcher"),
-    pickleball: useTopFive("pickleball"),
-  }
+  // Released games only (games.ts): three fill the row; more scroll sideways
+  const shown = useMemo(() => shownGames(), [])
+  const boards = useTopFives(shown.map((s) => s.id))
 
   // The printed case turns on its own (72 frames), paused while dragged or for reduced motion
   useEffect(() => {
@@ -200,12 +227,17 @@ export function SatoshiPetLanding({
     order: (e: React.MouseEvent) => { e.preventDefault(); onOrder() },
     orderWord, price, listPrice, savePct, preorder, usd, faqs,
     firmwareHref, stlHref, signupHref, connectHref, leaderboardHref,
-    scoreRows: (k: Game) => <ScoreRows board={boards[k]} />,
+    scoreBoards: shown.length <= 3 ? (
+      <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: "20px"}}>
+        {shown.map((s) => <ScoreBoard key={s.id} game={s} board={boards[s.id]} onPlay={() => setGame(s.id as Game)} />)}
+      </div>
+    ) : (
+      <BoardScroller label="High scores, one board per game">
+        {shown.map((s) => <ScoreBoard key={s.id} game={s} board={boards[s.id]} onPlay={() => setGame(s.id as Game)} />)}
+      </BoardScroller>
+    ),
     viewExploded: exploded, viewCase: !exploded,
     playing: !!game,
-    play_flappy: () => setGame("flappy"),
-    play_catcher: () => setGame("satcatcher"),
-    play_pickle: () => setGame("pickleball"),
     closePlay,
     keepOpen: (e: React.MouseEvent) => e.stopPropagation(),
     playTitle: g?.title ?? "", playHint: g?.hint ?? "", playUnit: g?.unit ?? "",
@@ -368,35 +400,7 @@ export function SatoshiPetLanding({
             </div>
             <a href={v.leaderboardHref} style={{background: "#f7931a", color: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "17px", padding: "14px 24px", borderRadius: "999px"}}>See all high scores</a>
           </div>
-          <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: "20px"}}>
-            <div style={{display: "flex", flexDirection: "column", gap: "14px"}}>
-              <div style={{flex: "1", background: "#000", border: "4px double rgba(247, 147, 26, 0.75)", borderRadius: "4px", padding: "22px 20px", fontFamily: "var(--spv-arcade), 'Press Start 2P', monospace", color: "#fff", display: "flex", flexDirection: "column", gap: "14px"}}>
-                <p style={BOARD_TITLE}><GameIcon game="flappy" size={28} /><span>FLAPPY PET</span></p>
-                <p style={{margin: "0", textAlign: "center", fontSize: "10px", color: "#3bd9ff"}}>TOP PETS</p>
-                <div style={{display: "grid", gridTemplateColumns: "3.6em 1fr 4em", gap: "0 10px", fontSize: "9px", color: "rgba(255, 255, 255, 0.5)"}}><span>RANK</span><span>NAME</span><span style={{textAlign: "right"}}>WALLS</span></div>
-                {v.scoreRows("flappy")}
-              </div>
-              <button type="button" onClick={v.play_flappy} aria-label="Play Flappy Pet" style={{display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "10px", border: "0", borderRadius: "999px", background: "#8b5cf6", color: "#fff", font: "inherit", fontWeight: "800", fontSize: "18px", padding: "14px 22px", cursor: "pointer"}}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 11h4M8 9v4" /><path d="M15 12h.01M18 10h.01" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.9 7.98A2.38 2.38 0 0 0 4.17 19c.66 0 1.29-.27 1.73-.76L8 16h8l2.1 2.24c.44.49 1.07.76 1.73.76a2.38 2.38 0 0 0 2.37-2.43l-.9-7.98A4 4 0 0 0 17.32 5z" /></svg>Play</button>
-            </div>
-            <div style={{display: "flex", flexDirection: "column", gap: "14px"}}>
-              <div style={{flex: "1", background: "#000", border: "4px double rgba(247, 147, 26, 0.75)", borderRadius: "4px", padding: "22px 20px", fontFamily: "var(--spv-arcade), 'Press Start 2P', monospace", color: "#fff", display: "flex", flexDirection: "column", gap: "14px"}}>
-                <p style={BOARD_TITLE}><GameIcon game="satcatcher" size={28} /><span>SAT CATCHER</span></p>
-                <p style={{margin: "0", textAlign: "center", fontSize: "10px", color: "#3bd9ff"}}>TOP PETS</p>
-                <div style={{display: "grid", gridTemplateColumns: "3.6em 1fr 4em", gap: "0 10px", fontSize: "9px", color: "rgba(255, 255, 255, 0.5)"}}><span>RANK</span><span>NAME</span><span style={{textAlign: "right"}}>SATS</span></div>
-                {v.scoreRows("satcatcher")}
-              </div>
-              <button type="button" onClick={v.play_catcher} aria-label="Play Sat Catcher" style={{display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "10px", border: "0", borderRadius: "999px", background: "#8b5cf6", color: "#fff", font: "inherit", fontWeight: "800", fontSize: "18px", padding: "14px 22px", cursor: "pointer"}}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 11h4M8 9v4" /><path d="M15 12h.01M18 10h.01" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.9 7.98A2.38 2.38 0 0 0 4.17 19c.66 0 1.29-.27 1.73-.76L8 16h8l2.1 2.24c.44.49 1.07.76 1.73.76a2.38 2.38 0 0 0 2.37-2.43l-.9-7.98A4 4 0 0 0 17.32 5z" /></svg>Play</button>
-            </div>
-            <div style={{display: "flex", flexDirection: "column", gap: "14px"}}>
-              <div style={{flex: "1", background: "#000", border: "4px double rgba(247, 147, 26, 0.75)", borderRadius: "4px", padding: "22px 20px", fontFamily: "var(--spv-arcade), 'Press Start 2P', monospace", color: "#fff", display: "flex", flexDirection: "column", gap: "14px"}}>
-                <p style={BOARD_TITLE}><GameIcon game="pickleball" size={28} /><span>PICKLEBALL</span></p>
-                <p style={{margin: "0", textAlign: "center", fontSize: "10px", color: "#3bd9ff"}}>TOP PETS</p>
-                <div style={{display: "grid", gridTemplateColumns: "3.6em 1fr 4em", gap: "0 10px", fontSize: "9px", color: "rgba(255, 255, 255, 0.5)"}}><span>RANK</span><span>NAME</span><span style={{textAlign: "right"}}>RALLY</span></div>
-                {v.scoreRows("pickleball")}
-              </div>
-              <button type="button" onClick={v.play_pickle} aria-label="Play Pickleball" style={{display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "10px", border: "0", borderRadius: "999px", background: "#8b5cf6", color: "#fff", font: "inherit", fontWeight: "800", fontSize: "18px", padding: "14px 22px", cursor: "pointer"}}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 11h4M8 9v4" /><path d="M15 12h.01M18 10h.01" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.9 7.98A2.38 2.38 0 0 0 4.17 19c.66 0 1.29-.27 1.73-.76L8 16h8l2.1 2.24c.44.49 1.07.76 1.73.76a2.38 2.38 0 0 0 2.37-2.43l-.9-7.98A4 4 0 0 0 17.32 5z" /></svg>Play</button>
-            </div>
-          </div>
+          {v.scoreBoards}
         </div>
       </section>
 
