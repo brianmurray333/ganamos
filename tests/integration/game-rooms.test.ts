@@ -446,3 +446,130 @@ describe('game rooms: Pickleball results', () => {
     expect((await act(players[0], roomId, 'report', { winner: 'left', left: 2, right: 6 })).status).toBe(400)
   })
 })
+
+describe('game rooms: nearby play (the code from the host pet\'s radio invite)', () => {
+  async function nearbyList(p: Player, roomId: string, code: string, game = 'flappy') {
+    const res = await listGET(new NextRequest(`http://localhost/api/game/rooms?game=${game}`, {
+      headers: { ...headers(p), 'X-Nearby-Room': roomId, 'X-Nearby-Code': code },
+    }))
+    return { status: res.status, body: await res.json() }
+  }
+  const wrongCode = () => randomBytes(12).toString('hex')
+
+  it('only the host gets the code, once; only its hash is stored', async () => {
+    const [host, kid] = await family(2)
+    const created = await create(host, 'flappy', 0)
+    const { roomId, nearbyCode } = created.body.room
+    expect(nearbyCode).toMatch(/^[0-9a-f]{24}$/)
+    const row = await queryOne<{ nearby_code_hash: string }>(`SELECT nearby_code_hash FROM game_rooms WHERE id = $1`, [roomId])
+    expect(row.nearby_code_hash).toMatch(/^[0-9a-f]{64}$/)
+    expect(row.nearby_code_hash).not.toContain(nearbyCode)
+    // Never again: not in the room state, the list or a join
+    const joined = await act(kid, roomId, 'join')
+    const seen = JSON.stringify((await state(host, roomId)).body) + JSON.stringify((await list(kid)).body) +
+      JSON.stringify(joined.body) + JSON.stringify((await state(kid, roomId)).body)
+    expect(seen).not.toContain(nearbyCode)
+    expect(seen).not.toContain(row.nearby_code_hash)
+  })
+
+  it('a pet in another family with the code sees and joins the room; without it, nothing', async () => {
+    const [host] = await family(1)
+    const neighbour = await seedPlayer()
+    const { roomId, nearbyCode } = (await create(host, 'flappy', 0)).body.room
+
+    expect((await list(neighbour, 'flappy')).body.rooms.map((r: any) => r.roomId)).not.toContain(roomId)
+    expect((await nearbyList(neighbour, roomId, wrongCode())).body.rooms.map((r: any) => r.roomId)).not.toContain(roomId)
+    expect((await act(neighbour, roomId, 'join')).status).toBe(404)
+    expect((await act(neighbour, roomId, 'join', { nearbyCode: wrongCode() })).status).toBe(404)
+
+    const listed = (await nearbyList(neighbour, roomId, nearbyCode)).body.rooms
+    expect(listed).toHaveLength(1)
+    expect(listed[0]).toMatchObject({ roomId, nearby: true, hostPetName: host.petName })
+    const joined = await act(neighbour, roomId, 'join', { nearbyCode })
+    expect(joined.status).toBe(200)
+    expect(joined.body.room.youAreIn).toBe(true)
+    // Once in, it's a member like any other (state, start, play)
+    expect((await state(neighbour, roomId)).body.room.players).toHaveLength(2)
+    expect((await act(host, roomId, 'start')).body.room.status).toBe('playing')
+  })
+
+  it('the code opens only its own room, and other families still never see the rest', async () => {
+    const [host] = await family(1)
+    const neighbour = await seedPlayer()
+    const a = (await create(host, 'flappy', 0)).body.room
+    const otherHost = await seedPlayer()
+    const b = (await create(otherHost, 'flappy', 0)).body.room
+    // A's code doesn't open B
+    expect((await nearbyList(neighbour, b.roomId, a.nearbyCode)).body.rooms).toHaveLength(0)
+    expect((await act(neighbour, b.roomId, 'join', { nearbyCode: a.nearbyCode })).status).toBe(404)
+    expect((await nearbyList(neighbour, a.roomId, a.nearbyCode)).body.rooms.map((r: any) => r.roomId)).toEqual([a.roomId])
+  })
+
+  it('a nearby bet room holds, pays and returns bets exactly like a family room', async () => {
+    const [host] = await family(1)
+    const neighbour = await seedPlayer()
+    const { roomId, nearbyCode } = (await create(host, 'pickleball', 100)).body.room
+    const listed = (await nearbyList(neighbour, roomId, nearbyCode, 'pickleball')).body.rooms[0]
+    expect(listed).toMatchObject({ bet: 100, canAfford: true, nearby: true })
+    const joined = await act(neighbour, roomId, 'join', { nearbyCode })
+    expect(joined.body.room.pot).toBe(200)
+    expect(await balance(neighbour.userId)).toBe(900)
+    await act(host, roomId, 'start')
+    // Results must still agree: a disputed result returns every bet
+    await act(host, roomId, 'report', { winner: 'left', left: 6, right: 0 })
+    const res = await act(neighbour, roomId, 'report', { winner: 'right', left: 1, right: 6 })
+    expect(res.body.room.voidReason).toBe('results_disagree')
+    expect(await balance(host.userId)).toBe(1000)
+    expect(await balance(neighbour.userId)).toBe(1000)
+  })
+
+  it('a nearby pet must cover the bet like anyone else', async () => {
+    const [host] = await family(1)
+    const neighbour = await seedPlayer({ balance: 40 })
+    const { roomId, nearbyCode } = (await create(host, 'flappy', 50)).body.room
+    expect((await nearbyList(neighbour, roomId, nearbyCode)).body.rooms[0].canAfford).toBe(false)
+    expect((await act(neighbour, roomId, 'join', { nearbyCode })).status).toBe(402)
+    expect(await balance(neighbour.userId)).toBe(40)
+  })
+
+  it('the code dies with the room: not once it has started, ended or expired', async () => {
+    const [host, kid] = await family(2)
+    const neighbour = await seedPlayer()
+    const started = (await create(host, 'flappy', 0)).body.room
+    await act(kid, started.roomId, 'join')
+    await act(host, started.roomId, 'start')
+    expect((await act(neighbour, started.roomId, 'join', { nearbyCode: started.nearbyCode })).status).toBe(409)
+    expect((await nearbyList(neighbour, started.roomId, started.nearbyCode)).body.rooms).toHaveLength(0)
+
+    const host2 = await seedPlayer()
+    const expiring = (await create(host2, 'flappy', 10)).body.room
+    await age(expiring.roomId, 'expires_at', '1 second')
+    expect((await nearbyList(neighbour, expiring.roomId, expiring.nearbyCode)).body.rooms).toHaveLength(0)
+    expect((await act(neighbour, expiring.roomId, 'join', { nearbyCode: expiring.nearbyCode })).status).toBe(409)
+    expect(await balance(neighbour.userId)).toBe(1000)
+    expect(await balance(host2.userId)).toBe(1000)
+  })
+
+  it('after 20 wrong codes a room takes no nearby code at all, even the right one', async () => {
+    const [host] = await family(1)
+    const guessers = [await seedPlayer(), await seedPlayer()]
+    const neighbour = await seedPlayer()
+    const { roomId, nearbyCode } = (await create(host, 'flappy', 0)).body.room
+    for (let i = 0; i < 10; i++) {
+      expect((await act(guessers[0], roomId, 'join', { nearbyCode: wrongCode() })).status).toBe(404)
+      await nearbyList(guessers[1], roomId, wrongCode())
+    }
+    const row = await queryOne<{ nearby_misses: number }>(`SELECT nearby_misses FROM game_rooms WHERE id = $1`, [roomId])
+    expect(row.nearby_misses).toBe(20)
+    expect((await nearbyList(neighbour, roomId, nearbyCode)).body.rooms).toHaveLength(0)
+    expect((await act(neighbour, roomId, 'join', { nearbyCode })).status).toBe(404)
+  })
+
+  it('family play is unchanged: family needs no code, and a code changes nothing for them', async () => {
+    const [host, kid] = await family(2)
+    const { roomId } = (await create(host, 'flappy', 10)).body.room
+    const listed = (await list(kid, 'flappy')).body.rooms.find((r: any) => r.roomId === roomId)
+    expect(listed.nearby).toBe(false)
+    expect((await act(kid, roomId, 'join', { nearbyCode: wrongCode() })).status).toBe(200)
+  })
+})

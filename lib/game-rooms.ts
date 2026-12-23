@@ -104,6 +104,35 @@ export function isOwnerLinkCode(stored: unknown, deviceId: string, code: string 
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
+// ----- Nearby play -----
+// A room's "nearby code": 12 random bytes the API makes when a room opens and
+// gives to the host pet only. The host broadcasts it in its ESP-NOW invite, so
+// only pets in radio range learn it; with it a pet may join that open room even
+// across families. Only its sha256 is stored (game_rooms.nearby_code_hash).
+const NEARBY_CODE_RE = /^[0-9a-f]{24}$/
+
+export function makeNearbyCode(): { code: string; hash: string } {
+  const code = randomBytes(12).toString("hex")
+  return { code, hash: createHash("sha256").update(code, "utf8").digest("hex") }
+}
+
+/** A well-formed nearby code (24 hex characters), lowercased, or null */
+export function normaliseNearbyCode(v: unknown): string | null {
+  if (typeof v !== "string") return null
+  const c = v.trim().toLowerCase()
+  return NEARBY_CODE_RE.test(c) ? c : null
+}
+
+/**
+ * Each pet may present a nearby code only so often (a pet hears a handful of
+ * invites at most). On top of this the database stops accepting codes for a
+ * room after 20 wrong ones; codes are 96 random bits, so guessing is hopeless
+ * anyway.
+ */
+export function nearbyAttemptAllowed(deviceId: string): boolean {
+  return checkRateLimit(`game-nearby-${deviceId}`, { maxRequests: 30, windowMs: 10 * 60 * 1000 }).allowed
+}
+
 export type GameDevice = { id: string; user_id: string; pet_name: string }
 
 /** The X-Device-Id / X-Device-Secret pair on a request, when well-formed */
@@ -190,6 +219,8 @@ export async function callGameRpc(
   }
   if (data && typeof data === "object" && "error" in (data as Record<string, unknown>)) {
     const code = String((data as Record<string, unknown>).error)
+    // A refusal that must still commit (a wrong nearby code is counted): no room view to send
+    if (code === "room_not_found") return gameError(code)
     return NextResponse.json({ success: false, error: code, message: ERRORS[code]?.message || "Something went wrong", room: data }, { status: 409 })
   }
   return NextResponse.json({ success: true, room: data ?? null })

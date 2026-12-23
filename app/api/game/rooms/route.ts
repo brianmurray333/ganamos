@@ -5,7 +5,11 @@ import {
   callGameRpc,
   gameError,
   isGameType,
+  isUuid,
+  makeNearbyCode,
+  nearbyAttemptAllowed,
   normaliseMac,
+  normaliseNearbyCode,
   BET_SIZES,
 } from "@/lib/game-rooms"
 
@@ -16,6 +20,9 @@ export const dynamic = "force-dynamic"
  * Open rooms this device may join (family and shared Ganamos groups), the
  * device's spendable balance, and the room it is already in, if any.
  * Headers: X-Device-Id, X-Device-Secret.
+ * Nearby play: X-Nearby-Room + X-Nearby-Code (from a host's ESP-NOW invite)
+ * also list that one room, whoever's it is, if the code is right and the room
+ * is open; it carries `nearby: true` when it's listed only because of the code.
  */
 export async function GET(request: NextRequest) {
   const supabase = createServerSupabaseClient()
@@ -25,8 +32,16 @@ export async function GET(request: NextRequest) {
   const game = request.nextUrl.searchParams.get("game")
   if (game !== null && !isGameType(game)) return gameError("invalid_game")
 
+  // A nearby room is only looked at with a well-formed id and code, within the
+  // per-pet limit; otherwise the list is the usual one.
+  const nearbyRoom = request.headers.get("x-nearby-room")?.trim().toLowerCase() || ""
+  const nearbyCode = normaliseNearbyCode(request.headers.get("x-nearby-code"))
+  const nearby = isUuid(nearbyRoom) && nearbyCode && nearbyAttemptAllowed(auth.device.id)
+    ? { p_nearby_room: nearbyRoom, p_nearby_code: nearbyCode }
+    : {}
+
   const [list, current] = await Promise.all([
-    supabase.rpc("game_room_list", { p_device: auth.device.id, p_game: game }),
+    supabase.rpc("game_room_list", { p_device: auth.device.id, p_game: game, ...nearby }),
     supabase.rpc("game_room_current", { p_device: auth.device.id }),
   ])
   if (list.error || current.error) {
@@ -39,6 +54,8 @@ export async function GET(request: NextRequest) {
 /**
  * POST /api/game/rooms  { game, bet, mac? }
  * Open a room as host. A bet is held from the host's balance right away.
+ * The response's room carries `nearbyCode` (this response only, never again):
+ * the host pet puts it in its ESP-NOW invite so pets nearby can join.
  */
 export async function POST(request: NextRequest) {
   const supabase = createServerSupabaseClient()
@@ -57,10 +74,15 @@ export async function POST(request: NextRequest) {
   const mac = normaliseMac(body.mac)
   if (game === "pickleball" && !mac) return gameError("invalid_request")
 
-  return callGameRpc(supabase, "game_room_create", {
+  const nearby = makeNearbyCode()
+  const res = await callGameRpc(supabase, "game_room_create", {
     p_device: auth.device.id,
     p_game: game,
     p_bet: bet,
     p_mac: mac,
+    p_nearby_hash: nearby.hash,
   })
+  if (res.status !== 200) return res
+  const created = await res.json()
+  return NextResponse.json({ ...created, room: { ...created.room, nearbyCode: nearby.code } })
 }

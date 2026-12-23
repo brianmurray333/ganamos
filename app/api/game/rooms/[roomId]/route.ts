@@ -1,7 +1,16 @@
 import { NextRequest } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { NextResponse } from "next/server"
-import { authenticateGameDevice, callGameRpc, gameError, isUuid, normaliseMac, withPlayerLooks } from "@/lib/game-rooms"
+import {
+  authenticateGameDevice,
+  callGameRpc,
+  gameError,
+  isUuid,
+  nearbyAttemptAllowed,
+  normaliseMac,
+  normaliseNearbyCode,
+  withPlayerLooks,
+} from "@/lib/game-rooms"
 
 export const dynamic = "force-dynamic"
 
@@ -27,7 +36,9 @@ export async function GET(request: NextRequest, { params }: Params) {
 
 /**
  * POST /api/game/rooms/:roomId  { action, ... }
- *   join   { mac? }                 bet is held when you join
+ *   join   { mac?, nearbyCode? }    bet is held when you join; nearbyCode (from
+ *                                   the host's ESP-NOW invite) lets a pet that
+ *                                   isn't family join this open room
  *   leave                           before the start: bet returned (host leaving closes the room)
  *   start                           host only, 2+ players
  *   turn_begin                      Flappy / Sat Catcher: your turn's run starts now
@@ -51,8 +62,15 @@ export async function POST(request: NextRequest, { params }: Params) {
   const base = { p_room: roomId, p_device: auth.device.id }
 
   switch (body.action) {
-    case "join":
-      return callGameRpc(supabase, "game_room_join", { ...base, p_mac: normaliseMac(body.mac) })
+    case "join": {
+      const nearbyCode = normaliseNearbyCode(body.nearbyCode)
+      if (nearbyCode && !nearbyAttemptAllowed(auth.device.id)) return gameError("rate_limited")
+      return callGameRpc(supabase, "game_room_join", {
+        ...base,
+        p_mac: normaliseMac(body.mac),
+        ...(nearbyCode ? { p_nearby_code: nearbyCode } : {}),
+      })
+    }
     case "leave":
       return callGameRpc(supabase, "game_room_leave", base)
     case "start":
