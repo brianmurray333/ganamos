@@ -88,7 +88,7 @@ function HighScores({ board, unit }: { board: Board | undefined; unit: string })
                     {e.petName.toUpperCase()}
                   </span>
                 </span>
-                <span className="text-right tabular-nums">{String(e.score).padStart(5, "0")}</span>
+                <span className="text-right tabular-nums">{e.score}</span>
               </li>
             )
           })}
@@ -110,7 +110,7 @@ function HighScores({ board, unit }: { board: Board | undefined; unit: string })
         ) : null}
       </div>
       <p className="mt-5 text-center text-[9px] text-white/40" aria-hidden={!(board && board !== "error" && board.plays > 0)}>
-        {board && board !== "error" && board.plays > 0 ? `${board.plays.toLocaleString()} GAMES PLAYED` : "\u00a0"}
+        {board && board !== "error" && board.plays > 0 ? `${board.plays.toLocaleString()} ${board.plays === 1 ? "GAME" : "GAMES"} PLAYED` : "\u00a0"}
       </p>
     </div>
   )
