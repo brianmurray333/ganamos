@@ -54,6 +54,8 @@ type ActivityItem = {
   amount?: number;
   timestamp: Date;
   postId?: string;
+  /** Where the row goes when it isn't a post */
+  href?: string;
   location?: string;
 };
 
@@ -152,7 +154,7 @@ export function ActivityIcon({ type }: { type: string }) {
 function ActivityRow({ activity }: { activity: ActivityItem }) {
   return (
     <ListRow
-      href={activity.postId ? `/post/${activity.postId}` : undefined}
+      href={activity.postId ? `/post/${activity.postId}` : activity.href}
       leading={<ActivityIcon type={activity.type} />}
       title={activity.title}
       meta={formatShortAgo(activity.timestamp)}
@@ -246,6 +248,7 @@ type ActivityRecord = {
     result?: string;
     group_name?: string;
     requester_name?: string;
+    inviter_name?: string;
   };
 };
 
@@ -256,6 +259,7 @@ const transformActivity = (activity: ActivityRecord): ActivityItem => {
   let amount: number | undefined;
   let postId: string | undefined = activity.related_id;
   let type: ActivityType = "internal";
+  let href: string | undefined;
 
   switch (activity.type) {
     case "post":
@@ -378,6 +382,13 @@ const transformActivity = (activity: ActivityRecord): ActivityItem => {
       type = "group_joined";
       postId = undefined;
       break;
+    case "group_invite_received":
+      title = `${(meta.inviter_name || "Someone").split(" ")[0]} invited you`;
+      description = meta.group_name;
+      type = "group_joined";
+      postId = undefined;
+      href = "/profile?sheet=groups";
+      break;
     default:
       title = activity.type.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
       description = meta.title;
@@ -391,6 +402,7 @@ const transformActivity = (activity: ActivityRecord): ActivityItem => {
     amount,
     timestamp: new Date(activity.timestamp),
     postId,
+    href,
   };
 };
 

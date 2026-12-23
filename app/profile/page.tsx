@@ -957,6 +957,8 @@ export default function ProfilePage() {
           setGroupSheetOpen(true);
         }}
         refreshKey={groupsKey}
+        showInvites={!isConnectedAccount}
+        onJoined={() => setGroupsKey((k) => k + 1)}
       />
       <GroupSheet
         open={groupSheetOpen}
