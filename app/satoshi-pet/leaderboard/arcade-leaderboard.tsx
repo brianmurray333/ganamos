@@ -3,30 +3,36 @@
 /**
  * The leaderboard page: one section per game, each with an arcade-style high
  * score table (top 10 pets, each pet's best score, from the same leaderboards
- * the pets show) and, under it, the game playable on the pet's screen. On wide
- * screens the three games sit side by side.
+ * the pets show) and, under it, the game playable on the pet's screen (or
+ * "Coming soon" for a game without a browser version yet). On wide screens
+ * the games sit three to a row. Only released games are shown (games.ts).
  */
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { ArrowLeft } from "lucide-react"
 import { PetScreen, type PetScreenMode } from "../pet-screen"
 import { GameIcon, PetAvatar } from "../leaderboard-icons"
+import { shownGames, type SiteGame } from "../games"
+import type { GameType } from "@/lib/game-types"
 
-type Game = "flappy" | "satcatcher" | "pickleball"
+type Game = GameType
 type Entry = { rank: number; petName: string; petType?: string | null; score: number }
 type Board = { entries: Entry[]; plays: number } | "error"
 
-const GAMES: { id: Game; name: string; unit: string; how: string; label: string }[] = [
-  { id: "flappy", name: "Flappy Pet", unit: "WALLS", how: "Tap to flap through the gaps.", label: "Play Flappy Pet: tap to flap" },
-  { id: "satcatcher", name: "Sat Catcher", unit: "SATS", how: "Tap to turn around. Catch sats, dodge skulls.", label: "Play Sat Catcher: tap to turn around" },
-  {
-    id: "pickleball",
-    name: "Pickleball",
-    unit: "RALLY",
+// How to play each game (and its game screen's label); a game without a
+// browser version yet only says what it is
+const HOW: Record<Game, { how: string; label?: string }> = {
+  flappy: { how: "Tap to flap through the gaps.", label: "Play Flappy Pet: tap to flap" },
+  satcatcher: { how: "Tap to turn around. Catch sats, dodge skulls.", label: "Play Sat Catcher: tap to turn around" },
+  pickleball: {
     how: "Tap once for the top zone, twice for the bottom.",
     label: "Play Pickleball: tap once for the top zone, twice for the bottom",
   },
-]
+  pong: { how: "Keep the ball in play. On your pet now." },
+  satfighter: { how: "Fight for the sat. On your pet now." },
+}
+
+type ArcadeGame = SiteGame & { how: string; label?: string }
 
 // Classic cabinet rows: every rank its own color
 const ROW_COLORS = ["#ff3b3b", "#ff9f1a", "#ffe23b", "#3bff74", "#3bd9ff", "#5b8cff", "#c06bff", "#ff6bcb", "#f4f4f4", "#a5abb8"]
@@ -130,7 +136,7 @@ const ARCADE_CSS = `
       `
 
 /** One game: its high score table, then the playable screen with the score to beat */
-function GameSection({ g, i, fontClass }: { g: (typeof GAMES)[number]; i: number; fontClass: string }) {
+function GameSection({ g, i, fontClass }: { g: ArcadeGame; i: number; fontClass: string }) {
   const board = useBoard(g.id)
   return (
     <section
@@ -153,13 +159,24 @@ function GameSection({ g, i, fontClass }: { g: (typeof GAMES)[number]; i: number
         <div className={`${fontClass} mt-6`}>
           <HighScores board={board} unit={g.unit} />
         </div>
-        <PetScreen
-          mode={g.id as PetScreenMode}
-          label={g.label}
-          frame="bezel"
-          className="mx-auto mt-8 w-full max-w-xl lg:max-w-[320px]"
-          top={board && board !== "error" ? board.entries[0]?.score : undefined}
-        />
+        {g.playable ? (
+          <PetScreen
+            mode={g.id as PetScreenMode}
+            label={g.label ?? `Play ${g.name}`}
+            frame="bezel"
+            className="mx-auto mt-8 w-full max-w-xl lg:max-w-[320px]"
+            top={board && board !== "error" ? board.entries[0]?.score : undefined}
+          />
+        ) : (
+          <p
+            className={`${fontClass} mx-auto mt-8 w-full max-w-xl rounded-sm border border-dashed border-white/20 px-4 py-6 text-center text-[10px] leading-6 text-white/60 lg:max-w-[320px]`}
+            data-coming-soon={g.id}
+          >
+            COMING SOON
+            <br />
+            <span className="text-white/40">TO YOUR BROWSER</span>
+          </p>
+        )}
       </div>
     </section>
   )
@@ -167,6 +184,7 @@ function GameSection({ g, i, fontClass }: { g: (typeof GAMES)[number]; i: number
 
 export function ArcadeLeaderboard({ fontClass, homeHref }: { fontClass: string; homeHref: string }) {
   const home = homeHref
+  const GAMES: ArcadeGame[] = shownGames().map((g) => ({ ...g, ...HOW[g.id] }))
   return (
     <div className="arcade-root relative min-h-screen overflow-x-clip bg-[#05060b] text-white">
       <style dangerouslySetInnerHTML={{ __html: ARCADE_CSS }} />
@@ -178,7 +196,7 @@ export function ArcadeLeaderboard({ fontClass, homeHref }: { fontClass: string; 
             <img src="/satoshi-pet-favicon.svg" alt="" width={28} height={28} className="h-7 w-7 drop-shadow-[0_0_10px_rgba(139,92,246,0.55)]" />
             <span className="font-bold tracking-tight">Satoshi Pet</span>
           </Link>
-          <nav aria-label="Games" className={`${fontClass} hidden gap-4 text-[10px] sm:flex`}>
+          <nav aria-label="Games" className={`${fontClass} hidden gap-4 text-[10px] ${GAMES.length > 3 ? "lg:flex" : "sm:flex"}`}>
             {GAMES.map((g) => (
               <a key={g.id} href={`#${g.id}`} className="text-white/60 hover:text-[#ffe23b]">
                 {g.name.toUpperCase()}
@@ -195,7 +213,7 @@ export function ArcadeLeaderboard({ fontClass, homeHref }: { fontClass: string; 
             The best pets in every game. Scores come straight from the pets. Warm up here, then beat them on yours.
           </p>
           <p className={`${fontClass} arcade-blink mt-6 text-[10px] text-[#ffe23b] sm:text-xs`}>INSERT COIN</p>
-          <nav aria-label="Games" className={`${fontClass} mt-8 flex flex-wrap justify-center gap-2 sm:hidden`}>
+          <nav aria-label="Games" className={`${fontClass} mt-8 flex flex-wrap justify-center gap-2 ${GAMES.length > 3 ? "lg:hidden" : "sm:hidden"}`}>
             {GAMES.map((g) => (
               <a key={g.id} href={`#${g.id}`} className="rounded-sm border border-white/20 px-3 py-2 text-[9px] text-white/70">
                 {g.name.toUpperCase()}
@@ -204,7 +222,7 @@ export function ArcadeLeaderboard({ fontClass, homeHref }: { fontClass: string; 
           </nav>
         </div>
 
-        {/* Wide screens: the three games side by side, scores first */}
+        {/* Wide screens: three games to a row (a 4th and 5th wrap to a new row), scores first */}
         <div className="mx-auto max-w-6xl px-4 lg:grid lg:grid-cols-3 lg:gap-8 lg:pb-8">
           {GAMES.map((g, i) => <GameSection key={g.id} g={g} i={i} fontClass={fontClass} />)}
         </div>
