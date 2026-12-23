@@ -1,3 +1,5 @@
+"use client"
+
 /**
  * While pet setup is open for a pet's code, tell the server so the pet shows
  * its "Hatching! Finish on the phone" egg; when setup closes (or the phone
@@ -6,9 +8,9 @@
  * PAIRING_SCAN_WINDOW_SECONDS (lib/pet-sightings.ts) if the clear is lost.
  */
 import { useEffect } from "react"
+import { PAIRING_SCAN_HEARTBEAT_SECONDS } from "./pet-scan-timing"
 
-/** How often an open setup refreshes its mark (the server keeps it 45 s). */
-export const PAIRING_SCAN_HEARTBEAT_SECONDS = 15
+export { PAIRING_SCAN_HEARTBEAT_SECONDS }
 
 const URL_ = "/api/device/scanned"
 

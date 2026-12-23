@@ -129,7 +129,7 @@ export async function wasPairingCodeSeenRecently(
 /** A scan counts this long after its last refresh. */
 export const PAIRING_SCAN_WINDOW_SECONDS = 45
 /** How often an open setup sheet refreshes its scan (well inside the window). */
-export { PAIRING_SCAN_HEARTBEAT_SECONDS } from "./pet-scan-heartbeat"
+export { PAIRING_SCAN_HEARTBEAT_SECONDS } from "./pet-scan-timing"
 
 export function hashPairingScan(code: string, key = process.env.SUPABASE_SECRET_API_KEY || ""): string | null {
   const clean = normalizePairingCode(code)
