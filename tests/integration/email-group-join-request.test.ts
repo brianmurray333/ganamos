@@ -3,12 +3,34 @@
  *
  * Tests group join request handling, email notifications to admins, and error scenarios.
  * Uses real database with per-test cleanup and mock email service for verification.
+ * Auth is mocked to a seeded user; the route needs a signed-in caller and a
+ * recent pending group_members row for the requester.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { POST } from '@/app/api/email/group-join-request/route'
-import { seedUser } from './helpers/test-isolation'
+import { seedUser, seedConnectedAccount } from './helpers/test-isolation'
 import { getPool, trackUser } from '../setup-db'
 import { mockEmailStore } from '@/lib/mock-email-store'
+
+const authState = vi.hoisted(() => ({ userId: null as string | null }))
+
+vi.mock('@supabase/auth-helpers-nextjs', async () => {
+  const { getAuthenticatedClient, getAnonClient } = await import('./helpers/db-client')
+  return {
+    createRouteHandlerClient: vi.fn(() => {
+      const client = authState.userId ? getAuthenticatedClient(authState.userId) : getAnonClient()
+      const mockClient = Object.create(client)
+      const user = authState.userId ? { id: authState.userId } : null
+      mockClient.auth = {
+        getUser: async () => ({ data: { user }, error: null }),
+        getSession: async () => ({ data: { session: user ? { user } : null }, error: null }),
+      }
+      return mockClient
+    }),
+  }
+})
+
+vi.mock('next/headers', () => ({ cookies: vi.fn(() => ({})) }))
 
 // Mock the email service to use mock store
 vi.mock('@/lib/transaction-emails', () => ({
@@ -123,7 +145,8 @@ async function seedGroupMember(
   groupId: string,
   userId: string,
   role: 'admin' | 'member' = 'member',
-  status: 'approved' | 'pending' = 'approved'
+  status: 'approved' | 'pending' = 'approved',
+  at: Date = new Date()
 ) {
   const pool = getPool()
   const client = await pool.connect()
@@ -134,9 +157,9 @@ async function seedGroupMember(
     await client.query(
       `
       INSERT INTO group_members (id, group_id, user_id, role, status, created_at, updated_at)
-      VALUES ($1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, now(), now())
+      VALUES ($1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, $6::timestamptz, $6::timestamptz)
     `,
-      [id, groupId, userId, role, status]
+      [id, groupId, userId, role, status, at.toISOString()]
     )
 
     return { id, groupId, userId, role, status }
@@ -162,6 +185,12 @@ async function cleanupGroup(groupId: string) {
   }
 }
 
+// Sign in as the requester with a fresh pending request for the group
+async function asPendingRequester(groupId: string, userId: string) {
+  await seedGroupMember(groupId, userId, 'member', 'pending')
+  authState.userId = userId
+}
+
 // Helper to create NextRequest for group join request
 function createGroupJoinRequest(body: { groupId?: string; requesterId?: string } | null = null) {
   return new Request('http://localhost:3000/api/email/group-join-request', {
@@ -176,6 +205,7 @@ function createGroupJoinRequest(body: { groupId?: string; requesterId?: string }
 describe('POST /api/email/group-join-request', () => {
   beforeEach(() => {
     mockEmailStore.clear()
+    authState.userId = null
   })
 
   describe('Success Cases', () => {
@@ -195,6 +225,7 @@ describe('POST /api/email/group-join-request', () => {
 
       try {
         // Make request
+        await asPendingRequester(group.id, requester.id)
         const request = createGroupJoinRequest({
           groupId: group.id,
           requesterId: requester.id,
@@ -265,6 +296,7 @@ describe('POST /api/email/group-join-request', () => {
       await seedGroupMember(group.id, externalAdmin.id, 'admin', 'approved')
 
       try {
+        await asPendingRequester(group.id, requester.id)
         const request = createGroupJoinRequest({
           groupId: group.id,
           requesterId: requester.id,
@@ -350,6 +382,8 @@ describe('POST /api/email/group-join-request', () => {
         await seedGroupMember(group.id, adminWithEmail.id, 'admin', 'approved')
         await seedGroupMember(group.id, adminNoEmailId, 'admin', 'approved')
 
+        await asPendingRequester(group.id, requester.id)
+
         const request = createGroupJoinRequest({
           groupId: group.id,
           requesterId: requester.id,
@@ -374,8 +408,26 @@ describe('POST /api/email/group-join-request', () => {
   })
 
   describe('Error Cases', () => {
+    it('should return 401 when signed out', async () => {
+      const requester = await seedUser({ name: 'Requester' })
+      const admin = await seedUser({ name: 'Admin', email: `admin-${crypto.randomUUID().slice(0, 8)}@example.com` })
+      const group = await seedGroup()
+      await seedGroupMember(group.id, admin.id, 'admin', 'approved')
+      await seedGroupMember(group.id, requester.id, 'member', 'pending')
+
+      try {
+        authState.userId = null
+        const response = await POST(createGroupJoinRequest({ groupId: group.id, requesterId: requester.id }))
+        expect(response.status).toBe(401)
+        expect(mockEmailStore.getEmailsByType('group_join_request')).toHaveLength(0)
+      } finally {
+        await cleanupGroup(group.id)
+      }
+    })
+
     it('should return 400 when groupId is missing', async () => {
       const requester = await seedUser()
+      authState.userId = requester.id
 
       const request = createGroupJoinRequest({
         requesterId: requester.id,
@@ -391,35 +443,34 @@ describe('POST /api/email/group-join-request', () => {
       expect(mockEmailStore.getEmailsByType('group_join_request')).toHaveLength(0)
     })
 
-    it('should return 400 when requesterId is missing', async () => {
+    it('should default requesterId to the signed-in user', async () => {
+      const requester = await seedUser({ name: 'Default Requester' })
+      const admin = await seedUser({ name: 'Admin', email: `admin-${crypto.randomUUID().slice(0, 8)}@example.com` })
       const group = await seedGroup()
+      await seedGroupMember(group.id, admin.id, 'admin', 'approved')
+      await asPendingRequester(group.id, requester.id)
 
       try {
-        const request = createGroupJoinRequest({
-          groupId: group.id,
-        } as any)
-
-        const response = await POST(request)
-        const data = await response.json()
-
-        expect(response.status).toBe(400)
-        expect(data.error).toBe('Missing required parameters')
-
-        // Verify no emails sent
-        expect(mockEmailStore.getEmailsByType('group_join_request')).toHaveLength(0)
+        const response = await POST(createGroupJoinRequest({ groupId: group.id } as any))
+        expect(response.status).toBe(200)
+        const emails = mockEmailStore.getEmailsByType('group_join_request')
+        expect(emails).toHaveLength(1)
+        expect((emails[0].metadata as any)?.requesterName).toBe('Default Requester')
       } finally {
         await cleanupGroup(group.id)
       }
     })
 
-    it('should return 500 when request body is null', async () => {
+    it('should return 400 when request body is null', async () => {
+      const requester = await seedUser()
+      authState.userId = requester.id
       const request = createGroupJoinRequest(null)
 
       const response = await POST(request)
       const data = await response.json()
 
-      expect(response.status).toBe(500)
-      expect(data.error).toBe('Failed to send email notifications')
+      expect(response.status).toBe(400)
+      expect(data.error).toBe('Missing required parameters')
 
       // Verify no emails sent
       expect(mockEmailStore.getEmailsByType('group_join_request')).toHaveLength(0)
@@ -427,6 +478,7 @@ describe('POST /api/email/group-join-request', () => {
 
     it('should return 404 when group does not exist', async () => {
       const requester = await seedUser()
+      authState.userId = requester.id
       const nonExistentGroupId = crypto.randomUUID()
 
       const request = createGroupJoinRequest({
@@ -435,39 +487,83 @@ describe('POST /api/email/group-join-request', () => {
       })
 
       const response = await POST(request)
-      const data = await response.json()
 
       expect(response.status).toBe(404)
-      expect(data.error).toBe('Group not found')
 
       // Verify no emails sent
       expect(mockEmailStore.getEmailsByType('group_join_request')).toHaveLength(0)
     })
 
-    it('should use "Someone" as requester name when profile does not exist', async () => {
-      const admin = await seedUser({ name: 'Group Admin', email: `admin-${crypto.randomUUID().slice(0, 8)}@example.com` })
+    it('should return 403 when naming another user, even one with a pending request', async () => {
+      const caller = await seedUser({ name: 'Caller' })
+      const other = await seedUser({ name: 'Other' })
+      const admin = await seedUser({ name: 'Admin', email: `admin-${crypto.randomUUID().slice(0, 8)}@example.com` })
       const group = await seedGroup()
-      const nonExistentUserId = crypto.randomUUID()
-
-      // Add admin to group
       await seedGroupMember(group.id, admin.id, 'admin', 'approved')
+      await seedGroupMember(group.id, other.id, 'member', 'pending')
 
       try {
-        const request = createGroupJoinRequest({
-          groupId: group.id,
-          requesterId: nonExistentUserId,
-        })
+        authState.userId = caller.id
+        const response = await POST(createGroupJoinRequest({ groupId: group.id, requesterId: other.id }))
+        expect(response.status).toBe(403)
+        expect(mockEmailStore.getEmailsByType('group_join_request')).toHaveLength(0)
+      } finally {
+        await cleanupGroup(group.id)
+      }
+    })
 
-        const response = await POST(request)
-        const data = await response.json()
+    it('should allow a parent to send for their own child account', async () => {
+      const parent = await seedUser({ name: 'Parent' })
+      const kid = await seedUser({ name: 'Kiddo' })
+      await seedConnectedAccount(parent.id, kid.id)
+      const admin = await seedUser({ name: 'Admin', email: `admin-${crypto.randomUUID().slice(0, 8)}@example.com` })
+      const group = await seedGroup()
+      await seedGroupMember(group.id, admin.id, 'admin', 'approved')
+      await seedGroupMember(group.id, kid.id, 'member', 'pending')
 
+      try {
+        authState.userId = parent.id
+        const response = await POST(createGroupJoinRequest({ groupId: group.id, requesterId: kid.id }))
         expect(response.status).toBe(200)
-        expect(data.success).toBe(true)
+        const emails = mockEmailStore.getEmailsByType('group_join_request')
+        expect(emails).toHaveLength(1)
+        expect((emails[0].metadata as any)?.requesterName).toBe('Kiddo')
+      } finally {
+        await cleanupGroup(group.id)
+      }
+    })
 
-        // Verify email was sent with "Someone" as requester name
-        const groupJoinEmails = mockEmailStore.getEmailsByType('group_join_request')
-        expect(groupJoinEmails).toHaveLength(1)
-        expect(groupJoinEmails[0].metadata?.requesterName).toBe('Someone')
+    it('should return 409 when the pending request is not recent', async () => {
+      const requester = await seedUser()
+      const admin = await seedUser({ name: 'Admin', email: `admin-${crypto.randomUUID().slice(0, 8)}@example.com` })
+      const group = await seedGroup()
+      await seedGroupMember(group.id, admin.id, 'admin', 'approved')
+      await seedGroupMember(group.id, requester.id, 'member', 'pending', new Date(Date.now() - 60 * 60 * 1000))
+
+      try {
+        authState.userId = requester.id
+        const response = await POST(createGroupJoinRequest({ groupId: group.id, requesterId: requester.id }))
+        expect(response.status).toBe(409)
+        expect(mockEmailStore.getEmailsByType('group_join_request')).toHaveLength(0)
+      } finally {
+        await cleanupGroup(group.id)
+      }
+    })
+
+    it('should send only once for the same pending request', async () => {
+      const requester = await seedUser()
+      const admin = await seedUser({ name: 'Admin', email: `admin-${crypto.randomUUID().slice(0, 8)}@example.com` })
+      const group = await seedGroup()
+      await seedGroupMember(group.id, admin.id, 'admin', 'approved')
+      await asPendingRequester(group.id, requester.id)
+
+      try {
+        const body = { groupId: group.id, requesterId: requester.id }
+        expect((await POST(createGroupJoinRequest(body))).status).toBe(200)
+        const again = await POST(createGroupJoinRequest(body))
+        expect(again.status).toBe(200)
+        expect((await again.json()).alreadyNotified).toBe(true)
+        expect(mockEmailStore.getEmailsByType('group_join_request')).toHaveLength(1)
       } finally {
         await cleanupGroup(group.id)
       }
@@ -483,6 +579,7 @@ describe('POST /api/email/group-join-request', () => {
       await seedGroupMember(group.id, regularMember.id, 'member', 'approved')
 
       try {
+        await asPendingRequester(group.id, requester.id)
         const request = createGroupJoinRequest({
           groupId: group.id,
           requesterId: requester.id,
@@ -518,6 +615,7 @@ describe('POST /api/email/group-join-request', () => {
       await seedGroupMember(group.id, ganamosAdmin2.id, 'admin', 'approved')
 
       try {
+        await asPendingRequester(group.id, requester.id)
         const request = createGroupJoinRequest({
           groupId: group.id,
           requesterId: requester.id,
@@ -555,6 +653,7 @@ describe('POST /api/email/group-join-request', () => {
       await seedGroupMember(group.id, pendingAdmin.id, 'admin', 'pending')
 
       try {
+        await asPendingRequester(group.id, requester.id)
         const request = createGroupJoinRequest({
           groupId: group.id,
           requesterId: requester.id,
@@ -593,6 +692,7 @@ describe('POST /api/email/group-join-request', () => {
       await seedGroupMember(group.id, admin.id, 'admin', 'approved')
 
       try {
+        await asPendingRequester(group.id, requester.id)
         const request = createGroupJoinRequest({
           groupId: group.id,
           requesterId: requester.id,
