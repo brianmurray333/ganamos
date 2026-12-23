@@ -330,9 +330,40 @@ describe('/api/groups/invites', () => {
     await add({ groupId: GROUP, userId: STRANGER })
     db.row('group_members', 'm1')!.role = 'member'
     db.user = { id: STRANGER }
-    expect((await call(GET_INVITES, '/api/groups/invites')).body.invites).toEqual([])
     expect((await answer({ groupId: GROUP, action: 'accept' })).status).toBe(410)
     expect(membership(STRANGER)).toHaveLength(0)
+    expect(db.tables.group_invites).toHaveLength(0)
+    // Listing leaves it out too (and deletes it)
+    db.tables.group_invites.push({ id: 'again', group_id: GROUP, user_id: STRANGER, invited_by: ADMIN, created_at: '2026-12-01T00:00:00Z' })
+    expect((await call(GET_INVITES, '/api/groups/invites')).body.invites).toEqual([])
+    expect(db.tables.group_invites).toHaveLength(0)
+  })
+
+  it('a live invite still shows behind more than 20 obsolete ones, which are deleted', async () => {
+    setup(() => STRANGER)
+    for (let i = 0; i < 25; i++) {
+      const gid = id(n * 100 + 50 + i)
+      // Gone groups, and groups whose sender isn't an admin any more
+      if (i % 2) {
+        db.tables.groups.push({ id: gid, name: `Old ${i}`, kind: 'group' })
+        db.tables.group_members.push({ id: `x${i}`, group_id: gid, user_id: MEMBER, role: 'member', status: 'approved' })
+      }
+      db.tables.group_invites.push({ id: `dead${i}`, group_id: gid, user_id: STRANGER, invited_by: MEMBER, created_at: `2026-06-${String(i + 1).padStart(2, '0')}T00:00:00Z` })
+    }
+    // The live invite is the oldest: last in newest-first order, behind 25 dead ones
+    db.tables.group_invites.push({ id: 'live', group_id: GROUP, user_id: STRANGER, invited_by: ADMIN, created_at: '2026-01-01T00:00:00Z' })
+    const { status, body } = await call(GET_INVITES, '/api/groups/invites')
+    expect(status).toBe(200)
+    expect(body.invites.map((i: any) => i.groupId)).toEqual([GROUP])
+    expect(db.tables.group_invites.map((i) => i.id)).toEqual(['live'])
+  })
+
+  it('deletes nothing when a read fails', async () => {
+    setup(() => STRANGER)
+    db.tables.group_invites.push({ id: 'live', group_id: GROUP, user_id: STRANGER, invited_by: ADMIN, created_at: '2026-01-01T00:00:00Z' })
+    db.failOp = (op) => (op.table === 'groups' && op.op === 'select' ? { message: 'boom' } : null)
+    expect((await call(GET_INVITES, '/api/groups/invites')).status).toBe(500)
+    expect(db.tables.group_invites).toHaveLength(1)
   })
 
   it('400 on bad input, 403 when viewing as a kid', async () => {

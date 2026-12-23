@@ -59,6 +59,7 @@ import { LoadingSpinner } from "@/components/loading-spinner";
 import { Skeleton } from "@/components/ui/skeleton";
 import QRCode from "@/components/qr-code";
 import { kidRemovalBlocker, kidRemovalLines, kidRemovedToast, type KidRemovalPreviewView } from "@/lib/remove-kid-text";
+import { PROFILE_SHEETS, useProfileSheetRequests, type ProfileSheet } from "@/lib/profile-sheet-link";
 
 // Whose per-user profile caches to read on mount: the connected account being
 // viewed, else the signed-in main account (activeUserId is unset for it, so
@@ -68,8 +69,6 @@ function getProfileCacheUserId(): string | null {
   return localStorage.getItem("ganamos_active_user_id") || localStorage.getItem(MAIN_USER_CACHE_KEY)
 }
 
-const PROFILE_SHEETS = ["family", "settings", "groups", "activity"] as const;
-type ProfileSheet = (typeof PROFILE_SHEETS)[number];
 
 const PROFILE_CARD_CLASS =
   "mb-4 shadow-[0_1px_2px_rgba(0,0,0,0.08),0_4px_12px_rgba(0,0,0,0.05)] dark:shadow-[0_4px_12px_rgba(255,255,255,0.03),0_1px_3px_rgba(255,255,255,0.06)] rounded-2xl border border-gray-100 dark:border-gray-700/50 bg-white dark:bg-card";
@@ -216,6 +215,8 @@ export default function ProfilePage() {
   // Account settings, Groups, Activity and Find a group are sheets over the
   // profile; ?sheet=<name> (their old page links redirect here) opens one
   const [profileSheet, setProfileSheet] = useState<ProfileSheet | null>(null);
+  // A link to a sheet from a sheet already open here (e.g. an invite in Activity)
+  useProfileSheetRequests(setProfileSheet);
   // The add-account dialog opened from Family > Kids > Add goes straight to a child account
   const [addKidMode, setAddKidMode] = useState(false);
   // The group open in the group sheet (?group=<id> deep links open it too)

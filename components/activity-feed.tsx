@@ -27,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { cn, formatSatsValue, formatShortAgo } from "@/lib/utils"
 import { ListBlock, ListRow } from "@/components/profile-sheets/sheet-list"
+import { openProfileSheet, profileSheetOf } from "@/lib/profile-sheet-link"
 import type { Transaction } from "@/lib/database.types"
 
 type ActivityType = 
@@ -152,9 +153,15 @@ export function ActivityIcon({ type }: { type: string }) {
 }
 
 function ActivityRow({ activity }: { activity: ActivityItem }) {
+  const href = activity.postId ? `/post/${activity.postId}` : activity.href
+  // A profile sheet (e.g. Groups for an invite): this list is itself a sheet
+  // on the profile, where the link alone wouldn't open it
+  const sheet = profileSheetOf(href)
+  const onProfile = typeof window !== "undefined" && window.location.pathname === "/profile"
   return (
     <ListRow
-      href={activity.postId ? `/post/${activity.postId}` : activity.href}
+      href={sheet && onProfile ? undefined : href}
+      onClick={sheet && onProfile ? () => openProfileSheet(sheet) : undefined}
       leading={<ActivityIcon type={activity.type} />}
       title={activity.title}
       meta={formatShortAgo(activity.timestamp)}

@@ -17,6 +17,10 @@ export const revalidate = 0
  * an approved admin of it.
  */
 
+/** Invites returned, and invites read per request (obsolete ones are deleted) */
+const MAX_SHOWN = 20
+const MAX_SCANNED = 500
+
 const LIMITS: Array<[string, { maxRequests: number; windowMs: number }]> = [
   ["group-invites", { maxRequests: 30, windowMs: 60_000 }],
 ]
@@ -35,19 +39,24 @@ export async function GET(request: Request) {
       .select("id, group_id, invited_by, created_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
-      .limit(20)
+      .limit(MAX_SCANNED)
     if (error) return json({ error: "Something went wrong" }, 500)
     const invites = (rows || []) as InviteRow[]
     if (!invites.length) return json({ invites: [] })
 
     const groupIds = [...new Set(invites.map((i) => i.group_id))]
     const inviterIds = [...new Set(invites.map((i) => i.invited_by))]
-    const [{ data: groups }, { data: inviters }, { data: admins }, { data: mine }] = await Promise.all([
+    const [groupsRes, invitersRes, adminsRes, mineRes] = await Promise.all([
       db.from("groups").select("id, name, kind").in("id", groupIds),
       db.from("profiles").select("id, name, avatar_url").in("id", inviterIds),
       db.from("group_members").select("group_id, user_id").in("group_id", groupIds).eq("role", "admin").eq("status", "approved"),
       db.from("group_members").select("group_id").eq("user_id", userId).eq("status", "approved"),
     ])
+    // A failed read must not make live invites look obsolete (they'd be deleted)
+    if (groupsRes.error || invitersRes.error || adminsRes.error || mineRes.error) {
+      return json({ error: "Something went wrong" }, 500)
+    }
+    const [groups, inviters, admins, mine] = [groupsRes.data, invitersRes.data, adminsRes.data, mineRes.data]
     const groupById = new Map(((groups || []) as Array<{ id: string; name: string; kind: string | null }>).map((g) => [g.id, g]))
     const inviterById = new Map(
       ((inviters || []) as Array<{ id: string; name: string | null; avatar_url: string | null }>).map((p) => [p.id, p]),
@@ -55,10 +64,19 @@ export async function GET(request: Request) {
     const adminKeys = new Set(((admins || []) as Array<{ group_id: string; user_id: string }>).map((a) => `${a.group_id}:${a.user_id}`))
     const memberOf = new Set(((mine || []) as Array<{ group_id: string }>).map((m) => m.group_id))
 
-    const live = invites.filter((i) => {
+    // Live first, then limit: an invite whose group is gone, whose sender is
+    // no longer an admin, or for a group they're already in is deleted, so it
+    // can't crowd out live ones
+    const isLive = (i: InviteRow) => {
       const g = groupById.get(i.group_id)
-      return g && g.kind !== "family" && adminKeys.has(`${i.group_id}:${i.invited_by}`) && !memberOf.has(i.group_id)
-    })
+      return !!g && g.kind !== "family" && adminKeys.has(`${i.group_id}:${i.invited_by}`) && !memberOf.has(i.group_id)
+    }
+    const live = invites.filter(isLive).slice(0, MAX_SHOWN)
+    const obsolete = invites.filter((i) => !isLive(i)).map((i) => i.id)
+    if (obsolete.length) {
+      const { error: dropError } = await db.from("group_invites").delete().in("id", obsolete)
+      if (dropError) console.error("[groups/invites] couldn't drop obsolete invites:", dropError)
+    }
     return json({
       invites: live.map((i) => ({
         groupId: i.group_id,
