@@ -45,7 +45,7 @@ export function CopyField({ value, label, valueClassName, className }: CopyField
     <button
       type="button"
       onClick={copy}
-      aria-label={label}
+      aria-label={`${label}: ${value}`}
       title={label}
       className={cn(
         "relative flex h-11 w-full min-w-0 flex-1 items-center rounded-md border border-input bg-muted/60 pl-3 pr-11 text-left",

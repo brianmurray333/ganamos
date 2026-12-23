@@ -51,13 +51,13 @@ async function openShareStep() {
   await act(async () => {
     fireEvent.submit(screen.getByLabelText(/group name/i).closest('form')!)
   })
-  await screen.findByRole('button', { name: 'Copy invite link' })
+  await screen.findByRole('button', { name: /^Copy invite link: https?:\/\// })
 }
 
 describe('Create group: share step', () => {
   it('tapping the invite link copies it and shows a check briefly', async () => {
     await openShareStep()
-    const field = screen.getByRole('button', { name: 'Copy invite link' })
+    const field = screen.getByRole('button', { name: /^Copy invite link: https?:\/\// })
     expect(field.textContent).toContain('https://www.ganamos.earth/groups/join/AbCdEf1234')
     expect(iconState(field)).toBe('copy')
 
@@ -77,14 +77,14 @@ describe('Create group: share step', () => {
 
   it('tapping the group code copies just the code', async () => {
     await openShareStep()
-    const field = screen.getByRole('button', { name: 'Copy group code' })
+    const field = screen.getByRole('button', { name: /^Copy group code: \w+/ })
     await act(async () => {
       fireEvent.click(field)
     })
     expect(writeText).toHaveBeenCalledWith('K7QZ')
     expect(iconState(field)).toBe('check')
     // The other field is untouched
-    expect(iconState(screen.getByRole('button', { name: 'Copy invite link' }))).toBe('copy')
+    expect(iconState(screen.getByRole('button', { name: /^Copy invite link: https?:\/\// }))).toBe('copy')
   })
 
   it('keeps the share buttons beside each field', async () => {
@@ -97,7 +97,7 @@ describe('Create group: share step', () => {
     await openShareStep()
     writeText.mockRejectedValueOnce(new Error('denied'))
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const field = screen.getByRole('button', { name: 'Copy group code' })
+    const field = screen.getByRole('button', { name: /^Copy group code: \w+/ })
     await act(async () => {
       fireEvent.click(field)
     })
@@ -110,10 +110,10 @@ describe('Share group sheet', () => {
   it('copies the invite link and the code when tapped', async () => {
     render(<ShareGroupModal open onOpenChange={() => {}} group={group as any} onDone={() => {}} />)
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Copy invite link: https?:\/\// }))
     })
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/groups/join/AbCdEf1234`)
-    const code = screen.getByRole('button', { name: 'Copy group code' })
+    const code = screen.getByRole('button', { name: /^Copy group code: \w+/ })
     await act(async () => {
       fireEvent.click(code)
     })
