@@ -42,7 +42,7 @@ describe('GET /api/leaderboard - Integration Tests', () => {
 
     expect(response.status).toBe(200)
     expect(data.success).toBe(true)
-    expect(response.headers.get('Cache-Control')).toBe('public, s-maxage=300, stale-while-revalidate=60')
+    expect(response.headers.get('Cache-Control')).toBe('public, s-maxage=30, stale-while-revalidate=30')
 
     const top = data.leaderboard.slice(0, 5)
     expect(top.map((e: any) => e.score)).toEqual([5, 4, 3, 2, 1].map(s => BASE + s))
