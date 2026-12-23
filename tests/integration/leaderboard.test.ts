@@ -174,6 +174,36 @@ describe('A removed pet keeps its scores', () => {
     expect(names).toEqual(expect.arrayContaining(['Gone-A', 'Gone-B']))
   })
 
+  it('a removed pet with many attempts is still one entry with best=1', async () => {
+    const u = await seedUser({ name: 'LB Gone-Many' })
+    const d = await seedDevice(u.id, { petName: 'Gone-Many' })
+    await queryDB(
+      `INSERT INTO flappy_bird_game (device_id, user_id, score, game)
+       SELECT $1::uuid, $2::uuid, $3::int + g, 'satcatcher' FROM generate_series(1, 12) g`,
+      [d.id, u.id, BASE + 5000]
+    )
+    await queryDB('DELETE FROM devices WHERE id = $1', [d.id])
+    const res = await GET(new NextRequest('http://localhost:3000/api/leaderboard?game=satcatcher&best=1'))
+    const names = (await res.json()).leaderboard.map((e: any) => e.petName)
+    expect(names.filter((n: string) => n === 'Gone-Many')).toHaveLength(1)
+  })
+
+  it('a score without a pet is refused', async () => {
+    const u = await seedUser({ name: 'LB No-Pet' })
+    await expect(
+      queryDB(`INSERT INTO flappy_bird_game (device_id, user_id, score, game, pet_name) VALUES (NULL, $1::uuid, 99, 'flappy', 'Fake')`, [u.id])
+    ).rejects.toThrow()
+  })
+
+  it('the public and signed-in roles cannot write scores', async () => {
+    const { rows } = await queryDB(
+      `SELECT has_table_privilege('anon', 'public.flappy_bird_game', 'INSERT') AS anon_ins,
+              has_table_privilege('authenticated', 'public.flappy_bird_game', 'INSERT') AS auth_ins,
+              has_table_privilege('anon', 'public.flappy_bird_game', 'SELECT') AS anon_sel`
+    )
+    expect(rows[0]).toEqual({ anon_ins: false, auth_ins: false, anon_sel: true })
+  })
+
   it('a caller-supplied name is ignored: the pet\'s real name is stored', async () => {
     const u = await seedUser({ name: 'LB Spoof' })
     const d = await seedDevice(u.id, { petName: 'Real-Name', petType: 'cat' })
