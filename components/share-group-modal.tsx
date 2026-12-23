@@ -1,12 +1,10 @@
 "use client"
 
 import type React from "react"
-import { useState } from "react"
 import { BottomSheet, BottomSheetContent, BottomSheetTitle } from "@/components/ui/bottom-sheet"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { toast } from "@/components/ui/toast"
-import { Copy, Check, Users, Link as LinkIcon } from "lucide-react"
+import { CopyField } from "@/components/copy-field"
+import { Users, Link as LinkIcon } from "lucide-react"
 import type { Group } from "@/lib/types"
 
 interface ShareGroupModalProps {
@@ -17,33 +15,10 @@ interface ShareGroupModalProps {
 }
 
 export function ShareGroupModal({ open, onOpenChange, group, onDone }: ShareGroupModalProps) {
-  const [copiedLink, setCopiedLink] = useState(false)
-  const [copiedCode, setCopiedCode] = useState(false)
-
   if (!group) return null
 
   const inviteUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/groups/join/${group.invite_code}`
   const groupCode = group.group_code || group.invite_code?.substring(0, 4).toUpperCase()
-
-  const copyInviteLink = () => {
-    navigator.clipboard.writeText(inviteUrl)
-    setCopiedLink(true)
-    toast.success("Copied!", {
-      description: "Invite link copied to clipboard",
-    })
-    setTimeout(() => setCopiedLink(false), 2000)
-  }
-
-  const copyGroupCode = () => {
-    if (groupCode) {
-      navigator.clipboard.writeText(groupCode)
-      setCopiedCode(true)
-      toast.success("Copied!", {
-        description: "Group code copied to clipboard",
-      })
-      setTimeout(() => setCopiedCode(false), 2000)
-    }
-  }
 
   const handleDone = () => {
     onDone()
@@ -85,27 +60,7 @@ export function ShareGroupModal({ open, onOpenChange, group, onDone }: ShareGrou
               <LinkIcon className="w-4 h-4" />
               Invite Link
             </label>
-            <div className="flex items-center gap-2">
-              <Input
-                value={inviteUrl}
-                readOnly
-                className="text-xs font-mono"
-                onClick={(e) => e.currentTarget.select()}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="shrink-0"
-                onClick={copyInviteLink}
-              >
-                {copiedLink ? (
-                  <Check className="h-4 w-4 text-green-500" />
-                ) : (
-                  <Copy className="h-4 w-4" />
-                )}
-              </Button>
-            </div>
+            <CopyField value={inviteUrl} label="Copy invite link" valueClassName="font-mono text-xs" />
             <p className="text-xs text-muted-foreground">
               Share this link with people you want to invite to your group
             </p>
@@ -118,27 +73,12 @@ export function ShareGroupModal({ open, onOpenChange, group, onDone }: ShareGrou
                 <Users className="w-4 h-4" />
                 Group Code
               </label>
-              <div className="flex items-center gap-2">
-                <Input
-                  value={groupCode}
-                  readOnly
-                  className="text-lg font-bold text-center tracking-wider"
-                  onClick={(e) => e.currentTarget.select()}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  className="shrink-0"
-                  onClick={copyGroupCode}
-                >
-                  {copiedCode ? (
-                    <Check className="h-4 w-4 text-green-500" />
-                  ) : (
-                    <Copy className="h-4 w-4" />
-                  )}
-                </Button>
-              </div>
+              <CopyField
+                value={groupCode}
+                label="Copy group code"
+                className="pl-11"
+                valueClassName="text-center text-lg font-bold tracking-wider"
+              />
               <p className="text-xs text-muted-foreground">
                 People can join by entering this code in the app
               </p>
