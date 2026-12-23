@@ -681,3 +681,8 @@ REVOKE INSERT, UPDATE ON connected_accounts FROM anon, authenticated;
 -- Game scores are written only by the server (see 20261223040000).
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.flappy_bird_game FROM anon, authenticated;
 REVOKE ALL ON FUNCTION public.flappy_bird_game_set_pet_name() FROM PUBLIC, anon, authenticated;
+
+-- group_members: the browser may only change role (see 20261223050000).
+REVOKE UPDATE ON public.group_members FROM anon, authenticated;
+GRANT UPDATE (role, updated_at) ON public.group_members TO authenticated;
+REVOKE ALL ON FUNCTION public.ganamos_guard_member_update() FROM PUBLIC, anon, authenticated;
