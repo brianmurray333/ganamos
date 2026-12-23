@@ -137,3 +137,51 @@ describe('GET /api/leaderboard?best=1 with one pet hogging the top', () => {
     expect(names.filter((n: string) => n === 'Hog')).toHaveLength(1)
   })
 })
+
+describe('A removed pet keeps its scores', () => {
+  it('stays on the board under the name and kind it had', async () => {
+    const user = await seedUser({ name: 'LB Removed' })
+    const device = await seedDevice(user.id, { petName: 'Gone-Owl', petType: 'owl' })
+    await queryDB(
+      `INSERT INTO flappy_bird_game (device_id, user_id, score, game) VALUES ($1::uuid, $2::uuid, $3::int, 'satcatcher')`,
+      [device.id, user.id, BASE + 777]
+    )
+    // The trigger copied the pet's name and kind onto the score
+    const { rows: before } = await queryDB('SELECT pet_name, pet_type FROM flappy_bird_game WHERE device_id = $1', [device.id])
+    expect(before).toEqual([{ pet_name: 'Gone-Owl', pet_type: 'owl' }])
+
+    await queryDB('DELETE FROM devices WHERE id = $1', [device.id])
+    const { rows: after } = await queryDB('SELECT device_id, score FROM flappy_bird_game WHERE user_id = $1', [user.id])
+    expect(after).toEqual([{ device_id: null, score: BASE + 777 }])
+
+    const res = await GET(new NextRequest('http://localhost:3000/api/leaderboard?game=satcatcher&best=1'))
+    const top = (await res.json()).leaderboard[0]
+    expect(top).toMatchObject({ petName: 'Gone-Owl', petType: 'owl', score: BASE + 777 })
+  })
+
+  it('two removed pets stay two entries with best=1', async () => {
+    for (const [name, score] of [['Gone-A', 901], ['Gone-B', 902]] as const) {
+      const u = await seedUser({ name: `LB ${name}` })
+      const d = await seedDevice(u.id, { petName: name })
+      await queryDB(
+        `INSERT INTO flappy_bird_game (device_id, user_id, score, game) VALUES ($1::uuid, $2::uuid, $3::int, 'satcatcher')`,
+        [d.id, u.id, BASE + score]
+      )
+      await queryDB('DELETE FROM devices WHERE id = $1', [d.id])
+    }
+    const res = await GET(new NextRequest('http://localhost:3000/api/leaderboard?game=satcatcher&best=1'))
+    const names = (await res.json()).leaderboard.map((e: any) => e.petName)
+    expect(names).toEqual(expect.arrayContaining(['Gone-A', 'Gone-B']))
+  })
+
+  it('a caller-supplied name is ignored: the pet\'s real name is stored', async () => {
+    const u = await seedUser({ name: 'LB Spoof' })
+    const d = await seedDevice(u.id, { petName: 'Real-Name', petType: 'cat' })
+    await queryDB(
+      `INSERT INTO flappy_bird_game (device_id, user_id, score, game, pet_name, pet_type) VALUES ($1::uuid, $2::uuid, 5, 'flappy', 'Fake', 'dragon')`,
+      [d.id, u.id]
+    )
+    const { rows } = await queryDB('SELECT pet_name, pet_type FROM flappy_bird_game WHERE device_id = $1', [d.id])
+    expect(rows).toEqual([{ pet_name: 'Real-Name', pet_type: 'cat' }])
+  })
+})

@@ -93,6 +93,7 @@ describe('Leaderboard API - Unit Tests', () => {
       expect(data.leaderboard[0]).toEqual({
         rank: 1,
         petName: 'Player 1',
+        petType: null,
         score: 100,
         createdAt: expect.any(String),
       });
