@@ -373,11 +373,13 @@ export function CreateGroupDialog({ open, onOpenChange, userId, onSuccess }: Cre
               </div>
             </div>
 
-            {/* Continue Button - matches Start button styling */}
-            <Button 
+            {/* Secondary style: the share buttons above are what matters here */}
+            <Button
               type="button"
+              size="xl"
+              variant="outline"
               onClick={handleContinue}
-              className="w-full h-12 bg-green-600 hover:bg-green-700 text-white text-lg font-semibold"
+              className="w-full"
             >
               Continue
             </Button>

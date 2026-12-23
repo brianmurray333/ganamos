@@ -95,10 +95,11 @@ export function ShareGroupModal({ open, onOpenChange, group, onDone }: ShareGrou
 
         <div className="pt-2">
           <Button
-            size="xl"
             type="button"
             onClick={handleDone}
-            className="w-full bg-green-600 hover:bg-green-700 text-white"
+            size="xl"
+            variant="outline"
+            className="w-full"
           >
             Done - Continue with Post
           </Button>
