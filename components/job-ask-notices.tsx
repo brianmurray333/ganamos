@@ -28,25 +28,37 @@ export function jobAskTitle(childName: string) {
 }
 
 export function JobAskNotices() {
-  const { user, isConnectedAccount } = useAuth()
+  const { user, isConnectedAccount, accountResolved } = useAuth()
   const router = useRouter()
   const userId = user?.id ?? null
+  // Only once a saved "viewing as" account has been restored (or not): until
+  // then the parent can look like themselves while really viewing as a kid
+  const active = !!userId && accountResolved && !isConnectedAccount
   const shown = useRef<Set<string>>(new Set())
   const busy = useRef(false)
+  // Bumped whenever who's signed in or viewing changes: a check that was
+  // already under way then shows nothing and marks nothing
+  const generation = useRef(0)
 
   // A different account signing in starts from scratch
   useEffect(() => {
     shown.current = new Set()
   }, [userId])
+  useEffect(() => {
+    generation.current++
+    busy.current = false
+  }, [userId, active])
 
   const check = useCallback(async () => {
-    if (!userId || isConnectedAccount || busy.current) return
+    if (!active || busy.current) return
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return
+    const gen = generation.current
     busy.current = true
     try {
       const res = await fetch("/api/job-asks", { cache: "no-store", credentials: "same-origin" })
-      if (!res.ok) return
+      if (!res.ok || gen !== generation.current) return
       const data = (await res.json()) as { asks?: JobAsk[] }
+      if (gen !== generation.current) return
       const fresh = (Array.isArray(data.asks) ? data.asks : []).filter((a) => a?.id && !shown.current.has(a.id))
       if (!fresh.length) return
       fresh.forEach((a) => shown.current.add(a.id))
@@ -65,21 +77,25 @@ export function JobAskNotices() {
         })
       }
 
-      await fetch("/api/job-asks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ askIds: fresh.map((a) => a.id).slice(0, 20) }),
-      }).catch(() => {})
+      // Mark every one of them seen, 20 at a time (the route's limit)
+      const ids = fresh.map((a) => a.id)
+      for (let i = 0; i < ids.length; i += 20) {
+        await fetch("/api/job-asks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ askIds: ids.slice(i, i + 20) }),
+        }).catch(() => {})
+      }
     } catch {
       // Try again on the next check
     } finally {
-      busy.current = false
+      if (gen === generation.current) busy.current = false
     }
-  }, [userId, isConnectedAccount, router])
+  }, [active, router])
 
   useEffect(() => {
-    if (!userId || isConnectedAccount) return
+    if (!active) return
     check()
     const timer = setInterval(check, JOB_ASK_POLL_MS)
     const onVisible = () => {
@@ -92,7 +108,7 @@ export function JobAskNotices() {
       window.removeEventListener("focus", check)
       document.removeEventListener("visibilitychange", onVisible)
     }
-  }, [userId, isConnectedAccount, check])
+  }, [active, check])
 
   return null
 }

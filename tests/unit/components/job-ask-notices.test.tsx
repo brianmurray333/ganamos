@@ -11,7 +11,7 @@ import { render, act, cleanup } from '@testing-library/react'
 const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push, prefetch: vi.fn() }) }))
 
-const auth = vi.hoisted(() => ({ current: { user: { id: 'mom' } as any, isConnectedAccount: false } }))
+const auth = vi.hoisted(() => ({ current: { user: { id: 'mom' } as any, isConnectedAccount: false, accountResolved: true } as any }))
 vi.mock('@/components/auth-provider', () => ({ useAuth: () => auth.current }))
 
 const toast = vi.hoisted(() => vi.fn())
@@ -41,7 +41,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(defaultFetch)
   toast.mockClear()
   push.mockClear()
-  auth.current = { user: { id: 'mom' }, isConnectedAccount: false }
+  auth.current = { user: { id: 'mom' }, isConnectedAccount: false, accountResolved: true }
   posts = []
   asks = [
     { id: 'a2', childId: 'kid-1', childName: 'Brynn Murray', createdAt: '2026-12-23T10:00:00Z' },
@@ -106,11 +106,11 @@ describe('JobAskNotices', () => {
   })
 
   it('does nothing when signed out or while viewing as a kid', async () => {
-    auth.current = { user: null, isConnectedAccount: false }
+    auth.current = { user: null, isConnectedAccount: false, accountResolved: true }
     const { unmount } = render(<JobAskNotices />)
     await flush()
     unmount()
-    auth.current = { user: { id: 'mom' }, isConnectedAccount: true }
+    auth.current = { user: { id: 'mom' }, isConnectedAccount: true, accountResolved: true }
     render(<JobAskNotices />)
     await act(async () => { await vi.advanceTimersByTimeAsync(JOB_ASK_POLL_MS * 2) })
     expect(fetchMock).not.toHaveBeenCalled()
@@ -129,5 +129,47 @@ describe('jobAskTitle', () => {
   it('uses the first name, short', () => {
     expect(jobAskTitle('  Brynn  Murray ')).toBe('Brynn wants more jobs')
     expect(jobAskTitle('')).toBe('Your kid wants more jobs')
+  })
+
+})
+
+describe('JobAskNotices: account switches and big backlogs', () => {
+  it('waits until the saved viewing-as account is restored before checking', async () => {
+    auth.current = { user: { id: 'mom' }, isConnectedAccount: false, accountResolved: false }
+    const { rerender } = render(<JobAskNotices />)
+    await flush()
+    expect(fetchMock).not.toHaveBeenCalled()
+    // It turns out she was viewing as a kid: still nothing
+    auth.current = { user: { id: 'mom' }, isConnectedAccount: true, accountResolved: true }
+    rerender(<JobAskNotices />)
+    await flush()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(toast).not.toHaveBeenCalled()
+  })
+
+  it('a check under way when she switches to viewing as a kid shows and marks nothing', async () => {
+    let release!: () => void
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => {
+      release = () => r(new Response(JSON.stringify({ asks }), { status: 200 }))
+    }))
+    const { rerender } = render(<JobAskNotices />)
+    await flush()
+    auth.current = { user: { id: 'mom' }, isConnectedAccount: true, accountResolved: true }
+    rerender(<JobAskNotices />)
+    release()
+    await flush()
+    expect(toast).not.toHaveBeenCalled()
+    expect(posts).toHaveLength(0)
+  })
+
+  it('marks every shown ask seen, 20 at a time', async () => {
+    asks = Array.from({ length: 45 }, (_, i) => ({
+      id: `x${i}`, childId: 'kid-1', childName: 'Brynn', createdAt: '2026-12-23T10:00:00Z',
+    }))
+    render(<JobAskNotices />)
+    await flush()
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(posts.map((p) => p.askIds.length)).toEqual([20, 20, 5])
+    expect(new Set(posts.flatMap((p) => p.askIds)).size).toBe(45)
   })
 })
