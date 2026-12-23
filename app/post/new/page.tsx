@@ -80,7 +80,7 @@ export default function NewPostPage() {
   const [isSearchingUsername, setIsSearchingUsername] = useState(false)
   const previousSelectValueRef = useRef<string | null>(null)
   const router = useRouter()
-  const { user, profile, updateBalance, activeUserId, refreshProfile, accountResolved } = useAuth()
+  const { user, profile, updateBalance, activeUserId, refreshProfile, accountResolved, isConnectedAccount } = useAuth()
   // Signed in but a restored "viewing as" account isn't verified yet: we
   // don't know whose post (and balance) this is, so hold off acting on it
   const posterPending = !!user && !accountResolved
@@ -1260,15 +1260,18 @@ export default function NewPostPage() {
                               </div>
                             </div>
                           </SelectItem>
-                        <SelectItem value="create-group">
-                          <div className="flex items-center space-x-3 py-1">
-                              <Users className="w-[18px] h-[18px] text-blue-600" />
-                            <div>
-                              <div className="font-medium">Create new group</div>
-                              <div className="text-xs text-muted-foreground">Start a private group</div>
+                        {/* Kids don't create groups */}
+                        {!isConnectedAccount && (
+                          <SelectItem value="create-group">
+                            <div className="flex items-center space-x-3 py-1">
+                                <Users className="w-[18px] h-[18px] text-blue-600" />
+                              <div>
+                                <div className="font-medium">Create new group</div>
+                                <div className="text-xs text-muted-foreground">Start a private group</div>
+                              </div>
                             </div>
-                          </div>
-                        </SelectItem>
+                          </SelectItem>
+                        )}
                         </div>
                       </SelectContent>
                     </Select>
