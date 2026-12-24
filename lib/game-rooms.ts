@@ -235,8 +235,10 @@ export function normaliseMac(v: unknown): string | null {
 
 /**
  * Adds each joined player's pet look (petType, wearing) to a room view, for
- * the pets' versus screen. Only the pet's type and the shop item it wears are
- * added; never device or account ids. Players are matched by seat. Returns
+ * the pets' versus screen. Only the pet's type, the shop item it wears and,
+ * for a pet wearing the Ambassador rosette, the number on it (referralCount:
+ * friends that kid brought in, as their own pet shows) are added; never device
+ * or account ids. Players are matched by seat. Returns
  * the room unchanged if anything can't be read.
  */
 export async function withPlayerLooks(supabase: SupabaseClient, roomId: string, room: any): Promise<any> {
@@ -256,11 +258,29 @@ export async function withPlayerLooks(supabase: SupabaseClient, roomId: string, 
       : { data: [] as Array<{ user_id: string; item_id: string | null }> }
     const deviceById = new Map((devices || []).map((d: any) => [d.id, d]))
     const wornByUser = new Map((outfits || []).map((o: any) => [o.user_id, o.item_id]))
-    const lookBySeat = new Map<number, { petType: string | null; wearing: string | null }>()
+    // The rosette's number, only for kids wearing it
+    const ambassadors = userIds.filter((u) => wornByUser.get(u) === "ambassador")
+    const referralsByUser = new Map<string, number>()
+    if (ambassadors.length) {
+      const { data: rewards } = await supabase
+        .from("referral_rewards")
+        .select("referrer_id")
+        .in("referrer_id", ambassadors)
+        .eq("status", "rewarded")
+      for (const r of (rewards || []) as Array<{ referrer_id: string }>) {
+        referralsByUser.set(r.referrer_id, (referralsByUser.get(r.referrer_id) ?? 0) + 1)
+      }
+    }
+    const lookBySeat = new Map<number, { petType: string | null; wearing: string | null; referralCount?: number }>()
     for (const s of seats as Array<{ seat: number; device_id: string }>) {
       const d: any = deviceById.get(s.device_id)
       const worn = d ? wornByUser.get(d.user_id) : null
-      lookBySeat.set(s.seat, { petType: d?.pet_type ?? null, wearing: worn && getShopItem(worn) ? worn : null })
+      const wearing = worn && getShopItem(worn) ? worn : null
+      lookBySeat.set(s.seat, {
+        petType: d?.pet_type ?? null,
+        wearing,
+        ...(wearing === "ambassador" ? { referralCount: referralsByUser.get(d.user_id) ?? 0 } : {}),
+      })
     }
     return { ...room, players: room.players.map((p: any) => ({ ...p, ...(lookBySeat.get(p.seat) ?? { petType: null, wearing: null }) })) }
   } catch {

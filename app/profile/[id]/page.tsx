@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Card, CardContent } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { PostCard } from "@/components/post-card"
+import { assignBigWordsColors } from "@/components/big-words-panel"
 import { useAuth } from "@/components/auth-provider"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { toast } from "@/components/ui/toast"
@@ -206,7 +207,14 @@ export default function UserProfilePage({ params }: { params: { id: string } }) 
 
         <TabsContent value="all" className="space-y-4">
           {filteredPosts().length > 0 ? (
-            filteredPosts().map((post) => <PostCard key={post.id} post={post} />)
+            (() => {
+              const shown = filteredPosts()
+              // Photo-less cards are colour blocks; keep neighbours different colours
+              const blockColors = assignBigWordsColors(shown)
+              return shown.map((post) => (
+                <PostCard key={post.id} post={post} bigWordsColorName={blockColors.get(String(post.id))} />
+              ))
+            })()
           ) : (
             <div className="p-8 text-center">
               <p className="text-muted-foreground">No posts to display</p>
@@ -216,7 +224,14 @@ export default function UserProfilePage({ params }: { params: { id: string } }) 
 
         <TabsContent value="open" className="space-y-4">
           {filteredPosts().length > 0 ? (
-            filteredPosts().map((post) => <PostCard key={post.id} post={post} />)
+            (() => {
+              const shown = filteredPosts()
+              // Photo-less cards are colour blocks; keep neighbours different colours
+              const blockColors = assignBigWordsColors(shown)
+              return shown.map((post) => (
+                <PostCard key={post.id} post={post} bigWordsColorName={blockColors.get(String(post.id))} />
+              ))
+            })()
           ) : (
             <div className="p-8 text-center">
               <p className="text-muted-foreground">No open posts</p>
@@ -226,7 +241,14 @@ export default function UserProfilePage({ params }: { params: { id: string } }) 
 
         <TabsContent value="fixed" className="space-y-4">
           {filteredPosts().length > 0 ? (
-            filteredPosts().map((post) => <PostCard key={post.id} post={post} />)
+            (() => {
+              const shown = filteredPosts()
+              // Photo-less cards are colour blocks; keep neighbours different colours
+              const blockColors = assignBigWordsColors(shown)
+              return shown.map((post) => (
+                <PostCard key={post.id} post={post} bigWordsColorName={blockColors.get(String(post.id))} />
+              ))
+            })()
           ) : (
             <div className="p-8 text-center">
               <p className="text-muted-foreground">No fixed posts</p>

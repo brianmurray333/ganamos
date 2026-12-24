@@ -26,6 +26,42 @@ describe('withPlayerLooks (versus screen)', () => {
   })
 })
 
+describe('withPlayerLooks: the Ambassador rosette', () => {
+  it('adds the rosette number (rewarded referrals) only for a pet wearing it', async () => {
+    const db = createFakeSupabase({
+      game_room_players: [
+        { room_id: 'r1', seat: 1, device_id: 'd1', status: 'joined' },
+        { room_id: 'r1', seat: 2, device_id: 'd2', status: 'joined' },
+        { room_id: 'r1', seat: 3, device_id: 'd3', status: 'joined' },
+      ],
+      devices: [
+        { id: 'd1', user_id: 'u1', pet_type: 'dog' },
+        { id: 'd2', user_id: 'u2', pet_type: 'cat' },
+        { id: 'd3', user_id: 'u3', pet_type: 'cat' },
+      ],
+      pet_outfits: [
+        { user_id: 'u1', item_id: 'ambassador' },
+        { user_id: 'u2', item_id: 'crown' },
+        { user_id: 'u3', item_id: 'ambassador' },
+      ],
+      referral_rewards: [
+        { id: 'x1', referrer_id: 'u1', status: 'rewarded' },
+        { id: 'x2', referrer_id: 'u1', status: 'rewarded' },
+        { id: 'x3', referrer_id: 'u1', status: 'held' },
+        { id: 'x4', referrer_id: 'u2', status: 'rewarded' },
+      ],
+    }).install()
+    const room = { roomId: 'r1', players: [{ seat: 1 }, { seat: 2 }, { seat: 3 }] }
+    const out = await withPlayerLooks(db.adminClient as any, 'r1', room)
+    expect(out.players).toEqual([
+      { seat: 1, petType: 'dog', wearing: 'ambassador', referralCount: 2 },
+      { seat: 2, petType: 'cat', wearing: 'crown' },
+      { seat: 3, petType: 'cat', wearing: 'ambassador', referralCount: 0 },
+    ])
+    expect(JSON.stringify(out)).not.toMatch(/d1|d2|d3|u1|u2|u3/)
+  })
+})
+
 describe('withHostLooks (join invite)', () => {
   it("adds only the host pet's type and worn item to each listed room", async () => {
     const db = createFakeSupabase({
