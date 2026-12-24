@@ -103,6 +103,9 @@ body:has(.spv){background:#FFF7E8}
   .spv-play-board{margin-top:0!important}
   .spv [role=dialog]{padding:20px!important;gap:16px!important}
   .spv-story{padding:28px 20px!important;border-radius:32px!important}
+  .spv-quote{padding:18px!important;gap:20px!important;border-radius:32px!important}
+  .spv-quote img[width='900']{max-width:none!important;border-radius:24px!important}
+  .spv-quote blockquote{font-size:26px!important}
 }
 /* Small phones (iPhone SE): the two hero buttons stay side by side */
 @media (max-width: 380px){
