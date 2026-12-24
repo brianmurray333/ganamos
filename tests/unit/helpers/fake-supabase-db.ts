@@ -155,6 +155,7 @@ export function createFakeSupabase(initial: Tables = {}) {
     let payload: any
     let returning = false
     let limitN: number | null = null
+    let offsetN = 0
     let upsertKey = 'id'
 
     const run = async (): Promise<{ data: any; error: any }> => {
@@ -201,7 +202,7 @@ export function createFakeSupabase(initial: Tables = {}) {
         return { data: null, error: null }
       }
       let data = rows.filter(r => matches(r, filters)).map(r => ({ ...r }))
-      if (limitN !== null) data = data.slice(0, limitN)
+      if (limitN !== null || offsetN) data = data.slice(offsetN, limitN !== null ? offsetN + limitN : undefined)
       entry.rowsAffected = data.length
       return { data, error: null }
     }
@@ -240,6 +241,7 @@ export function createFakeSupabase(initial: Tables = {}) {
       ilike: (c: string, v: any) => { filters.push(['ilike', c, v]); return q },
       order: () => q,
       limit: (n: number) => { limitN = n; return q },
+      range: (from: number, to: number) => { offsetN = from; limitN = to - from + 1; return q },
       single: async () => {
         const { data, error } = await run()
         if (error) return { data: null, error }
