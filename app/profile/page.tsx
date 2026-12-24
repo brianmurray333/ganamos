@@ -975,7 +975,11 @@ export default function ProfilePage() {
       />
       <GroupSheet
         open={groupSheetOpen}
-        onOpenChange={setGroupSheetOpen}
+        onOpenChange={(o) => {
+          setGroupSheetOpen(o);
+          // Back to the list: its counts should match what was just showing
+          if (!o) setGroupsKey((k) => k + 1);
+        }}
         groupId={openGroup?.id ?? null}
         initialName={openGroup?.name}
         onChanged={() => setGroupsKey((k) => k + 1)}

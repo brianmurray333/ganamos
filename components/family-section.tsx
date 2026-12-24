@@ -1,7 +1,7 @@
 "use client"
 
 import { openSendSats } from "@/components/send-sats-sheet"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
 import { Plus, User } from "lucide-react"
@@ -17,6 +17,9 @@ import type { Profile } from "@/lib/database.types"
 type AddedMember = { id: string; username: string; name: string; avatar_url: string | null }
 
 
+/** While the card is on screen, how often it looks for changes made on another phone */
+export const FAMILY_REFRESH_MS = 60_000
+
 interface FamilySectionProps {
   onAddAccount: () => void
   cachedFamilyCount?: number
@@ -30,7 +33,7 @@ export function FamilySection({
   addedMember,
   embedded = false,
 }: FamilySectionProps) {
-  const { connectedAccounts, user, isConnectedAccount, activeUserId } = useAuth()
+  const { connectedAccounts, fetchConnectedAccounts, user, isConnectedAccount, activeUserId } = useAuth()
   // Viewing as a kid: show the kid's family the way the kid sees it, siblings
   // with their balances and parents without, not the signed-in parent's list
   const viewingAsKid = isConnectedAccount && !!activeUserId
@@ -41,6 +44,29 @@ export function FamilySection({
   // The tile tapped: its mini profile sheet is open
   const [selected, setSelected] = useState<FavoritePerson | null>(null)
   const supabase = createBrowserSupabaseClient()
+
+  // The other parent may add, rename or remove a kid on their own phone: look
+  // again on coming back to the app and every minute the card is showing
+  const [refreshKey, setRefreshKey] = useState(0)
+  useEffect(() => {
+    let last = Date.now()
+    const refresh = () => {
+      // Coming back fires both events: once is enough
+      if (document.visibilityState === "hidden" || Date.now() - last < 2_000) return
+      last = Date.now()
+      setRefreshKey((k) => k + 1)
+    }
+    const timer = setInterval(refresh, FAMILY_REFRESH_MS)
+    window.addEventListener("focus", refresh)
+    document.addEventListener("visibilitychange", refresh)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener("focus", refresh)
+      document.removeEventListener("visibilitychange", refresh)
+    }
+  }, [])
+  const fetchAccountsRef = useRef(fetchConnectedAccounts)
+  fetchAccountsRef.current = fetchConnectedAccounts
   
   // Load cached family count directly from localStorage
   const [cachedFamilyCount, setCachedFamilyCount] = useState(() => {
@@ -82,20 +108,23 @@ export function FamilySection({
     }
     
     fetchFamilyMembers()
-  }, [user, supabase])
+  }, [user, supabase, refreshKey])
+
+  // Another account: never show the last one's family while this one loads
+  useEffect(() => {
+    setKidFamily(null)
+  }, [viewingAsKid, activeUserId])
 
   useEffect(() => {
-    if (!viewingAsKid || !activeUserId) {
-      setKidFamily(null)
-      return
-    }
+    if (!viewingAsKid || !activeUserId) return
     let cancelled = false
-    setKidFamily(null)
     fetch(`/api/family?as=${encodeURIComponent(activeUserId)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (cancelled) return
-        const members = (json?.family?.members || []) as any[]
+        // Failed: keep what's showing
+        if (!json) return setKidFamily((f) => f ?? [])
+        const members = (json.family?.members || []) as any[]
         setKidFamily(
           members
             .filter((m) => !m.isYou)
@@ -114,31 +143,35 @@ export function FamilySection({
         )
       })
       .catch(() => {
-        if (!cancelled) setKidFamily([])
+        if (!cancelled) setKidFamily((f) => f ?? [])
       })
     return () => {
       cancelled = true
     }
-  }, [viewingAsKid, activeUserId])
+  }, [viewingAsKid, activeUserId, refreshKey])
 
   // Your view: who in your family is a parent (a co-parent can be linked
-  // too), so they go after your kids
+  // too), so they go after your kids. Asking also links you to kids the other
+  // parent added (ganamos_ensure_family), so your accounts load again after it.
   const [familyParentIds, setFamilyParentIds] = useState<Set<string>>(new Set())
   useEffect(() => {
     if (viewingAsKid || !user) return
     let cancelled = false
-    fetch("/api/family", { cache: "no-store" })
+    fetch("/api/family?only=roles", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
-        if (cancelled) return
-        const members = (json?.family?.members || []) as Array<{ id: string; role: string; isYou?: boolean }>
-        setFamilyParentIds(new Set(members.filter((m) => m.role === "parent" && !m.isYou).map((m) => m.id)))
+        if (cancelled || !json) return
+        const members = (json.family?.members || []) as Array<{ id: string; role: string }>
+        setFamilyParentIds(new Set(members.filter((m) => m.role === "parent" && m.id !== user.id).map((m) => m.id)))
       })
       .catch(() => {})
+      .finally(() => {
+        if (!cancelled) void fetchAccountsRef.current?.()
+      })
     return () => {
       cancelled = true
     }
-  }, [viewingAsKid, user])
+  }, [viewingAsKid, user, refreshKey])
 
   // Immediately add new member when addedMember changes
   useEffect(() => {

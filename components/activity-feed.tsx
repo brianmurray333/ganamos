@@ -255,6 +255,8 @@ type ActivityRecord = {
     result?: string;
     group_name?: string;
     requester_name?: string;
+    member_name?: string;
+    family?: boolean;
     inviter_name?: string;
   };
 };
@@ -389,12 +391,19 @@ const transformActivity = (activity: ActivityRecord): ActivityItem => {
       type = "group_joined";
       postId = undefined;
       break;
+    case "group_member_joined":
+      title = `${meta.member_name || "Someone"} joined`;
+      description = meta.group_name;
+      type = "group_joined";
+      postId = undefined;
+      href = meta.family ? "/profile?sheet=family" : `/profile?group=${activity.related_id}`;
+      break;
     case "group_invite_received":
       title = `${(meta.inviter_name || "Someone").split(" ")[0]} invited you`;
       description = meta.group_name;
       type = "group_joined";
       postId = undefined;
-      href = "/profile?sheet=groups";
+      href = meta.family ? "/profile?sheet=family" : "/profile?sheet=groups";
       break;
     default:
       title = activity.type.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());

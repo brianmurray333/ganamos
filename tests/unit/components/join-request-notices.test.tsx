@@ -15,11 +15,11 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push, prefetch: vi.fn() 
 const auth = vi.hoisted(() => ({ current: { user: { id: 'brian' } as any, isConnectedAccount: false, accountResolved: true } as any }))
 vi.mock('@/components/auth-provider', () => ({ useAuth: () => auth.current }))
 
-const toast = vi.hoisted(() => vi.fn())
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn() }))
 vi.mock('@/components/ui/toast', () => ({ toast }))
 
 import { JoinRequestNotices, JOIN_REQUEST_POLL_MS, joinRequestTitle } from '@/components/join-request-notices'
-import { OPEN_JOIN_REQUESTS_EVENT } from '@/lib/join-request-link'
+import { GROUP_MEMBERS_CHANGED_EVENT, OPEN_JOIN_REQUESTS_EVENT } from '@/lib/join-request-link'
 
 let requests: any[]
 let posts: any[]
@@ -47,6 +47,7 @@ beforeEach(() => {
   fetchMock.mockReset()
   fetchMock.mockImplementation(defaultFetch)
   toast.mockClear()
+  toast.success.mockClear()
   push.mockClear()
   auth.current = { user: { id: 'brian' }, isConnectedAccount: false, accountResolved: true }
   posts = []
@@ -180,6 +181,27 @@ describe('JoinRequestNotices', () => {
     await flush()
     expect(toast).toHaveBeenCalledTimes(1)
     expect(posts.map((p) => p.ids.length)).toEqual([20, 20, 5])
+  })
+})
+
+describe('someone joined', () => {
+  it('one toast per group with View, marked seen, and open lists are told', async () => {
+    const changed = vi.fn()
+    window.addEventListener(GROUP_MEMBERS_CHANGED_EVENT, changed)
+    const j = (id: string, memberName: string) => ({ id, groupId: 'g1', groupName: 'Cedar Street', family: false, memberName })
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === 'POST'
+        ? defaultFetch(url, init)
+        : new Response(JSON.stringify({ requests: [], joined: [j('j1', 'Alex Doe'), j('j2', 'Jo')] }), { status: 200 }),
+    )
+    render(<JoinRequestNotices />)
+    await flush()
+    window.removeEventListener(GROUP_MEMBERS_CHANGED_EVENT, changed)
+    expect(toast.success.mock.calls.map((c) => c[0])).toEqual(['Alex and 1 more joined Cedar Street'])
+    toast.success.mock.calls[0][1].action.onClick()
+    expect(push).toHaveBeenCalledWith('/profile?group=g1')
+    expect(posts).toEqual([{ ids: ['j1', 'j2'] }])
+    expect(changed).toHaveBeenCalledTimes(1)
   })
 })
 

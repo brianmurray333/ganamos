@@ -2,7 +2,9 @@
 
 /**
  * "<Name> wants to join <group>" toasts for a group's admins, with Review,
- * which opens the group's sheet on Members (or the Family sheet).
+ * which opens the group's sheet on Members (or the Family sheet). And
+ * "<Name> joined <group>", with View, when another admin let someone in or
+ * they accepted an invite.
  *
  * Checks /api/group-join-requests when the app opens, when it comes back to
  * the foreground, and every 45 s while visible. Each request is shown once:
@@ -16,7 +18,7 @@ import { useCallback, useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/components/auth-provider"
 import { toast } from "@/components/ui/toast"
-import { openJoinRequests } from "@/lib/join-request-link"
+import { GROUP_MEMBERS_CHANGED_EVENT, openJoinRequests } from "@/lib/join-request-link"
 
 export const JOIN_REQUEST_POLL_MS = 45_000
 
@@ -29,6 +31,8 @@ export type JoinRequestNotice = {
   createdAt: string
 }
 
+export type GroupJoinedNotice = { id: string; groupId: string; groupName: string; family: boolean; memberName: string }
+
 const first = (name: string) => (name || "").trim().split(/\s+/)[0]
 
 export function joinRequestTitle(requesterName: string, groupName: string, others = 0) {
@@ -36,6 +40,19 @@ export function joinRequestTitle(requesterName: string, groupName: string, other
   const group = (groupName || "").trim() || "your group"
   if (others > 0) return `${who} and ${others} more want to join ${group}`
   return `${who} wants to join ${group}`
+}
+
+export function groupJoinedTitle(memberName: string, groupName: string, others = 0) {
+  const who = first(memberName) || "Someone"
+  const group = (groupName || "").trim() || "your group"
+  return `${who}${others > 0 ? ` and ${others} more` : ""} joined ${group}`
+}
+
+/** By group, in the server's order (newest first) */
+function perGroup<T extends { groupId: string }>(list: T[]) {
+  const m = new Map<string, T[]>()
+  for (const x of list) m.set(x.groupId, [...(m.get(x.groupId) || []), x])
+  return m
 }
 
 export function JoinRequestNotices() {
@@ -66,16 +83,30 @@ export function JoinRequestNotices() {
     try {
       const res = await fetch("/api/group-join-requests", { cache: "no-store", credentials: "same-origin" })
       if (!res.ok || gen !== generation.current) return
-      const data = (await res.json()) as { requests?: JoinRequestNotice[] }
+      const data = (await res.json()) as { requests?: JoinRequestNotice[]; joined?: GroupJoinedNotice[] }
       if (gen !== generation.current) return
-      const fresh = (Array.isArray(data.requests) ? data.requests : []).filter((r) => r?.id && !shown.current.has(r.id))
-      if (!fresh.length) return
-      fresh.forEach((r) => shown.current.add(r.id))
+      const unshown = <T extends { id: string }>(list?: T[]) =>
+        (Array.isArray(list) ? list : []).filter((r) => r?.id && !shown.current.has(r.id))
+      const fresh = unshown(data.requests)
+      const joined = unshown(data.joined)
+      const ids = [...fresh, ...joined].map((r) => r.id)
+      if (!ids.length) return
+      ids.forEach((id) => shown.current.add(id))
+      window.dispatchEvent(new Event(GROUP_MEMBERS_CHANGED_EVENT))
 
-      // One toast per group (newest first from the server)
-      const byGroup = new Map<string, JoinRequestNotice[]>()
-      for (const r of fresh) byGroup.set(r.groupId, [...(byGroup.get(r.groupId) || []), r])
-      for (const [groupId, list] of byGroup) {
+      // One toast per group for each kind
+      for (const [groupId, list] of perGroup(joined)) {
+        const j = list[0]
+        toast.success(groupJoinedTitle(j.memberName, j.groupName, list.length - 1), {
+          id: `group-joined-${groupId}`,
+          duration: 6_000,
+          action: {
+            label: "View",
+            onClick: () => openJoinRequests({ groupId, family: !!j.family }, router.push),
+          },
+        })
+      }
+      for (const [groupId, list] of perGroup(fresh)) {
         const r = list[0]
         toast(joinRequestTitle(r.requesterName, r.groupName, list.length - 1), {
           id: `join-request-${groupId}`,
@@ -87,7 +118,6 @@ export function JoinRequestNotices() {
         })
       }
 
-      const ids = fresh.map((r) => r.id)
       for (let i = 0; i < ids.length; i += 20) {
         await fetch("/api/group-join-requests", {
           method: "POST",

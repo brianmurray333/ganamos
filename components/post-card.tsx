@@ -10,6 +10,7 @@ import { reverseGeocode, getTravelTimes, getCurrentLocationWithName, type Travel
 import { Car, Footprints, CheckCircle, Clock, Circle, Timer, PawPrint, User } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
+import { JobTextPanel } from "@/components/job-text-panel"
 
 // State abbreviation mapping
 const stateAbbreviations: { [key: string]: string } = {
@@ -394,11 +395,7 @@ export function PostCard({
       >
         <div className="image-frame relative w-full aspect-golden bg-gray-100 dark:bg-gray-800">
           {isImageless ? (
-            <div className="w-full h-full flex items-start p-5 bg-gray-900 rounded-t-2xl">
-              <p className="text-white text-base leading-relaxed line-clamp-5 break-all">
-                {renderTextWithLinks(post.description)}
-              </p>
-            </div>
+            <JobTextPanel text={post.description} className="rounded-t-2xl" />
           ) : imageError ? (
             <div className="w-full h-full flex items-center justify-center bg-gray-100 dark:bg-gray-800">
               <svg

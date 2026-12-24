@@ -4,6 +4,7 @@ import { authenticatedRequestClient } from "@/lib/request-auth"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { checkRateLimit } from "@/lib/rate-limiter"
 import { isActiveProfileStatus } from "@/lib/connected-account-access"
+import { MEMBER_JOINED } from "@/lib/group-joined"
 import { v4 as uuidv4 } from "@/lib/uuid"
 
 export const dynamic = "force-dynamic"
@@ -17,7 +18,11 @@ export const revalidate = 0
  *        requests to join from the last 24 h, in groups where the caller is
  *        an approved admin, that the caller hasn't seen yet. id is the
  *        group_members row.
- * POST { ids } → marks those requests seen for the caller (at most 20 ids).
+ *        Also { joined: [{ id, groupId, groupName, family, memberName }] }:
+ *        people who joined those groups in the last 24 h, unseen. id is the
+ *        caller's "group_member_joined" activity (lib/group-joined.ts).
+ * POST { ids } → marks those requests and joins seen for the caller (at most
+ *        20 ids).
  *
  * Seen: each admin gets a "group_join_request_received" activity for a
  * request (the email route adds it). Seen = that activity's metadata has
@@ -45,6 +50,7 @@ export type JoinRequest = {
   requesterName: string
   createdAt: string
 }
+export type GroupJoined = { id: string; groupId: string; groupName: string; family: boolean; memberName: string }
 type Recent = JoinRequest & { requesterId: string; sinceMs: number }
 type Activity = { id: string; related_id: string; timestamp: string; metadata: Record<string, any> | null }
 
@@ -56,8 +62,8 @@ const json = (body: unknown, status = 200) => {
 
 const ms = (v: unknown) => (typeof v === "string" ? Date.parse(v) || 0 : 0)
 
-/** Recent pending requests in the caller's groups (seen or not). Null on a failed read. */
-async function recentRequests(db: SupabaseClient, adminId: string): Promise<Recent[] | null> {
+/** The groups the caller gets notices for (none for a child account). Null on a failed read. */
+async function adminGroupIds(db: SupabaseClient, adminId: string): Promise<string[] | null> {
   const { data: me, error: meError } = await db.from("profiles").select("id, status").eq("id", adminId).limit(1)
   if (meError) return null
   if (!me?.length || !isActiveProfileStatus((me[0] as { status?: string | null }).status)) return []
@@ -78,7 +84,28 @@ async function recentRequests(db: SupabaseClient, adminId: string): Promise<Rece
     .eq("role", "admin")
     .eq("status", "approved")
   if (mineError) return null
-  const groupIds = [...new Set((mine || []).map((m: { group_id: string }) => m.group_id))]
+  return [...new Set((mine || []).map((m: { group_id: string }) => m.group_id))]
+}
+
+/** The caller's unseen "someone joined" activities, newest first. Null on a failed read. */
+async function unseenJoins(db: SupabaseClient, adminId: string, groupIds: string[]): Promise<Activity[] | null> {
+  if (!groupIds.length) return []
+  const { data, error } = await db
+    .from("activities")
+    .select("id, related_id, timestamp, metadata")
+    .eq("user_id", adminId)
+    .eq("type", MEMBER_JOINED)
+    .in("related_id", groupIds)
+    .gte("timestamp", new Date(Date.now() - WINDOW_MS).toISOString())
+    .limit(MAX_ROWS)
+  if (error) return null
+  return ((data || []) as Activity[])
+    .filter((a) => !a.metadata?.toast_seen_at)
+    .sort((a, b) => ms(b.timestamp) - ms(a.timestamp))
+}
+
+/** Recent pending requests in the caller's groups (seen or not). Null on a failed read. */
+async function recentRequests(db: SupabaseClient, adminId: string, groupIds: string[]): Promise<Recent[] | null> {
   if (!groupIds.length) return []
 
   const sinceMs = Date.now() - WINDOW_MS
@@ -162,11 +189,23 @@ export async function GET(request: Request) {
     const who = await caller(request)
     if (who.error) return who.error
     const db = createServerSupabaseClient()
-    const reqs = await recentRequests(db, who.adminId)
-    if (!reqs) return json({ error: "Internal server error" }, 500)
+    const groupIds = await adminGroupIds(db, who.adminId)
+    if (!groupIds) return json({ error: "Internal server error" }, 500)
+    const [reqs, joins] = await Promise.all([
+      recentRequests(db, who.adminId, groupIds),
+      unseenJoins(db, who.adminId, groupIds),
+    ])
+    if (!reqs || !joins) return json({ error: "Internal server error" }, 500)
     const acts = await activitiesFor(db, who.adminId, reqs)
     if (!acts) return json({ error: "Internal server error" }, 500)
-    return json({ requests: reqs.filter((r) => !isSeen(acts, r)).map(view) })
+    const joined: GroupJoined[] = joins.map((a) => ({
+      id: a.id,
+      groupId: a.related_id,
+      groupName: a.metadata?.group_name || "",
+      family: !!a.metadata?.family,
+      memberName: a.metadata?.member_name || "",
+    }))
+    return json({ requests: reqs.filter((r) => !isSeen(acts, r)).map(view), joined })
   } catch (error) {
     console.error("[Join Requests] GET error:", error)
     return json({ error: "Internal server error" }, 500)
@@ -185,14 +224,31 @@ export async function POST(request: Request) {
     const wanted = new Set((raw as string[]).map((id) => id.toLowerCase()))
 
     const db = createServerSupabaseClient()
-    const reqs = await recentRequests(db, who.adminId)
-    if (!reqs) return json({ error: "Internal server error" }, 500)
+    const groupIds = await adminGroupIds(db, who.adminId)
+    if (!groupIds) return json({ error: "Internal server error" }, 500)
+    const [reqs, joins] = await Promise.all([
+      recentRequests(db, who.adminId, groupIds),
+      unseenJoins(db, who.adminId, groupIds),
+    ])
+    if (!reqs || !joins) return json({ error: "Internal server error" }, 500)
     const own = reqs.filter((r) => wanted.has(r.id.toLowerCase()))
     const acts = await activitiesFor(db, who.adminId, own)
     if (!acts) return json({ error: "Internal server error" }, 500)
 
     const now = new Date().toISOString()
     let marked = 0
+    for (const a of joins.filter((j) => wanted.has(j.id.toLowerCase()))) {
+      const { error } = await db
+        .from("activities")
+        .update({ metadata: { ...(a.metadata || {}), toast_seen_at: now } })
+        .eq("id", a.id)
+        .eq("user_id", who.adminId)
+      if (error) {
+        console.error("[Join Requests] Couldn't mark a join seen:", error)
+        return json({ error: "Internal server error" }, 500)
+      }
+      marked++
+    }
     for (const r of own) {
       if (isSeen(acts, r)) continue
       const act = matching(acts, r)[0]

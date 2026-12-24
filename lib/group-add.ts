@@ -11,6 +11,8 @@
  *   (written only by the server). Only those may be added directly; every
  *   other person gets an invite and joins only when they accept it. Other
  *   people's child accounts are neither listed nor invited.
+ * - A family's invites are for parents only: no child account (not even the
+ *   caller's own) is listed or invited. Kids join a family as accounts.
  * - group_invites is server-only, so all reads and writes use the
  *   service-role client after these checks.
  */
@@ -84,12 +86,19 @@ export async function adultCaller(
 
 export type GroupRow = { id: string; name: string; kind: string | null }
 
-/** The group, if it's a regular group (families have their own flow). */
-export async function regularGroup(db: SupabaseClient, groupId: string): Promise<GroupRow | null> {
+export async function groupById(db: SupabaseClient, groupId: string): Promise<GroupRow | null> {
   const { data } = await db.from("groups").select("id, name, kind").eq("id", groupId).maybeSingle()
-  if (!data || (data as GroupRow).kind === "family") return null
-  return data as GroupRow
+  return (data as GroupRow | null) ?? null
 }
+
+/**
+ * Whoever joins a family this way is a parent, so an admin of it, as when one
+ * asks to join with the family's link (app/api/groups/member-action). That
+ * links them to the family's kids, and theirs to its parents
+ * (ganamos_sync_family_links), so both sides have to agree: a parent invites,
+ * and they accept.
+ */
+export const joinRole = (group: GroupRow): "admin" | "member" => (group.kind === "family" ? "admin" : "member")
 
 export async function isApprovedAdmin(db: SupabaseClient, groupId: string, userId: string): Promise<boolean> {
   const { data, error } = await db
@@ -166,7 +175,13 @@ export const PROFILE_COLUMNS = "id, name, username, avatar_url, status"
  * their row if they have one (a request, or a past removal), else adds one.
  * A row added at the same moment by another request is picked up and updated.
  */
-export async function approveMembership(db: SupabaseClient, groupId: string, userId: string, now: string): Promise<boolean> {
+export async function approveMembership(
+  db: SupabaseClient,
+  groupId: string,
+  userId: string,
+  now: string,
+  role: "admin" | "member" = "member",
+): Promise<boolean> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const { data: existing, error: readError } = await db
       .from("group_members")
@@ -180,13 +195,13 @@ export async function approveMembership(db: SupabaseClient, groupId: string, use
     if (row) {
       const { error } = await db
         .from("group_members")
-        .update({ status: "approved", role: "member", updated_at: now })
+        .update({ status: "approved", role, updated_at: now })
         .eq("id", row.id)
       return !error
     }
     const { error } = await db
       .from("group_members")
-      .insert({ group_id: groupId, user_id: userId, role: "member", status: "approved", created_at: now, updated_at: now })
+      .insert({ group_id: groupId, user_id: userId, role, status: "approved", created_at: now, updated_at: now })
     if (!error) return true
     if ((error as { code?: string }).code !== "23505") return false
   }

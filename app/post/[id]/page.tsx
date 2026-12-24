@@ -13,6 +13,8 @@ import { CameraCapture } from "@/components/camera-capture" // CORRECTED IMPORT
 import { getCurrentLocation } from "@/lib/mock-location"
 import { formatSatsValue } from "@/lib/utils"
 import { BitcoinLogo } from "@/components/bitcoin-logo"
+import { JobTextPanel } from "@/components/job-text-panel"
+import { jobHeading } from "@/lib/job-heading"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Textarea } from "@/components/ui/textarea"
@@ -2435,12 +2437,12 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                   <span className="sr-only">Close</span>
                 </Button>
               </div>
-              {/* Description text in place of image */}
-              <div className="p-5 bg-gray-100 dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
-                <p className="text-gray-900 dark:text-white text-lg leading-relaxed" style={{ overflowWrap: 'anywhere' }}>
-                  {renderTextWithLinks(post.title)}
-                </p>
-              </div>
+              {/* The words in place of an image, all of them (the title stops at 50 characters) */}
+              <JobTextPanel
+                full
+                text={post.description || post.title}
+                className="rounded-2xl border border-gray-100 dark:border-gray-700/50"
+              />
             </div>
           ) : (
             <div 
@@ -2488,7 +2490,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           <div className="mb-8 flex items-start justify-between gap-4">
             <div className="flex-1 min-w-0">
               {!(post.has_image === false && !post.imageUrl && !post.image_url) && (
-                <h2 className="text-xl font-bold mb-1" style={{ overflowWrap: 'anywhere' }}>{renderTextWithLinks(post.title)}</h2>
+                <h2 className="text-xl font-bold mb-1 whitespace-pre-line" style={{ overflowWrap: 'anywhere' }}>{renderTextWithLinks(jobHeading(post))}</h2>
               )}
               <div className="flex flex-col gap-1">
               {/* First line: Status, Time ago, and Creator */}

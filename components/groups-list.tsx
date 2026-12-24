@@ -6,10 +6,16 @@ import { ChevronRight, Users } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { createBrowserSupabaseClient } from "@/lib/supabase";
 import { toast } from "@/components/ui/toast";
+import { GROUP_MEMBERS_CHANGED_EVENT } from "@/lib/join-request-link";
 import type { Group } from "@/lib/types";
+
+/** While the list is showing, how often its member counts are checked */
+export const GROUPS_POLL_MS = 15_000;
 
 interface GroupsListProps {
   userId: string;
+  /** When this changes the list reloads in place */
+  refreshKey?: number;
   /** Called with a tapped group instead of opening its page */
   onSelect?: (group: Group) => void;
   onGroupsFetched?: (groups: Group[]) => void;
@@ -84,6 +90,10 @@ export async function fetchUserGroups(
       .in("group_id", groupIds)
       .eq("status", "pending");
 
+    // A failed count must not show as "0 members"
+    if (approvedError) throw approvedError;
+    if (pendingError) throw pendingError;
+
     // Create lookup maps for member counts
     const approvedCountMap = new Map();
     const pendingCountMap = new Map();
@@ -123,7 +133,7 @@ export async function fetchUserGroups(
   }
 }
 
-export function GroupsList({ userId, onGroupsFetched, onSelect }: GroupsListProps) {
+export function GroupsList({ userId, refreshKey, onGroupsFetched, onSelect }: GroupsListProps) {
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
@@ -134,25 +144,54 @@ export function GroupsList({ userId, onGroupsFetched, onSelect }: GroupsListProp
   // was running and cached the first answer, so a list could stay short.
   const requestRef = useRef(0);
 
-  useEffect(() => {
+  // Whose groups are showing: reloads for them happen quietly, in place
+  const loadedFor = useRef<string | null>(null);
+
+  const load = () => {
     if (!userId) return;
     const request = ++requestRef.current;
-    setLoading(true);
+    const quiet = loadedFor.current === userId;
+    if (!quiet) setLoading(true);
     fetchUserGroups(supabase, userId, [])
       .then((result) => {
         if (request !== requestRef.current) return;
+        loadedFor.current = userId;
         setGroups(result);
         onGroupsFetched?.(result);
       })
       .catch(() => {
-        if (request !== requestRef.current) return;
+        // A quiet reload that fails keeps what's showing; the next one tries again
+        if (request !== requestRef.current || quiet) return;
         toast.error("Error", { description: "Failed to load groups. Please try again." });
       })
       .finally(() => {
         if (request === requestRef.current) setLoading(false);
       });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
+  };
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  useEffect(() => {
+    loadRef.current();
+  }, [userId, refreshKey]);
+
+  // People join and leave while the list is open
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== "hidden") loadRef.current();
+    };
+    const timer = setInterval(refresh, GROUPS_POLL_MS);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener(GROUP_MEMBERS_CHANGED_EVENT, refresh);
+    return () => {
+      requestRef.current++;
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener(GROUP_MEMBERS_CHANGED_EVENT, refresh);
+    };
+  }, []);
 
   const handleGroupClick = (groupId: string) => {
     router.push(`/groups/${groupId}`);

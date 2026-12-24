@@ -12,7 +12,7 @@ import { clientIp, recordPairingCodeSeen, recordPetSighting, wasPairingCodeScann
 import { wasDeviceUnpaired } from "@/lib/device-unpairs"
 import { bestFirmwareOffer, firmwareReleasesAbove } from "@/lib/firmware"
 import { PET_ECONOMY } from "@/lib/pet-economy"
-import { listOpenJobPosts } from "@/lib/device-jobs"
+import { listOpenJobPosts, petJobText, PET_NEW_JOB_CHARS } from "@/lib/device-jobs"
 import { currentMonthlyItem } from "@/lib/pet-shop/catalog"
 import { releasedNewGames } from "@/lib/game-types"
 
@@ -441,7 +441,6 @@ export async function GET(request: NextRequest) {
     let newJobTitle: string | null = null
     let newJobReward: number | null = null
     let newJobs: { title: string; reward: number; at: string }[] = []
-    const shortTitle = (t: string) => (t.length > 25 ? t.substring(0, 23) + ".." : t)
 
     // Last night's window, from the pet: sane and in the past few days only
     let overnight: { start: Date; end: Date } | null = null
@@ -471,7 +470,7 @@ export async function GET(request: NextRequest) {
       const lastJobsSeen: string = device.last_jobs_seen_at ?? device.created_at
       const openJobs = (q: any) =>
         q
-          .select("id, title, reward, created_at")
+          .select("id, title, description, reward, created_at")
           .eq("fixed", false)
           .eq("claimed", false)
           .is("deleted_at", null)
@@ -507,7 +506,7 @@ export async function GET(request: NextRequest) {
         groupIds.length > 0 ? openJobsSince(supabase.from("posts")).in("group_id", groupIds) : Promise.resolve({ data: [] }),
         openJobsSince(supabase.from("posts")).eq("assigned_to", device.user_id),
       ])
-      const byId = new Map<string, { id: string; title: string; reward: number; created_at: string }>()
+      const byId = new Map<string, { id: string; title: string; description: string | null; reward: number; created_at: string }>()
       for (const j of [...(groupRes.data || []), ...(assignedRes.data || [])]) byId.set(j.id, j)
       // Postgres keeps microseconds but Date only milliseconds: keep the extra
       // digits so jobs a few microseconds apart still sort in posting order
@@ -531,11 +530,11 @@ export async function GET(request: NextRequest) {
       }
 
       if (jobs.length > 0) {
-        newJobs = jobs.map((j) => ({ title: shortTitle(j.title), reward: j.reward, at: j.created_at }))
+        newJobs = jobs.map((j) => ({ title: petJobText(j, PET_NEW_JOB_CHARS), reward: j.reward, at: j.created_at }))
         // Older firmware reads only these: the newest of the batch
         const newest = jobs[jobs.length - 1]
         hasNewJob = true
-        newJobTitle = shortTitle(newest.title)
+        newJobTitle = petJobText(newest, PET_NEW_JOB_CHARS)
         newJobReward = newest.reward
         console.log(`[Device Config] ${jobs.length} new job(s) for device ${maskDeviceId(device.id)}`)
       }
