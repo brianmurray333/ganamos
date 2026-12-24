@@ -11,7 +11,10 @@ vi.mock('@/lib/sms-alerts', () => ({ sendSms: vi.fn(async () => ({ success: true
 
 import { GET, POST, DELETE } from '@/app/api/user/phone/route'
 import { sendSms } from '@/lib/sms-alerts'
-import { confirmPhoneVerification, startPhoneVerification, MAX_CODE_ATTEMPTS } from '@/lib/phone-verification'
+import {
+  confirmPhoneVerification, startPhoneVerification, MAX_CODE_ATTEMPTS,
+  SENDS_PER_USER_HOUR, SENDS_PER_USER_DAY, SENDS_PER_PHONE_DAY,
+} from '@/lib/phone-verification'
 import { createFakeSupabase, type FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
 
 let k = 0
@@ -33,6 +36,25 @@ function setup() {
   }).install()
   routeClient.current = db.sessionClient
   db.user = { id: PARENT }
+  // reserve_phone_verification, as in the migration: service role only;
+  // limits and insert with no await in between (the SQL holds advisory locks)
+  db.rpcHandlers.reserve_phone_verification = (args: any, role) => {
+    if (role !== 'admin') return { data: null, error: { code: '42501', message: 'permission denied for function reserve_phone_verification' } }
+    if (!/^[0-9a-f]{64}$/.test(args.p_code_hash)) return { data: null, error: { code: '22023', message: 'Invalid code hash' } }
+    const now = Date.now()
+    const recent = db.rows('phone_verifications', (r: any) => now - new Date(r.created_at).getTime() < 24 * 3600_000)
+    const userDay = recent.filter((r: any) => r.user_id === args.p_user_id)
+    const userHour = userDay.filter((r: any) => now - new Date(r.created_at).getTime() < 3600_000)
+    const phoneDay = recent.filter((r: any) => r.phone_e164 === args.p_phone)
+    if (userHour.length >= SENDS_PER_USER_HOUR || userDay.length >= SENDS_PER_USER_DAY || phoneDay.length >= SENDS_PER_PHONE_DAY) {
+      return { data: { ok: false, reason: 'rate_limited' }, error: null }
+    }
+    db.tables.phone_verifications.push({
+      id: args.p_id, user_id: args.p_user_id, phone_e164: args.p_phone, code_hash: args.p_code_hash,
+      attempts: 0, expires_at: args.p_expires_at, consumed_at: null, created_at: new Date(now).toISOString(),
+    })
+    return { data: { ok: true, id: args.p_id }, error: null }
+  }
 }
 
 const req = (method: string, body?: unknown) =>
@@ -128,9 +150,36 @@ describe('verification rules', () => {
   })
 
   it('an expired code is refused', async () => {
-    const now = Date.now()
-    await startPhoneVerification(db.adminClient, PARENT, '5551230001', { send, now: now - 11 * 60_000 })
-    expect(await confirmPhoneVerification(db.adminClient, PARENT, codeFrom(), { now })).toMatchObject({ ok: false, status: 400 })
+    await startPhoneVerification(db.adminClient, PARENT, '5551230001', { send })
+    expect(await confirmPhoneVerification(db.adminClient, PARENT, codeFrom(), { now: Date.now() + 11 * 60_000 })).toMatchObject({ ok: false, status: 400 })
+  })
+
+  it('the quota is reserved and the row written by reserve_phone_verification (service role), before any SMS', async () => {
+    const order: string[] = []
+    const rpc = db.adminClient.rpc
+    db.beforeOp = (op) => { if (op.op === 'rpc') order.push(op.table) }
+    const sendLogged = vi.fn(async () => { order.push('sms'); return { success: true } })
+    expect((await startPhoneVerification(db.adminClient, PARENT, '5551230001', { send: sendLogged })).ok).toBe(true)
+    expect(order).toEqual(['reserve_phone_verification', 'sms'])
+    expect(vi.mocked(rpc).mock.calls[0][1]).toMatchObject({ p_user_id: PARENT, p_phone: '+15551230001' })
+    // No direct inserts into the table from the app
+    expect(db.ops((o) => o.table === 'phone_verifications' && o.op === 'insert')).toHaveLength(0)
+  })
+
+  it('a failed or refused reservation sends no SMS', async () => {
+    db.failOp = (op) => (op.op === 'rpc' ? { message: 'db down' } : null)
+    expect(await startPhoneVerification(db.adminClient, PARENT, '5551230001', { send })).toMatchObject({ ok: false, status: 500 })
+    db.failOp = () => null
+    db.rpcHandlers.reserve_phone_verification = () => ({ data: { ok: false, reason: 'rate_limited' }, error: null })
+    expect(await startPhoneVerification(db.adminClient, PARENT, '5551230001', { send })).toMatchObject({ ok: false, status: 429 })
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('parallel requests send no more codes than the limit allows', async () => {
+    const results = await Promise.all(Array.from({ length: 10 }, () => startPhoneVerification(db.adminClient, PARENT, '5551230001', { send })))
+    expect(results.filter((r) => r.ok)).toHaveLength(SENDS_PER_USER_HOUR)
+    expect(send).toHaveBeenCalledTimes(SENDS_PER_USER_HOUR)
+    expect(db.rows('phone_verifications')).toHaveLength(SENDS_PER_USER_HOUR)
   })
 
   it("a code works once, and only for the user it was sent to", async () => {

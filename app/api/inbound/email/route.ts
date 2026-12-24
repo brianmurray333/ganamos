@@ -42,7 +42,13 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status, 
 async function getAuthUser(id: string) {
   const admin = createServerSupabaseClient({ supabaseKey: process.env.SUPABASE_SECRET_API_KEY }) as any
   const { data, error } = await admin.auth.admin.getUserById(id)
-  if (error || !data?.user) return null
+  // Only a login that doesn't exist is "not found"; any other failure throws
+  // so the message's claim is released and Resend retries
+  if (error) {
+    if (error.status === 404 || /not.?found/i.test(error.message || "")) return null
+    throw new Error(`auth lookup failed: ${error.message || error.status}`)
+  }
+  if (!data?.user) return null
   return { email: data.user.email ?? null, email_confirmed_at: data.user.email_confirmed_at ?? null }
 }
 

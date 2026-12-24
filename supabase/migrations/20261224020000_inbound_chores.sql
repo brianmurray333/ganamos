@@ -15,6 +15,9 @@
 --                           without proving it with a code.
 --   phone_verifications     6-digit codes (stored hashed) sent to prove a
 --                           number; also the record the send limits count.
+--                           Rows are written only by
+--                           reserve_phone_verification (limits + insert in
+--                           one locked transaction; service role only).
 --   inbound_chore_messages  every inbound text / email once (UNIQUE on the
 --                           provider's message id), so a webhook retry never
 --                           posts twice; also what the per-parent limits
@@ -58,6 +61,70 @@ COMMENT ON TABLE public.phone_verifications IS 'Codes sent to verify a parent ph
 ALTER TABLE public.phone_verifications ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.phone_verifications FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.phone_verifications TO service_role;
+
+-- reserve_phone_verification: check the send limits and record the code in
+-- ONE transaction, serialized per user and per destination number, so
+-- parallel requests can't each see room under a limit and all send. The
+-- caller texts the code only after this returns ok.
+--   3 an hour and 6 a day per user; 5 a day per number (whoever asks).
+-- Locks are always taken user first, then number: nobody ever holds a number
+-- lock while waiting for a user lock, so two requests can't deadlock.
+CREATE OR REPLACE FUNCTION public.reserve_phone_verification(
+  p_id UUID,
+  p_user_id UUID,
+  p_phone TEXT,
+  p_code_hash TEXT,
+  p_expires_at TIMESTAMPTZ
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_user_hour INTEGER;
+  v_user_day INTEGER;
+  v_phone_day INTEGER;
+BEGIN
+  IF p_id IS NULL OR p_user_id IS NULL OR p_phone IS NULL OR p_code_hash IS NULL OR p_expires_at IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'All arguments are required';
+  END IF;
+  IF p_phone !~ '^\+[1-9][0-9]{7,14}$' THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid phone number';
+  END IF;
+  IF p_code_hash !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid code hash';
+  END IF;
+  -- A code lives at most 15 minutes, whatever the caller asks for
+  IF p_expires_at <= NOW() OR p_expires_at > NOW() + INTERVAL '15 minutes' THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Invalid expiry';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended('phone_verify_user:' || p_user_id::text, 0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('phone_verify_phone:' || p_phone, 0));
+
+  SELECT COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '1 hour'),
+         COUNT(*)
+    INTO v_user_hour, v_user_day
+  FROM public.phone_verifications
+  WHERE user_id = p_user_id AND created_at > NOW() - INTERVAL '24 hours';
+
+  SELECT COUNT(*) INTO v_phone_day
+  FROM public.phone_verifications
+  WHERE phone_e164 = p_phone AND created_at > NOW() - INTERVAL '24 hours';
+
+  IF v_user_hour >= 3 OR v_user_day >= 6 OR v_phone_day >= 5 THEN
+    RETURN jsonb_build_object('ok', FALSE, 'reason', 'rate_limited');
+  END IF;
+
+  INSERT INTO public.phone_verifications (id, user_id, phone_e164, code_hash, attempts, expires_at)
+  VALUES (p_id, p_user_id, p_phone, p_code_hash, 0, p_expires_at);
+
+  RETURN jsonb_build_object('ok', TRUE, 'id', p_id);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.reserve_phone_verification(UUID, UUID, TEXT, TEXT, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.reserve_phone_verification(UUID, UUID, TEXT, TEXT, TIMESTAMPTZ) TO service_role;
 
 -- --------------------------------------------------------------------------
 -- 3. inbound_chore_messages

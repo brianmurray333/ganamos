@@ -98,6 +98,12 @@ describe('posting', () => {
     expect(db.rows('inbound_chore_messages')[0]).toMatchObject({ status: 'posted', user_id: PARENT, post_id: posts()[0].id })
   })
 
+  it('an implausible cached price (bad data) uses the fallback reward instead of tripping the reward cap', async () => {
+    db.tables.bitcoin_prices[0].price = '100' // would be 2,000,000 sats
+    expect(await reply(await sms('Dishes'))).toContain('5,000 sats')
+    expect(posts()[0].reward).toBe(5000)
+  })
+
   it('a stale or missing price falls back to the fallback default reward', async () => {
     db = setupFamily({ priceAgeMs: 24 * 3600_000 })
     await sms('Dishes')
@@ -232,16 +238,36 @@ describe('idempotency and limits', () => {
 
   it('a database error before posting releases the claim so a retry can post', async () => {
     const fail = db.failOp
-    let broken = true
-    db.failOp = (op) => (broken && op.table === 'group_members' ? { message: 'boom' } : fail(op))
-    // familyParent treats a read error as "not a parent" (fails closed), not a throw
-    await sms('Chore', { messageSid: 'SMx' })
-    expect(posts()).toHaveLength(0)
-    broken = false
     db.failOp = (op) => (op.table === 'inbound_chore_messages' && op.op === 'select' ? { message: 'down' } : fail(op))
     expect((await sms('Chore 2', { messageSid: 'SMy' })).status).toBe(500)
     expect(db.rows('inbound_chore_messages', (r: any) => r.external_id === 'SMy')).toHaveLength(0)
     db.failOp = fail
     expect(await reply(await sms('Chore 2', { messageSid: 'SMy' }))).toContain('Posted')
+  })
+
+  it('a failed sender lookup is an error, not an unknown sender: 500, no reply, claim released, the retry posts', async () => {
+    const fail = db.failOp
+    db.failOp = (op) => (op.table === 'parent_phones' ? { message: 'connection reset' } : fail(op))
+    const res = await sms('Clean your room', { messageSid: 'SMlookup' })
+    expect(res.status).toBe(500)
+    expect(await res.text()).not.toContain('<Message>')
+    expect(db.rows('inbound_chore_messages', (r: any) => r.external_id === 'SMlookup')).toHaveLength(0)
+    db.failOp = fail
+    expect(await reply(await sms('Clean your room', { messageSid: 'SMlookup' }))).toContain('Posted')
+    expect(posts()).toHaveLength(1)
+  })
+
+  it('a failed family lookup also releases the claim rather than refusing the parent', async () => {
+    const fail = db.failOp
+    db.failOp = (op) => (op.table === 'group_members' ? { message: 'boom' } : fail(op))
+    expect((await sms('Chore', { messageSid: 'SMfam' })).status).toBe(500)
+    expect(db.rows('inbound_chore_messages', (r: any) => r.external_id === 'SMfam')).toHaveLength(0)
+    db.failOp = fail
+    expect(await reply(await sms('Chore', { messageSid: 'SMfam' }))).toContain('Posted')
+  })
+
+  it('only a real not-found is an unknown sender', async () => {
+    await sms('Chore', { from: '+15559990001', messageSid: 'SMnf' })
+    expect(db.rows('inbound_chore_messages', (r: any) => r.external_id === 'SMnf')[0].status).toBe('unknown_sender')
   })
 })

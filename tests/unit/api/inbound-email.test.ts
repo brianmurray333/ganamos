@@ -201,6 +201,30 @@ describe('rejections', () => {
   })
 })
 
+describe('lookup failures', () => {
+  it('a database error looking up the sender: 500 (Resend retries), no reply, claim released', async () => {
+    const fail = db.failOp
+    db.failOp = (op) => (op.table === 'profiles' && op.op === 'select' ? { message: 'timeout' } : fail(op))
+    expect((await email({ email_id: 'lk-1' })).status).toBe(500)
+    expect(sent()).toHaveLength(0)
+    expect(db.rows('inbound_chore_messages')).toHaveLength(0)
+    db.failOp = fail
+    expect((await email({ email_id: 'lk-1' })).status).toBe(200)
+    expect(posts()).toHaveLength(1)
+  })
+
+  it('an auth lookup failure throws; a missing login is just not found', async () => {
+    const admin = (db.adminClient.auth as any).admin
+    admin.getUserById.mockResolvedValueOnce({ data: { user: null }, error: { status: 500, message: 'upstream error' } })
+    expect((await email({ email_id: 'lk-2' })).status).toBe(500)
+    expect(db.rows('inbound_chore_messages')).toHaveLength(0)
+    admin.getUserById.mockResolvedValueOnce({ data: { user: null }, error: { status: 404, message: 'User not found' } })
+    expect((await email({ email_id: 'lk-3' })).status).toBe(200)
+    expect(db.rows('inbound_chore_messages')[0]).toMatchObject({ external_id: 'lk-3', status: 'unknown_sender' })
+    expect(posts()).toHaveLength(0)
+  })
+})
+
 describe('idempotency', () => {
   it('the same email delivered twice posts and replies once', async () => {
     await email({ email_id: 'dup-1' })

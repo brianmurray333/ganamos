@@ -52,6 +52,14 @@ const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
 /** A cached price older than this isn't used (the fallback reward is) */
 const MAX_PRICE_AGE_MS = 6 * HOUR
+/**
+ * A cached price outside this range is treated as bad data and the fallback
+ * reward is used. A bogus low price (say $100) would otherwise make the
+ * "about $2" default 2,000,000 sats, which create_post_atomic's reward cap
+ * rightly refuses, so every texted chore would fail.
+ */
+export const MIN_SANE_BTC_PRICE_USD = 1_000
+export const MAX_SANE_BTC_PRICE_USD = 10_000_000
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -168,9 +176,23 @@ export function parseAssignment(text: string, kids: Kid[]): { text: string; kid:
 /* ------------------------------------------------------------------------ */
 
 /** The account whose VERIFIED phone this is, or null */
+/**
+ * A database read failed. Thrown (never turned into "unknown sender" or "not
+ * a parent") so the pre-posting catch releases the message's claim and the
+ * provider's retry gets another go.
+ */
+export class InboundLookupError extends Error {
+  constructor(what: string, cause?: unknown) {
+    super(`inbound lookup failed: ${what}${cause && typeof cause === "object" && "message" in cause ? `: ${(cause as any).message}` : ""}`)
+    this.name = "InboundLookupError"
+  }
+}
+
+/** The account whose VERIFIED phone this is; null only when there truly is none. Throws on a database error. */
 export async function userIdForPhone(db: Db, phoneE164: string): Promise<string | null> {
   const { data, error } = await db.from("parent_phones").select("user_id, verified_at").eq("phone_e164", phoneE164).limit(2)
-  if (error || !data || data.length !== 1 || !data[0].verified_at) return null
+  if (error || !Array.isArray(data)) throw new InboundLookupError("parent_phones", error)
+  if (data.length !== 1 || !data[0].verified_at) return null
   return data[0].user_id
 }
 
@@ -185,7 +207,9 @@ const escapeIlike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`)
 /**
  * The account whose CONFIRMED login email this is, or null. Matched exactly
  * (case-insensitive); the login (auth.users) must have the same address and
- * have confirmed it. Managed kid addresses never match.
+ * have confirmed it. Managed kid addresses never match. Throws on a database
+ * error; `getAuthUser` returns null only for a login that doesn't exist and
+ * throws on any other failure.
  */
 export async function userIdForEmail(
   db: Db,
@@ -195,10 +219,10 @@ export async function userIdForEmail(
   const normalized = normalizeEmail(email)
   if (!normalized || isManagedKidEmail(normalized)) return null
   const { data, error } = await db.from("profiles").select("id, email").ilike("email", escapeIlike(normalized)).limit(3)
-  if (error || !data) return null
+  if (error || !Array.isArray(data)) throw new InboundLookupError("profiles by email", error)
   const exact = (data as Array<{ id: string; email: string | null }>).filter((p) => (p.email || "").trim().toLowerCase() === normalized)
   if (exact.length !== 1) return null
-  const authUser = await getAuthUser(exact[0].id).catch(() => null)
+  const authUser = await getAuthUser(exact[0].id)
   if (!authUser || (authUser.email || "").trim().toLowerCase() !== normalized || !authUser.email_confirmed_at) return null
   return exact[0].id
 }
@@ -206,11 +230,12 @@ export async function userIdForEmail(
 /**
  * The parent behind `userId`, or null: an active adult (not a managed kid,
  * not an account someone created) who is an approved admin of exactly one
- * family group.
+ * family group. Throws on a database error (see InboundLookupError).
  */
 export async function familyParent(db: Db, userId: string): Promise<Parent | null> {
   if (!UUID_RE.test(userId)) return null
-  const { data: profile } = await db.from("profiles").select("id, name, avatar_url, email, status").eq("id", userId).maybeSingle()
+  const { data: profile, error: profileError } = await db.from("profiles").select("id, name, avatar_url, email, status").eq("id", userId).maybeSingle()
+  if (profileError) throw new InboundLookupError("profile", profileError)
   if (!profile || !isActiveProfileStatus(profile.status) || !profile.email || isManagedKidEmail(profile.email)) return null
 
   const { data: createdBy, error: linkError } = await db
@@ -219,7 +244,8 @@ export async function familyParent(db: Db, userId: string): Promise<Parent | nul
     .eq("connected_user_id", userId)
     .is("via_family", null)
     .limit(1)
-  if (linkError || (createdBy || []).length > 0) return null
+  if (linkError) throw new InboundLookupError("connected_accounts", linkError)
+  if ((createdBy || []).length > 0) return null
 
   const { data: memberships, error: memberError } = await db
     .from("group_members")
@@ -227,10 +253,12 @@ export async function familyParent(db: Db, userId: string): Promise<Parent | nul
     .eq("user_id", userId)
     .eq("status", "approved")
     .eq("role", "admin")
-  if (memberError || !memberships?.length) return null
+  if (memberError) throw new InboundLookupError("group_members", memberError)
+  if (!memberships?.length) return null
   const groupIds = [...new Set((memberships as Array<{ group_id: string }>).map((m) => m.group_id))]
   const { data: families, error: groupError } = await db.from("groups").select("id, kind").in("id", groupIds).eq("kind", "family")
-  if (groupError || !families || families.length !== 1) return null
+  if (groupError) throw new InboundLookupError("groups", groupError)
+  if (!families || families.length !== 1) return null
 
   return {
     id: profile.id,
@@ -243,16 +271,18 @@ export async function familyParent(db: Db, userId: string): Promise<Parent | nul
 
 /** The family's kids: approved, active, non-admin members other than the parent */
 export async function familyKids(db: Db, familyId: string, parentId: string): Promise<Kid[]> {
-  const { data: members } = await db
+  const { data: members, error: membersError } = await db
     .from("group_members")
     .select("user_id, role, status")
     .eq("group_id", familyId)
     .eq("status", "approved")
+  if (membersError) throw new InboundLookupError("family members", membersError)
   const ids = [...new Set(((members || []) as Array<{ user_id: string; role: string }>)
     .filter((m) => m.role !== "admin" && m.user_id !== parentId)
     .map((m) => m.user_id))]
   if (!ids.length) return []
-  const { data: profiles } = await db.from("profiles").select("id, name, username, status").in("id", ids)
+  const { data: profiles, error: kidsError } = await db.from("profiles").select("id, name, username, status").in("id", ids)
+  if (kidsError) throw new InboundLookupError("kid profiles", kidsError)
   return ((profiles || []) as Array<{ id: string; name: string | null; username: string | null; status?: string | null }>)
     .filter((p) => isActiveProfileStatus(p.status))
     .map((p) => ({ id: p.id, name: p.name || "", username: p.username }))
@@ -262,7 +292,7 @@ export async function familyKids(db: Db, familyId: string, parentId: string): Pr
 /* Reward                                                                    */
 /* ------------------------------------------------------------------------ */
 
-/** The cached BTC price (bitcoin_prices, refreshed by cron), or null when missing or stale */
+/** The cached BTC price (bitcoin_prices, refreshed by cron), or null when missing, stale or implausible */
 export async function latestBtcPrice(db: Db, now = Date.now()): Promise<number | null> {
   const { data, error } = await db
     .from("bitcoin_prices")
@@ -273,7 +303,7 @@ export async function latestBtcPrice(db: Db, now = Date.now()): Promise<number |
   if (error || !data?.length) return null
   const row = data[0] as { price: string | number; created_at: string }
   const price = typeof row.price === "number" ? row.price : parseFloat(row.price)
-  if (!Number.isFinite(price) || price <= 0) return null
+  if (!Number.isFinite(price) || price < MIN_SANE_BTC_PRICE_USD || price > MAX_SANE_BTC_PRICE_USD) return null
   if (now - new Date(row.created_at).getTime() > MAX_PRICE_AGE_MS) return null
   return price
 }

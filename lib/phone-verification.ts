@@ -10,6 +10,9 @@
  *   parallel guesses can't exceed the 5.
  * - Sends are limited per user (3 an hour, 6 a day) and per number (5 a day,
  *   whoever asks), so nobody can use this to text a stranger over and over.
+ *   The limits are checked and the code row written in one transaction by
+ *   reserve_phone_verification (SQL, service role only, advisory-locked per
+ *   user then per number); the SMS goes out only after it succeeds.
  *   Only numbers with an allowed country prefix (default +1) are accepted,
  *   against SMS pumping to premium international numbers.
  * - Confirming moves the number to the caller: possession is the proof, and
@@ -24,6 +27,7 @@ type Db = any
 
 export const CODE_TTL_MS = 10 * 60 * 1000
 export const MAX_CODE_ATTEMPTS = 5
+/** The send limits, enforced by reserve_phone_verification in SQL (kept here for tests and messages) */
 export const SENDS_PER_USER_HOUR = 3
 export const SENDS_PER_USER_DAY = 6
 export const SENDS_PER_PHONE_DAY = 5
@@ -101,16 +105,6 @@ export async function getVerifiedPhone(db: Db, userId: string): Promise<{ phone:
 
 export type PhoneResult = { ok: true; alreadyVerified?: boolean } | { ok: false; status: number; error: string }
 
-async function countSince(db: Db, column: string, value: string, sinceMs: number, now: number): Promise<number | null> {
-  const { data, error } = await db
-    .from("phone_verifications")
-    .select("id, created_at")
-    .eq(column, value)
-    .gte("created_at", new Date(now - sinceMs).toISOString())
-  if (error) return null
-  return (data || []).length
-}
-
 export async function startPhoneVerification(
   db: Db,
   userId: string,
@@ -125,30 +119,25 @@ export async function startPhoneVerification(
   const current = await getVerifiedPhone(db, userId)
   if (current?.phone === phone) return { ok: true, alreadyVerified: true }
 
-  const [userHour, userDay, phoneDay] = await Promise.all([
-    countSince(db, "user_id", userId, HOUR, now),
-    countSince(db, "user_id", userId, DAY, now),
-    countSince(db, "phone_e164", phone, DAY, now),
-  ])
-  if (userHour === null || userDay === null || phoneDay === null) {
-    return { ok: false, status: 500, error: "Couldn't send a code. Try again." }
-  }
-  if (userHour >= SENDS_PER_USER_HOUR || userDay >= SENDS_PER_USER_DAY || phoneDay >= SENDS_PER_PHONE_DAY) {
-    return { ok: false, status: 429, error: "Too many codes requested. Try again later." }
-  }
-
+  // Limits and the insert happen together in the database, locked per user
+  // and per number (reserve_phone_verification), so parallel requests can't
+  // all slip under a limit. The code is texted only once that succeeded.
   const id = randomUUID()
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0")
-  const { error: insertError } = await db.from("phone_verifications").insert({
-    id,
-    user_id: userId,
-    phone_e164: phone,
-    code_hash: codeHash(id, userId, phone, code),
-    attempts: 0,
-    expires_at: new Date(now + CODE_TTL_MS).toISOString(),
-    created_at: new Date(now).toISOString(),
+  const { data: reserved, error: reserveError } = await db.rpc("reserve_phone_verification", {
+    p_id: id,
+    p_user_id: userId,
+    p_phone: phone,
+    p_code_hash: codeHash(id, userId, phone, code),
+    p_expires_at: new Date(now + CODE_TTL_MS).toISOString(),
   })
-  if (insertError) return { ok: false, status: 500, error: "Couldn't send a code. Try again." }
+  if (reserveError || !reserved) {
+    console.error("[Phone verify] reserve failed:", reserveError)
+    return { ok: false, status: 500, error: "Couldn't send a code. Try again." }
+  }
+  if (reserved.ok !== true) {
+    return { ok: false, status: 429, error: "Too many codes requested. Try again later." }
+  }
 
   const sent = await deps.send(phone, `Your Ganamos code is ${code}. It expires in 10 minutes. Don't share it.`)
   if (!sent.success) return { ok: false, status: 502, error: "Couldn't text that number. Check it and try again." }

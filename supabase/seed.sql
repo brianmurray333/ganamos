@@ -700,3 +700,4 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.pet_orders FROM anon, authenti
 REVOKE ALL ON public.parent_phones FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.phone_verifications FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.inbound_chore_messages FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.reserve_phone_verification(UUID, UUID, TEXT, TEXT, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
