@@ -10,8 +10,9 @@
  * suggested changes.
  */
 export const PET_ECONOMY = {
-  /** Snack, meal, feast: coins for +10, +25, +100 fullness */
-  foodCosts: [200, 500, 1800] as [number, number, number],
+  /** Snack, meal, feast: coins for +10, +25, +100 fullness. 15 coins a
+   *  point for all three, so filling an empty pet costs 1,500 either way. */
+  foodCosts: [150, 375, 1500] as [number, number, number],
   foodFullness: [10, 25, 100] as [number, number, number],
   /** Every solo game. Multiplayer is free, to encourage playing together
    *  (a bet room stakes real sats, settled by the server). */
@@ -20,20 +21,32 @@ export const PET_ECONOMY = {
   gameHappiness: 10,
   /** Happiness a paid job gives the pet */
   jobHappiness: 10,
-  /** Points per day (none during quiet hours, a little faster while awake) */
-  hungerDecayPer24h: 40,
-  happinessDecayPer24h: 25,
+  /** Points per day (none during quiet hours, a little faster while awake):
+   *  both meters go from full to empty in 2 days */
+  hungerDecayPer24h: 50,
+  happinessDecayPer24h: 50,
 } as const
 
 /** What the numbers above were sized for */
 export const ECONOMY_CALIBRATION = {
-  btcUsd: 42634,
-  date: "2026-12-16",
-  /** A kid's monthly earnings target: 5 jobs a week at the $2 default */
+  btcUsd: 49475,
+  date: "2026-12-24",
+  /** The suggested pace: 5 jobs a week at the $2 default (~4,000 sats each) */
   jobUsd: 2,
   jobsPerWeek: 5,
-  /** Pet care should take about a third of what a kid earns */
-  targetShare: 0.35,
+  /**
+   * About 3 jobs a week should keep the pet fed and happy, so pet care is
+   * roughly half of what a 5-jobs-a-week kid earns (3 of 5 jobs would be 60%).
+   * At the calibration price careCoinsPerDay() is ~1,390 coins (750 food, 640
+   * games), ~41,800 a month, against ~86,600 sats earned: 48%.
+   */
+  targetShare: 0.5,
+  /**
+   * The review leaves prices alone while the share stays in this band.
+   * Above 60%, 3 jobs a week no longer cover the pet (bitcoin up ~25%);
+   * below 35%, under 2 a week do and coins pile up (bitcoin down ~27%).
+   */
+  shareBand: [0.35, 0.6] as [number, number],
 } as const
 
 const WEEKS_PER_MONTH = 30 / 7
@@ -72,8 +85,9 @@ export function reviewEconomy(btcUsd: number, e = PET_ECONOMY): EconomyReview {
   const monthlyEarnings = monthlyKidEarningsSats(btcUsd)
   const monthlyCare = careCoinsPerDay(e) * 30
   const share = monthlyCare / monthlyEarnings
-  // Within 25-50%: fine as it is. Outside: back to the target share.
-  const off = share < 0.25 || share > 0.5
+  // Inside the band: fine as it is. Outside: back to the target share.
+  const [low, high] = ECONOMY_CALIBRATION.shareBand
+  const off = share < low || share > high
   const factor = off ? ECONOMY_CALIBRATION.targetShare / share : 1
   return {
     btcUsd,
@@ -81,7 +95,7 @@ export function reviewEconomy(btcUsd: number, e = PET_ECONOMY): EconomyReview {
     monthlyCare,
     share,
     suggestedFactor: factor,
-    suggestedFoodCosts: e.foodCosts.map((c) => roundTo(c * factor, 10)) as [number, number, number],
-    suggestedGameCost: roundTo(e.gameCost * factor, 10),
+    suggestedFoodCosts: e.foodCosts.map((c) => roundTo(c * factor, 5)) as [number, number, number],
+    suggestedGameCost: roundTo(e.gameCost * factor, 5),
   }
 }

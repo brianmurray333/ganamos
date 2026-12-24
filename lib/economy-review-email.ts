@@ -6,6 +6,7 @@ import { ECONOMY_CALIBRATION, PET_ECONOMY, careCoinsPerDay, reviewEconomy } from
 const n = (v: number) => Math.round(v).toLocaleString("en-US")
 const usd = (v: number) => `$${n(v)}`
 const pct = (v: number) => `${Math.round(v * 100)}%`
+const band = () => `${pct(ECONOMY_CALIBRATION.shareBand[0])} to ${pct(ECONOMY_CALIBRATION.shareBand[1])}`
 const list = (v: readonly number[]) => v.map(n).join(" / ")
 
 /** The twice-yearly email: how bitcoin's price has moved pet care's share of a kid's earnings */
@@ -36,7 +37,7 @@ export function generateEconomyReviewHTML(btcUsd: number, date: Date = new Date(
       `${n(r.monthlyEarnings)} sats (was ${n(atCalibration.monthlyEarnings)})`,
     ],
     ["A month of pet care", `${n(r.monthlyCare)} coins (${n(careCoinsPerDay())} a day)`],
-    ["Share of earnings", `<strong>${pct(r.share)}</strong> (aim ${pct(c.targetShare)}; fine from 25% to 50%)`],
+    ["Share of earnings", `<strong>${pct(r.share)}</strong> (aim ${pct(c.targetShare)}; fine from ${band()})`],
     ["Food: snack / meal / feast", `${list(PET_ECONOMY.foodCosts)} coins`],
     ["Solo game (multiplayer is free)", `${n(PET_ECONOMY.gameCost)} coins`],
   ]
@@ -45,7 +46,7 @@ export function generateEconomyReviewHTML(btcUsd: number, date: Date = new Date(
   const callout = changed
     ? {
         tone: "warning" as const,
-        title: r.share > 0.5 ? "Pet care now takes too much" : "Pet care is now too cheap",
+        title: r.share > c.shareBand[1] ? "Pet care now takes too much" : "Pet care is now too cheap",
         html:
           `Suggested prices, back to about ${pct(c.targetShare)} of earnings:<br>` +
           `Food: <strong>${list(r.suggestedFoodCosts)}</strong> coins (now ${list(PET_ECONOMY.foodCosts)})<br>` +
@@ -57,7 +58,7 @@ export function generateEconomyReviewHTML(btcUsd: number, date: Date = new Date(
     : {
         tone: "success" as const,
         title: "No change needed",
-        html: `Pet care takes ${pct(r.share)} of what a kid earns, inside the 25% to 50% range. Prices stay as they are, so kids keep the numbers they know.`,
+        html: `Pet care takes ${pct(r.share)} of what a kid earns, inside the ${band()} range. Prices stay as they are, so kids keep the numbers they know.`,
       }
 
   return renderEmail({
