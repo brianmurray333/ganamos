@@ -5,7 +5,7 @@
  * pet_order_referral_reward decides each referred, paid order once: the kid
  * gets 10,000 sats and 10,000 pet coins (a completed 'internal' transaction
  * the wallet's balance reconciliation counts, plus an activity), the
- * ambassador medal and a notice; or nothing, for the buyer's own family, an
+ * ambassador rosette and a notice; or nothing, for the buyer's own family, an
  * inactive referrer, an underpaid order, a cancelled or unpaid order, or a
  * referrer over the daily cap. Only the service role may call it or read the
  * rewards table.
@@ -89,7 +89,7 @@ async function referralTxCount(userId: string) {
 }
 
 describe('pet_order_referral_reward', () => {
-  it('rewards a paid referral once: sats, coins, ledger, activity, ambassador medal', async () => {
+  it('rewards a paid referral once: sats, coins, ledger, activity, ambassador rosette', async () => {
     const kid = await seedKid()
     const order = await seedOrder(kid.id)
 
@@ -259,7 +259,7 @@ describe('pet_order_referral_reward', () => {
     expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
   })
 
-  it("the ambassador medal can't be sold, even straight through pet_shop_buy", async () => {
+  it("the ambassador rosette can't be sold, even straight through pet_shop_buy", async () => {
     const kid = await seedKid()
     await queryDB('UPDATE profiles SET pet_coins = 50000 WHERE id = $1', [kid.id])
     const svc = getServiceClient()

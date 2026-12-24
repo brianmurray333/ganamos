@@ -6,7 +6,7 @@
  *
  * The item art comes from the firmware (lib/pet-shop/item-art.json, made by
  * scripts/gen-shop-item-art.mjs). An item the art doesn't have yet (e.g. a
- * new one, or the ambassador medal until its art exists) is left off, as on
+ * new one, or the ambassador rosette until its art exists) is left off, as on
  * a pet whose firmware can't draw it.
  */
 import PET_FRAMES from "@/lib/pet-stickers/pet-frames.json"

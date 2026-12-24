@@ -12,7 +12,7 @@
  *    MONTHLY_WINDOW months from its month, then leaves it. Months are
  *    calendar months in UTC.
  *  - RETIRED_ITEMS, no longer sold (they may come back as monthly items).
- *  - EXCLUSIVE_ITEMS, never sold: only granted (the ambassador medal, for
+ *  - EXCLUSIVE_ITEMS, never sold: only granted (the ambassador rosette, for
  *    referring a friend; see supabase/migrations/20261224010000_referrals.sql).
  * Whatever a kid bought stays owned and wearable, whichever list it's in.
  */
@@ -55,7 +55,7 @@ export const RETIRED_ITEMS: readonly ShopItem[] = ([
  */
 export const AMBASSADOR_ITEM_ID = "ambassador"
 export const EXCLUSIVE_ITEMS: readonly ShopItem[] = [
-  { id: AMBASSADOR_ITEM_ID, name: "Ambassador medal", price: 0, kind: "neck", exclusive: true },
+  { id: AMBASSADOR_ITEM_ID, name: "Ambassador rosette", price: 0, kind: "neck", exclusive: true },
 ]
 
 export const MONTHLY_PRICE = 800

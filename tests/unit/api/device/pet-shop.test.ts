@@ -163,7 +163,7 @@ describe('pet shop device routes', () => {
   })
 })
 
-describe('the ambassador medal (granted for referrals, never sold)', () => {
+describe('the ambassador rosette (granted for referrals, never sold)', () => {
   it('is in the catalog but never for sale, and not in the shop list', async () => {
     const item = getShopItem('ambassador')!
     expect(item).toMatchObject({ id: 'ambassador', exclusive: true, price: 0 })

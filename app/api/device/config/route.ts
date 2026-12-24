@@ -594,7 +594,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Referrals (lib/referrals.ts): the kid's count of friends who bought a
-    // pet through their link (drawn on the ambassador medal), and a notice
+    // pet through their link (drawn on the ambassador rosette), and a notice
     // for rewards the pet hasn't shown yet. The pet sends X-Referral-Seen:
     // <count> once it has shown one; rewards up to that count then stop
     // being sent, so each buzzes once. Shape (firmware contract):

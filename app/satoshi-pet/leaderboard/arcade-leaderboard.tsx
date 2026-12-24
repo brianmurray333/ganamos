@@ -233,7 +233,7 @@ function AmbassadorSection({ fontClass }: { fontClass: string }) {
         AMBASSADORS
       </h2>
       <p className="mt-4 text-center text-sm text-white/60">
-        Pets whose kids brought the most friends to Satoshi Pet. Share your link, earn sats and the ambassador medal.
+        Pets whose kids brought the most friends to Satoshi Pet. Share your link, earn sats and the ambassador rosette.
       </p>
       <div className={`${fontClass} mt-6`}>
         <HighScores
