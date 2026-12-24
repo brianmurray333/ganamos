@@ -19,11 +19,11 @@ type ItemArt = { w: number; h: number; wear: "head" | "eyes" | "neck"; dx: numbe
 const FRAMES = PET_FRAMES as unknown as Record<PetKind, Record<"default", FrameSet>>
 const ITEMS = ITEM_ART as unknown as Record<string, ItemArt>
 
-/** Two frames (eyes open, blinking) of the same size, as SVG path data in pixel units */
+/** The pet's happy (idle) animation frames, all the same size, as SVG path data in pixel units */
 export interface PetArt {
   w: number
   h: number
-  frames: [string, string]
+  frames: string[]
 }
 
 function bitmap(hex: string, w: number, h: number): Uint8Array {
@@ -79,9 +79,10 @@ export function petWearingArt(petType: unknown, itemId: string | null | undefine
   const px = (BW - w) >> 1
   const py = above
 
-  const grids = [0, 3].map((fi) => {
+  // Every frame of the happy (idle) cycle, as the pet plays it
+  const grids = set.f.map((_: unknown, fi: number) => {
     const g = new Uint8Array(BW * BH)
-    const f = bitmap(set.f[fi] ?? set.f[0], w, h)
+    const f = bitmap(set.f[fi], w, h)
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (f[y * w + x]) g[(py + y) * BW + px + x] = 1
     if (art) {
       const x0 = px + a.cx - (art.w >> 1) + art.dx
@@ -108,7 +109,7 @@ export function petWearingArt(petType: unknown, itemId: string | null | undefine
           x0 = Math.min(x0, x); x1 = Math.max(x1, x)
           y0 = Math.min(y0, y); y1 = Math.max(y1, y)
         }
-  if (x1 < 0) return { w: 1, h: 1, frames: ["", ""] }
+  if (x1 < 0) return { w: 1, h: 1, frames: [""] }
 
   const path = (g: Uint8Array) => {
     let s = ""
@@ -126,7 +127,7 @@ export function petWearingArt(petType: unknown, itemId: string | null | undefine
     }
     return s
   }
-  return { w: x1 - x0 + 1, h: y1 - y0 + 1, frames: [path(grids[0]), path(grids[1])] }
+  return { w: x1 - x0 + 1, h: y1 - y0 + 1, frames: grids.map(path) }
 }
 
 /** Whether the site can draw this item on a pet */

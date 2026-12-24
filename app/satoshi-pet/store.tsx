@@ -294,7 +294,6 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
         orderWord="Order"
         price={formatSatsK(DEVICE_PRICE_SATS)}
         wasPrice={discountSats > 0 ? formatSatsK(PET_DEVICE_LIST_PRICE_SATS) : undefined}
-        priceNote={discountSats > 0 ? `Your friend price: ${discountSats.toLocaleString()} sats off.` : undefined}
         banner={banner}
         usd={satsToUsd(DEVICE_PRICE_SATS)}
         faqs={faqs}
