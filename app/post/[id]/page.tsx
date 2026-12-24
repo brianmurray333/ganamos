@@ -13,6 +13,7 @@ import { CameraCapture } from "@/components/camera-capture" // CORRECTED IMPORT
 import { getCurrentLocation } from "@/lib/mock-location"
 import { formatSatsValue } from "@/lib/utils"
 import { BitcoinLogo } from "@/components/bitcoin-logo"
+import { notifyPostGone } from "@/lib/feed-events"
 import { JobTextPanel } from "@/components/job-text-panel"
 import { jobHeading } from "@/lib/job-heading"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
@@ -1127,6 +1128,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           // The updateBalance call above should handle the UI part.
 
           window.dispatchEvent(new Event("storage")) // To sync across tabs/components if needed
+          if (post) notifyPostGone(post.id)
           router.push("/")
           // Show toast after navigation to prevent race condition
           setTimeout(() => {
@@ -1155,6 +1157,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
             console.error("Error submitting fix for review:", result.error)
             throw new Error(result.error || "Failed to submit fix for review.")
           }
+          notifyPostGone(post.id)
 
           const nowIso = new Date().toISOString()
           setPost((prevPost) =>
@@ -1635,6 +1638,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
       const result = await closeIssueAction(post.id, effectiveUserId, selectedFixerUsername)
       
       if (result.success) {
+        notifyPostGone(post.id)
         toast.success("Issue Closed", {
           description: `Reward sent to @${selectedFixerUsername}`,
         })
@@ -1675,6 +1679,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
       const result = await deletePostAction(post.id, effectiveUserId)
       
       if (result.success) {
+        notifyPostGone(post.id)
         // Refresh profile to update balance in UI
         await refreshProfile()
         toast.success("Post Deleted", {
@@ -2192,6 +2197,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                   }
                   const result = await closeIssueAction(post.id, effectiveUserId, fixer.username)
                   if (result.success) {
+                    notifyPostGone(post.id)
                     refreshPendingReviews()
         toast.success("Fix Approved!", {
                       description: `${formatSatsValue(post.reward || 0)} sent to @${fixer.username}`,

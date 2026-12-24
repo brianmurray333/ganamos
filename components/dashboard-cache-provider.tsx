@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect } from "react"
 import type { Post } from "@/lib/types"
-import { POSTS_CHANGED_EVENT } from "@/lib/feed-events"
+import { POSTS_CHANGED_EVENT, type PostsChangedDetail } from "@/lib/feed-events"
 
 interface ActiveFilters {
   count: number
@@ -66,10 +66,17 @@ export function DashboardCacheProvider({ children }: { children: React.ReactNode
     }
   }, [])
 
-  // A post was created: the cached feed is out of date (Home refetches on its
-  // next mount, or right away if it's mounted)
+  // A post was created or left the feed: the cached feed is out of date (Home
+  // refetches on its next mount, or right away if it's mounted). One that left
+  // is dropped now, so Home never shows it again meanwhile.
   useEffect(() => {
-    const markStale = () => setCache((c) => (c.lastFetched ? { ...c, lastFetched: null } : c))
+    const markStale = (e: Event) => {
+      const goneId = (e as CustomEvent<PostsChangedDetail | null>).detail?.goneId
+      setCache((c) => {
+        const posts = goneId && c.posts.some((p) => p.id === goneId) ? c.posts.filter((p) => p.id !== goneId) : c.posts
+        return c.lastFetched || posts !== c.posts ? { ...c, posts, lastFetched: null } : c
+      })
+    }
     window.addEventListener(POSTS_CHANGED_EVENT, markStale)
     return () => window.removeEventListener(POSTS_CHANGED_EVENT, markStale)
   }, [])
