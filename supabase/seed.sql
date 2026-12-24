@@ -695,3 +695,4 @@ REVOKE ALL ON public.referral_rewards FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.pet_order_referral_reward(UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.referral_leaderboard(INTEGER) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.referral_normalize_email(TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.pet_orders FROM anon, authenticated;
