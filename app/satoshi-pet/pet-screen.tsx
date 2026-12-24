@@ -26,6 +26,7 @@ import {
   SKULL,
   type Sprite,
 } from "./pet-sprites"
+import { PET_ECONOMY } from "@/lib/pet-economy"
 
 export type PetScreenMode = "home" | "feed" | "flappy" | "satcatcher" | "pickleball"
 
@@ -170,7 +171,7 @@ function feedScene(): Scene {
         o.text("  <- Back", 2, 46)
         const food = FOODS[sel]
         o.sprite(food.sprite, 72, 2)
-        o.text(`${food.cost}c +${food.fullness}%`, 96, 52, 10, "center")
+        o.text(`${PET_ECONOMY.foodCosts[sel] ?? food.cost}c +${food.fullness}%`, 96, 52, 10, "center")
       } else {
         // Eating: the firmware's eat animation, fullness going up
         const et = t - 4200

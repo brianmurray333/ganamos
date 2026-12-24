@@ -11,6 +11,7 @@ import { PetScreen, type PetScreenMode } from "./pet-screen"
 import { GameIcon, PetAvatar } from "./leaderboard-icons"
 import { shownGames, type SiteGame } from "./games"
 import { BoardScroller } from "./board-scroller"
+import { HowItWorksEconomy } from "./how-it-works"
 import type { GameType } from "@/lib/game-types"
 import "./landing.css"
 
@@ -406,6 +407,7 @@ export function SatoshiPetLanding({
               </div>
             </div>
           </div>
+          <HowItWorksEconomy />
         </div>
       </section>
 
