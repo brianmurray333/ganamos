@@ -228,7 +228,7 @@ export function renderWeeklyDigestEmail(stats: FamilyWeekStats, options: DigestE
         <tr><td class="pad" style="padding:36px 32px 8px;font-family:${FONT};">${body}
         </td></tr>
         <tr><td class="pad" style="padding:20px 32px 28px;border-top:1px solid #f3f4f6;font-family:${FONT};font-size:13px;line-height:1.6;color:#6b7280;">
-          Your weekly family digest, sent Mondays. <a href="${escapeHtml(options.unsubscribeUrl)}" style="color:${EMAIL_GREEN};text-decoration:none;">Turn it off</a><br>
+          Your weekly family digest, sent Sundays. <a href="${escapeHtml(options.unsubscribeUrl)}" style="color:${EMAIL_GREEN};text-decoration:none;">Turn it off</a><br>
           This is an automated notification from <a href="${base}" style="color:${EMAIL_GREEN};text-decoration:none;">Ganamos</a>.
         </td></tr>
       </table>

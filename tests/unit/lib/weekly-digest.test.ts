@@ -10,7 +10,7 @@ import {
   familyTimeZone,
   satsToUsd,
   topEarners,
-  zonedMidnight,
+  zonedTime,
   type DigestJobInput,
 } from '@/lib/weekly-digest'
 import {
@@ -21,9 +21,10 @@ import {
   weeklyDigestSubject,
 } from '@/lib/weekly-digest-email'
 
-// Monday Dec 21 2026, 9am UTC: the digest covers Mon Dec 14 - Sun Dec 20
-const MONDAY_9AM = new Date('2026-12-21T09:00:00Z')
-const WEEK = digestWeek(MONDAY_9AM)
+// Sunday Dec 20 2026, 12:00 noon in Los Angeles (the default time zone):
+// the digest covers Sun Dec 13 noon - Sun Dec 20 noon, keyed 2026-12-20
+const SUNDAY_NOON = new Date('2026-12-20T20:00:00Z')
+const WEEK = digestWeek(SUNDAY_NOON)
 const BTC = 47_000
 
 const KIDS = [
@@ -39,34 +40,40 @@ const job = (fixed_by: string, title: string, reward: number, fixed_at = '2026-1
 })
 
 describe('the week', () => {
-  it('runs Monday to Sunday (UTC by default) and is due Monday from 8am', () => {
-    expect(WEEK).toMatchObject({ timeZone: 'UTC', weekStart: '2026-12-14', weekEnd: '2026-12-20', due: true })
-    expect(WEEK.start.toISOString()).toBe('2026-12-14T00:00:00.000Z')
-    expect(WEEK.end.toISOString()).toBe('2026-12-21T00:00:00.000Z')
-    expect(digestWeek(new Date('2026-12-21T07:59:00Z')).due).toBe(false)
-    expect(digestWeek(new Date('2026-12-22T12:00:00Z'))).toMatchObject({ weekStart: '2026-12-14', due: true }) // catch-up
-    expect(digestWeek(new Date('2026-12-24T12:00:00Z')).due).toBe(false) // Thursday
-    expect(digestWeek(new Date('2026-12-27T23:00:00Z'))).toMatchObject({ weekStart: '2026-12-14', due: false }) // Sunday
+  it('is the 7 days ending Sunday noon, Los Angeles time by default, keyed by that Sunday', () => {
+    expect(WEEK).toMatchObject({ timeZone: 'America/Los_Angeles', week: '2026-12-20', weekStart: '2026-12-13', weekEnd: '2026-12-20', due: true })
+    expect(WEEK.start.toISOString()).toBe('2026-12-13T20:00:00.000Z')
+    expect(WEEK.end.toISOString()).toBe('2026-12-20T20:00:00.000Z')
   })
 
-  it("uses the family's time zone, and UTC for unknown ones", () => {
+  it('is due from Sunday noon through Monday, and never on other days', () => {
+    // 11:59am Sunday: last week's digest is long done, this one not yet due
+    expect(digestWeek(new Date('2026-12-20T19:59:00Z'))).toMatchObject({ week: '2026-12-13', due: false })
+    expect(digestWeek(new Date('2026-12-21T07:00:00Z'))).toMatchObject({ week: '2026-12-20', due: true }) // Sunday 11pm
+    expect(digestWeek(new Date('2026-12-22T07:00:00Z'))).toMatchObject({ week: '2026-12-20', due: true }) // Monday 11pm
+    expect(digestWeek(new Date('2026-12-22T08:00:00Z'))).toMatchObject({ week: '2026-12-20', due: false }) // Tuesday
+    expect(digestWeek(new Date('2026-12-26T20:00:00Z'))).toMatchObject({ week: '2026-12-20', due: false }) // Saturday
+    expect(digestWeek(new Date('2026-12-27T20:00:00Z'))).toMatchObject({ week: '2026-12-27', due: true }) // next Sunday noon
+  })
+
+  it("uses the family's time zone, and Los Angeles for unknown ones", () => {
     expect(familyTimeZone('America/New_York')).toBe('America/New_York')
-    expect(familyTimeZone('Not/AZone')).toBe('UTC')
-    expect(familyTimeZone(null)).toBe('UTC')
-    // 9am UTC Monday is 4am in New York: not due yet; the week ends at NY midnight
-    const ny = digestWeek(MONDAY_9AM, 'America/New_York')
-    expect(ny).toMatchObject({ weekStart: '2026-12-14', due: false })
-    expect(ny.start.toISOString()).toBe('2026-12-14T05:00:00.000Z')
-    expect(ny.end.toISOString()).toBe('2026-12-21T05:00:00.000Z')
-    expect(digestWeek(new Date('2026-12-21T13:00:00Z'), 'America/New_York').due).toBe(true)
-    // Sunday evening UTC is already Monday morning in Auckland
-    expect(digestWeek(new Date('2026-12-20T20:00:00Z'), 'Pacific/Auckland')).toMatchObject({ weekStart: '2026-12-14', due: true })
+    expect(familyTimeZone('Not/AZone')).toBe('America/Los_Angeles')
+    expect(familyTimeZone(null)).toBe('America/Los_Angeles')
+    const ny = digestWeek(new Date('2026-12-20T17:00:00Z'), 'America/New_York') // noon in New York
+    expect(ny).toMatchObject({ week: '2026-12-20', due: true })
+    expect(ny.start.toISOString()).toBe('2026-12-13T17:00:00.000Z')
+    expect(ny.end.toISOString()).toBe('2026-12-20T17:00:00.000Z')
+    // Same instant in Los Angeles is 9am: not due yet
+    expect(digestWeek(new Date('2026-12-20T17:00:00Z')).due).toBe(false)
+    expect(digestWeek(new Date('2026-12-20T03:00:00Z'), 'Pacific/Auckland')).toMatchObject({ week: '2026-12-20', due: true })
   })
 
-  it('finds local midnight across a daylight saving change', () => {
-    // US DST starts Sunday Mar 8 2026: the Monday after is UTC-4
-    expect(zonedMidnight('2026-03-09', 'America/New_York').toISOString()).toBe('2026-03-09T04:00:00.000Z')
-    expect(zonedMidnight('2026-03-02', 'America/New_York').toISOString()).toBe('2026-03-02T05:00:00.000Z')
+  it('finds local noon across a daylight saving change', () => {
+    // US DST starts Sunday Mar 8 2026: that noon is UTC-7 in Los Angeles, the Sunday before UTC-8
+    expect(zonedTime('2026-03-08', 12, 'America/Los_Angeles').toISOString()).toBe('2026-03-08T19:00:00.000Z')
+    expect(zonedTime('2026-03-01', 12, 'America/Los_Angeles').toISOString()).toBe('2026-03-01T20:00:00.000Z')
+    expect(digestWeek(new Date('2026-03-08T19:30:00Z'))).toMatchObject({ week: '2026-03-08', due: true })
   })
 })
 
@@ -77,9 +84,9 @@ describe('stats', () => {
       kids: KIDS,
       jobs: [
         job('kid-a', 'Rake the leaves', 10_000),
-        job('kid-a', 'Take out the trash', 3000, '2026-12-14T00:00:00Z'), // first instant of the week counts
-        job('kid-a', 'Too early', 9999, '2026-12-13T23:59:59Z'),
-        job('kid-a', 'Too late', 9999, '2026-12-21T00:00:00Z'),
+        job('kid-a', 'Take out the trash', 3000, '2026-12-13T20:00:00Z'), // first instant of the week counts
+        job('kid-a', 'Too early', 9999, '2026-12-13T19:59:59Z'),
+        job('kid-a', 'Too late', 9999, '2026-12-20T20:00:00Z'),
         job('kid-l', 'Feed the dog', 5000),
       ],
       btcPrice: BTC,
@@ -178,7 +185,8 @@ describe('the email', () => {
   it('shows totals, the award, each kid with jobs, dollars and high scores', () => {
     for (const s of [
       "Your family's week",
-      'Dec 14 – 20',
+      'Dec 13 – 20',
+      'sent Sundays',
       '>3</div>',
       '25k',
       '$11.75',

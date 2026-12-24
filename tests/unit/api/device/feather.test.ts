@@ -69,15 +69,15 @@ describe('GET /api/device/config: feather', () => {
 
   it('sends an unseen award until the pet acks it with X-Feather-Seen', async () => {
     setup()
-    await grantFeatherAward(db.adminClient as any, { userId: KID, weekStart: '2026-12-21', sats: 33000 })
+    await grantFeatherAward(db.adminClient as any, { userId: KID, week: '2026-12-20', sats: 33000 })
     const first = await config()
     expect(first.body.config.feather).toEqual({ owned: true, on: true })
-    expect(first.body.config.featherAward).toEqual({ week: '2026-12-21', sats: 33000 })
+    expect(first.body.config.featherAward).toEqual({ week: '2026-12-20', sats: 33000 })
     // Not acked yet: sent again
-    expect((await config()).body.config.featherAward).toEqual({ week: '2026-12-21', sats: 33000 })
+    expect((await config()).body.config.featherAward).toEqual({ week: '2026-12-20', sats: 33000 })
 
     // The ack itself already gets a reply without the award
-    const acked = await config({ 'X-Feather-Seen': '2026-12-21' })
+    const acked = await config({ 'X-Feather-Seen': '2026-12-20' })
     expect(acked.body.config).not.toHaveProperty('featherAward')
     expect(acked.body.config.feather).toEqual({ owned: true, on: true })
     expect((await config()).body.config).not.toHaveProperty('featherAward')
@@ -88,21 +88,21 @@ describe('GET /api/device/config: feather', () => {
     setup({
       pet_shop_purchases: [{ user_id: KID, item_id: 'feather', price: 0 }],
       feather_awards: [
-        { user_id: KID, week_start: '2026-12-14', sats: 1000, created_at: recent(), seen_at: null },
-        { user_id: KID, week_start: '2026-12-21', sats: 2000, created_at: recent(), seen_at: null },
+        { user_id: KID, week_ending: '2026-12-13', sats: 1000, created_at: recent(), seen_at: null },
+        { user_id: KID, week_ending: '2026-12-20', sats: 2000, created_at: recent(), seen_at: null },
       ],
     })
-    expect((await config({ 'X-Feather-Seen': 'yesterday' })).body.config.featherAward).toEqual({ week: '2026-12-21', sats: 2000 })
-    expect((await config({ 'X-Feather-Seen': '2026-12-14' })).body.config.featherAward).toEqual({ week: '2026-12-21', sats: 2000 })
-    expect(db.rows('feather_awards').find((r) => r.week_start === '2026-12-14')!.seen_at).toBeTruthy()
+    expect((await config({ 'X-Feather-Seen': 'yesterday' })).body.config.featherAward).toEqual({ week: '2026-12-20', sats: 2000 })
+    expect((await config({ 'X-Feather-Seen': '2026-12-13' })).body.config.featherAward).toEqual({ week: '2026-12-20', sats: 2000 })
+    expect(db.rows('feather_awards').find((r) => r.week_ending === '2026-12-13')!.seen_at).toBeTruthy()
     expect(parseFeatherSeen('2026-02-30')).toBeNull()
-    expect(parseFeatherSeen(' 2026-12-21 ')).toBe('2026-12-21')
+    expect(parseFeatherSeen(' 2026-12-20 ')).toBe('2026-12-20')
   })
 
   it('stops sending an unseen award after 7 days', async () => {
     setup({
       pet_shop_purchases: [{ user_id: KID, item_id: 'feather', price: 0 }],
-      feather_awards: [{ user_id: KID, week_start: '2026-12-07', sats: 1000, created_at: new Date(Date.now() - 8 * 86400_000).toISOString(), seen_at: null }],
+      feather_awards: [{ user_id: KID, week_ending: '2026-12-06', sats: 1000, created_at: new Date(Date.now() - 8 * 86400_000).toISOString(), seen_at: null }],
     })
     const { body } = await config()
     expect(body.config.feather).toEqual({ owned: true, on: true })
@@ -165,9 +165,9 @@ describe('feather awards', () => {
   it('counts every week won, once per week', async () => {
     setup()
     const sb = db.adminClient as any
-    expect(await grantFeatherAward(sb, { userId: KID, weekStart: '2026-12-14', sats: 100 })).toEqual({ awarded: true })
-    expect(await grantFeatherAward(sb, { userId: KID, weekStart: '2026-12-14', sats: 100 })).toEqual({ awarded: false })
-    expect(await grantFeatherAward(sb, { userId: KID, weekStart: '2026-12-21', sats: 200 })).toEqual({ awarded: true })
+    expect(await grantFeatherAward(sb, { userId: KID, week: '2026-12-13', sats: 100 })).toEqual({ awarded: true })
+    expect(await grantFeatherAward(sb, { userId: KID, week: '2026-12-13', sats: 100 })).toEqual({ awarded: false })
+    expect(await grantFeatherAward(sb, { userId: KID, week: '2026-12-20', sats: 200 })).toEqual({ awarded: true })
     expect(await featherCount(sb, KID)).toBe(2)
     expect(db.rows('pet_shop_purchases')).toHaveLength(1)
   })

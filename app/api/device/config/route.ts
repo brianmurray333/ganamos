@@ -620,8 +620,9 @@ export async function GET(request: NextRequest) {
     // top of the pet's head item and switched by the kid
     // (POST /api/device/shop/feather). Shape (firmware contract):
     //   feather: { owned: true, on: true }       always (both false without one)
-    //   featherAward: { week: "2026-12-21",      only while unseen (up to 7 days):
-    //                   sats: 33000 }            the week (its Monday) and the sats earned
+    //   featherAward: { week: "2026-12-20",      only while unseen (up to 7 days):
+    //                   sats: 33000 }            the week won (the Sunday whose noon ended
+    //                                            it, YYYY-MM-DD) and the sats earned
     // Once the pet has celebrated it sends X-Feather-Seen: <week>; that award
     // (and any earlier one) then stops being sent.
     let feather: FeatherState = { owned: false, on: false }

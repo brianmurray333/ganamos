@@ -52,12 +52,12 @@ export async function GET(request: NextRequest) {
     const on = await weeklyDigestSettingByToken(createServerSupabaseClient(), token)
     if (on === null) return unknownLink()
     return on
-      ? page("Turn off the weekly digest?", "You'll stop getting the Monday email about your family's week. Other emails don't change.", {
+      ? page("Turn off the weekly digest?", "You'll stop getting the Sunday email about your family's week. Other emails don't change.", {
           token: token!,
           on: false,
           label: "Turn it off",
         })
-      : page("The weekly digest is off", "You won't get the Monday email about your family's week.", { token: token!, on: true, label: "Turn it back on" })
+      : page("The weekly digest is off", "You won't get the Sunday email about your family's week.", { token: token!, on: true, label: "Turn it back on" })
   } catch (error) {
     console.error("[weekly-digest] Unsubscribe page failed:", error)
     return page("Something went wrong", "Please try again later.", undefined, 500)
@@ -75,8 +75,8 @@ export async function POST(request: NextRequest) {
     const ok = await setWeeklyDigestByToken(createServerSupabaseClient(), token, on)
     if (!ok) return unknownLink()
     return on
-      ? page("The weekly digest is on", "You'll get the Monday email about your family's week again.", { token: token!, on: false, label: "Turn it off" })
-      : page("The weekly digest is off", "You won't get the Monday email about your family's week.", { token: token!, on: true, label: "Turn it back on" })
+      ? page("The weekly digest is on", "You'll get the Sunday email about your family's week again.", { token: token!, on: false, label: "Turn it off" })
+      : page("The weekly digest is off", "You won't get the Sunday email about your family's week.", { token: token!, on: true, label: "Turn it back on" })
   } catch (error) {
     console.error("[weekly-digest] Unsubscribe failed:", error)
     return page("Something went wrong", "Please try again later.", undefined, 500)

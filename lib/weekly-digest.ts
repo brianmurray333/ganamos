@@ -1,14 +1,15 @@
 /**
- * The weekly family digest (server-only): every Monday morning each parent
+ * The weekly family digest (server-only): every Sunday at noon each parent
  * gets a summary of their kids' week, and the family's top earner(s) get a
  * feather for their pet's cap (lib/feather.ts).
  *
  * Rules:
- *  - The week runs Monday to Sunday in the family's time zone
- *    (groups.timezone, an IANA name), or UTC when it isn't set or isn't valid.
+ *  - The week is the 7 days ending Sunday 12:00 noon in the family's time
+ *    zone (groups.timezone, an IANA name), or America/Los_Angeles when it
+ *    isn't set or isn't valid. It is keyed by that Sunday's date (YYYY-MM-DD).
  *    The cron (app/api/cron/weekly-digest) runs hourly; a family is due from
- *    Monday SEND_HOUR local time, with Tuesday and Wednesday as catch-up days
- *    if the cron missed it.
+ *    Sunday noon local time, and the rest of Sunday and Monday catch up if
+ *    the cron missed it.
  *  - Kids are the family's approved members with a managed kid account
  *    (@ganamos.app). Parents (recipients) are approved admins with a real
  *    email who haven't turned the digest off (email_preferences).
@@ -16,13 +17,14 @@
  *    the week, not deleted), the sats those jobs paid, the dollar value at the
  *    latest BTC price, and any new personal best in a pet game (a best score
  *    this week above every earlier score of theirs in that game; a game played
- *    for the first time doesn't count).
+ *    for the first time doesn't count). Bests are computed in the database
+ *    (weekly_digest_game_bests), never from a truncated list of scores.
  *  - Kids are listed by sats, most first. The top earner is whoever earned
- *    the most; a tie gives every tied kid a feather; no award when nobody
- *    earned anything.
- *  - Idempotent per family per week: weekly_digests (family_id, week_start)
+ *    the most in that same week; a tie gives every tied kid a feather; no
+ *    award when nobody earned anything.
+ *  - Idempotent per family per week: weekly_digests (family_id, week_ending)
  *    is claimed before any email goes out, so a retry never sends twice, and
- *    feather_awards (user_id, week_start) never awards twice.
+ *    feather_awards (user_id, week_ending) never awards twice.
  */
 import { randomBytes } from "crypto"
 import type { SupabaseClient } from "@supabase/supabase-js"
@@ -34,21 +36,24 @@ import { petKindFromType, type PetKind } from "@/lib/pet-stickers"
 import { SITE_GAMES } from "@/app/satoshi-pet/games"
 import { renderWeeklyDigestEmail, weeklyDigestSubject, type DigestEmailOptions } from "@/lib/weekly-digest-email"
 
-/** Local hour on Monday from which a family's digest is due */
-export const SEND_HOUR = 8
+/** Local hour on Sunday from which a family's digest is due (12:00 noon) */
+export const SEND_HOUR = 12
+
+/** The time zone of a family that hasn't set one */
+export const DEFAULT_TIME_ZONE = "America/Los_Angeles"
 
 // ---------------------------------------------------------------------------
 // Time zones and the week
 // ---------------------------------------------------------------------------
 
-/** The family's time zone if it's a real IANA name, else UTC */
+/** The family's time zone if it's a real IANA name, else DEFAULT_TIME_ZONE */
 export function familyTimeZone(value: unknown): string {
-  if (typeof value !== "string" || !value.trim()) return "UTC"
+  if (typeof value !== "string" || !value.trim()) return DEFAULT_TIME_ZONE
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value.trim() })
     return value.trim()
   } catch {
-    return "UTC"
+    return DEFAULT_TIME_ZONE
   }
 }
 
@@ -87,10 +92,10 @@ function offsetMs(instant: Date, timeZone: string): number {
   return asUtc - Math.floor(instant.getTime() / 1000) * 1000
 }
 
-/** The instant a local date's midnight happens in a time zone */
-export function zonedMidnight(isoDate: string, timeZone: string): Date {
+/** The instant a local date and hour happen in a time zone */
+export function zonedTime(isoDate: string, hour: number, timeZone: string): Date {
   const [y, m, d] = isoDate.split("-").map(Number)
-  const guess = Date.UTC(y, m - 1, d)
+  const guess = Date.UTC(y, m - 1, d, hour)
   let t = guess - offsetMs(new Date(guess), timeZone)
   // Across a DST change the offset at the result can differ from the guess's
   const second = guess - offsetMs(new Date(t), timeZone)
@@ -107,32 +112,41 @@ const pad = (n: number) => String(n).padStart(2, "0")
 
 export interface DigestWeek {
   timeZone: string
-  /** Monday of last week, YYYY-MM-DD (local) */
+  /** The week's key: the Sunday (YYYY-MM-DD, local) whose noon ends it */
+  week: string
+  /** The local date the week starts on (the Sunday before), for the email's label */
   weekStart: string
-  /** Sunday of last week, YYYY-MM-DD (local) */
+  /** The local date the week ends on (= week), for the email's label */
   weekEnd: string
-  /** Last week's Monday 00:00 local, as an instant (inclusive) */
+  /** The Sunday before at noon local, as an instant (inclusive) */
   start: Date
-  /** This week's Monday 00:00 local, as an instant (exclusive) */
+  /** `week` at noon local, as an instant (exclusive) */
   end: Date
-  /** Whether the digest for that week is due now (Monday from SEND_HOUR, or the catch-up days) */
+  /** Whether the digest for that week is due now (from Sunday noon through Monday) */
   due: boolean
 }
 
-/** The week a digest sent at `now` covers: last Monday to Sunday in the family's time zone */
+/**
+ * The latest week that has ended by `now`: the 7 days ending at the most
+ * recent Sunday noon in the family's time zone. It is due from that noon
+ * until Monday ends; Tuesday to Sunday morning nothing is due.
+ */
 export function digestWeek(now: Date, timeZoneValue?: unknown): DigestWeek {
   const timeZone = familyTimeZone(timeZoneValue)
   const p = localParts(now, timeZone)
   const today = `${p.y}-${pad(p.m)}-${pad(p.d)}`
-  const thisMonday = addDays(today, -(p.weekday - 1))
-  const weekStart = addDays(thisMonday, -7)
+  const afterNoon = p.hour >= SEND_HOUR
+  // Most recent Sunday whose noon has passed
+  const week = p.weekday === 7 ? (afterNoon ? today : addDays(today, -7)) : addDays(today, -p.weekday)
+  const weekStart = addDays(week, -7)
   return {
     timeZone,
+    week,
     weekStart,
-    weekEnd: addDays(thisMonday, -1),
-    start: zonedMidnight(weekStart, timeZone),
-    end: zonedMidnight(thisMonday, timeZone),
-    due: (p.weekday === 1 && p.hour >= SEND_HOUR) || p.weekday === 2 || p.weekday === 3,
+    weekEnd: week,
+    start: zonedTime(weekStart, SEND_HOUR, timeZone),
+    end: zonedTime(week, SEND_HOUR, timeZone),
+    due: (p.weekday === 7 && afterNoon) || p.weekday === 1,
   }
 }
 
@@ -186,6 +200,8 @@ export interface DigestKid {
 }
 
 export interface FamilyWeekStats {
+  /** The week's key: the Sunday whose noon ends it */
+  week: string
   weekStart: string
   weekEnd: string
   kids: DigestKid[]
@@ -255,7 +271,7 @@ export function topEarners(kids: Array<{ id: string; sats: number }>): string[] 
 
 /** A family's week from its kids, their completed jobs and their new high scores */
 export function computeFamilyWeek(input: {
-  week: { weekStart: string; weekEnd: string; start: Date; end: Date }
+  week: { week: string; weekStart: string; weekEnd: string; start: Date; end: Date }
   kids: DigestKidInput[]
   jobs: DigestJobInput[]
   highScores?: Map<string, DigestHighScore[]>
@@ -304,6 +320,7 @@ export function computeFamilyWeek(input: {
 
   const totalSats = kids.reduce((s, k) => s + k.sats, 0)
   return {
+    week: week.week,
     weekStart: week.weekStart,
     weekEnd: week.weekEnd,
     kids,
@@ -349,47 +366,49 @@ async function latestBtcPrice(supabase: SupabaseClient): Promise<number | null> 
   return Number.isFinite(price) && price > 0 ? price : null
 }
 
-/** Each kid's best score before the week in the games they played this week */
-async function priorBests(
+/** Rows per page when reading lists that can outgrow one response (the API caps a response at 1,000) */
+export const PAGE_SIZE = 1000
+
+/**
+ * Every row of a query, page by page. `page(from, to)` must order by a
+ * unique column so pages neither skip nor repeat rows.
+ */
+export async function fetchAllPages<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  pageSize = PAGE_SIZE
+): Promise<T[]> {
+  const out: T[] = []
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await page(from, from + pageSize - 1)
+    if (error) throw new Error(error.message)
+    const rows = data ?? []
+    out.push(...rows)
+    if (rows.length < pageSize) return out
+  }
+}
+
+/**
+ * Each kid's best score this week per game, and their best in that game
+ * before the week (null: never played it), aggregated in the database
+ * (weekly_digest_game_bests) so no score is missed however many there are.
+ */
+async function gameBests(
   supabase: SupabaseClient,
-  weekScores: DigestScoreInput[],
-  start: Date
-): Promise<Map<string, number>> {
-  const best = new Map<string, number>()
-  for (const s of weekScores) {
-    const key = `${s.user_id}:${s.game || "flappy"}`
-    best.set(key, Math.max(best.get(key) ?? -Infinity, Number(s.score)))
+  kidIds: string[],
+  week: DigestWeek
+): Promise<{ weekScores: DigestScoreInput[]; priorBest: Map<string, number> }> {
+  const { data, error } = await supabase.rpc("weekly_digest_game_bests", {
+    p_user_ids: kidIds,
+    p_start: week.start.toISOString(),
+    p_end: week.end.toISOString(),
+  })
+  if (error) throw new Error(`high scores: ${error.message}`)
+  const rows = (data ?? []) as Array<{ user_id: string; game: string | null; week_best: number; prior_best: number | null }>
+  const priorBest = new Map<string, number>()
+  for (const r of rows) {
+    if (r.prior_best !== null && r.prior_best !== undefined) priorBest.set(`${r.user_id}:${r.game || "flappy"}`, Number(r.prior_best))
   }
-  const prior = new Map<string, number>()
-  for (const [key, weekBest] of best) {
-    const i = key.lastIndexOf(":")
-    const [userId, game] = [key.slice(0, i), key.slice(i + 1)]
-    // Anything earlier at or above this week's best: not a new high score
-    const { data: beaten, error } = await supabase
-      .from("flappy_bird_game")
-      .select("score")
-      .eq("user_id", userId)
-      .eq("game", game)
-      .lt("created_at", start.toISOString())
-      .gte("score", weekBest)
-      .limit(1)
-    if (error) throw new Error(`high scores: ${error.message}`)
-    if (beaten?.length) {
-      prior.set(key, Number((beaten[0] as { score: number }).score))
-      continue
-    }
-    const { data: played, error: playedError } = await supabase
-      .from("flappy_bird_game")
-      .select("score")
-      .eq("user_id", userId)
-      .eq("game", game)
-      .lt("created_at", start.toISOString())
-      .limit(1)
-    if (playedError) throw new Error(`high scores: ${playedError.message}`)
-    // Played before, never this well: the exact earlier best doesn't matter
-    if (played?.length) prior.set(key, -Infinity)
-  }
-  return prior
+  return { weekScores: rows.map((r) => ({ user_id: r.user_id, game: r.game, score: Number(r.week_best) })), priorBest }
 }
 
 /** A family's stats for a week, straight from the database */
@@ -423,34 +442,32 @@ export async function loadFamilyWeek(
   const kidIds = [...new Set(kidProfiles.map((k) => k.id))]
 
   let jobs: DigestJobInput[] = []
-  let weekScores: DigestScoreInput[] = []
+  let highScores = new Map<string, DigestHighScore[]>()
   let pets: Array<{ user_id: string; pet_type: string | null; pet_name: string | null; created_at: string | null }> = []
   if (kidIds.length) {
-    const [jobsRes, scoresRes, petsRes] = await Promise.all([
-      supabase
-        .from("posts")
-        .select("id, title, reward, fixed_by, fixed_at")
-        .in("fixed_by", kidIds)
-        .eq("fixed", true)
-        .gte("fixed_at", week.start.toISOString())
-        .lt("fixed_at", week.end.toISOString())
-        .is("deleted_at", null),
-      supabase
-        .from("flappy_bird_game")
-        .select("user_id, game, score")
-        .in("user_id", kidIds)
-        .gte("created_at", week.start.toISOString())
-        .lt("created_at", week.end.toISOString()),
+    const [jobRows, bests, petsRes] = await Promise.all([
+      fetchAllPages<DigestJobInput>((from, to) =>
+        supabase
+          .from("posts")
+          .select("id, title, reward, fixed_by, fixed_at")
+          .in("fixed_by", kidIds)
+          .eq("fixed", true)
+          .gte("fixed_at", week.start.toISOString())
+          .lt("fixed_at", week.end.toISOString())
+          .is("deleted_at", null)
+          .order("id", { ascending: true })
+          .range(from, to)
+      ).catch((e) => {
+        throw new Error(`jobs: ${e instanceof Error ? e.message : e}`)
+      }),
+      gameBests(supabase, kidIds, week),
       supabase.from("devices").select("user_id, pet_type, pet_name, created_at").in("user_id", kidIds).eq("status", "paired"),
     ])
-    if (jobsRes.error) throw new Error(`jobs: ${jobsRes.error.message}`)
-    if (scoresRes.error) throw new Error(`scores: ${scoresRes.error.message}`)
-    jobs = (jobsRes.data ?? []) as DigestJobInput[]
-    weekScores = (scoresRes.data ?? []) as DigestScoreInput[]
+    jobs = jobRows
+    highScores = detectHighScores(bests.weekScores, bests.priorBest)
     pets = (petsRes.data ?? []) as typeof pets
   }
 
-  const highScores = detectHighScores(weekScores, await priorBests(supabase, weekScores, week.start))
   const newestPet = (userId: string) =>
     pets
       .filter((p) => p.user_id === userId)
@@ -517,12 +534,16 @@ export async function runWeeklyDigest(
   const send = options.send ?? sendEmail
   const result: WeeklyDigestRunResult = { families: 0, due: 0, sent: 0, skipped: 0, emailsSent: 0, emailsFailed: 0, feathers: 0, errors: 0 }
 
-  const { data: families, error } = await supabase.from("groups").select("id, name, timezone").eq("kind", "family")
-  if (error) throw new Error(`families: ${error.message}`)
-  result.families = families?.length ?? 0
+  // Every family, page by page in id order (more than one response's worth is fine)
+  const families = await fetchAllPages<{ id: string; name: string | null; timezone?: string | null }>((from, to) =>
+    supabase.from("groups").select("id, name, timezone").eq("kind", "family").order("id", { ascending: true }).range(from, to)
+  ).catch((e) => {
+    throw new Error(`families: ${e instanceof Error ? e.message : e}`)
+  })
+  result.families = families.length
 
   let btcPrice: number | null | undefined
-  for (const family of (families ?? []) as Array<{ id: string; name: string | null; timezone?: string | null }>) {
+  for (const family of families) {
     const week = digestWeek(now, family.timezone)
     if (!week.due) continue
     try {
@@ -530,7 +551,7 @@ export async function runWeeklyDigest(
         .from("weekly_digests")
         .select("family_id")
         .eq("family_id", family.id)
-        .eq("week_start", week.weekStart)
+        .eq("week_ending", week.week)
         .limit(1)
       if (doneError) throw new Error(`weekly_digests: ${doneError.message}`)
       if (done?.length) continue
@@ -542,7 +563,7 @@ export async function runWeeklyDigest(
       // Feathers first: each is idempotent by itself, so a run that stops
       // after this still has its awards, and the rerun adds none
       for (const kid of stats.kids.filter((k) => k.topEarner)) {
-        const { awarded } = await grantFeatherAward(supabase, { userId: kid.id, weekStart: week.weekStart, sats: kid.sats }, now)
+        const { awarded } = await grantFeatherAward(supabase, { userId: kid.id, week: week.week, sats: kid.sats }, now)
         if (awarded) result.feathers++
       }
 
@@ -555,14 +576,14 @@ export async function runWeeklyDigest(
         .upsert(
           {
             family_id: family.id,
-            week_start: week.weekStart,
+            week_ending: week.week,
             status,
             total_jobs: stats.totalJobs,
             total_sats: stats.totalSats,
             top_earner_ids: stats.topEarnerIds,
             created_at: now.toISOString(),
           },
-          { onConflict: "family_id,week_start", ignoreDuplicates: true }
+          { onConflict: "family_id,week_ending", ignoreDuplicates: true }
         )
         .select("family_id")
       if (claimError) throw new Error(`claim: ${claimError.message}`)
@@ -582,7 +603,7 @@ export async function runWeeklyDigest(
         })
         const res: { success: boolean; error?: string } = await send(r.email, subject, html, {
           type: "weekly_digest",
-          metadata: { weekStart: week.weekStart },
+          metadata: { week: week.week },
         }).catch((e: unknown) => ({ success: false, error: String(e) }))
         if (res?.success) sentCount++
         else {
@@ -597,7 +618,7 @@ export async function runWeeklyDigest(
         .from("weekly_digests")
         .update({ status: failedCount && !sentCount ? "failed" : "sent", emails_sent: sentCount, emails_failed: failedCount, finished_at: new Date().toISOString() })
         .eq("family_id", family.id)
-        .eq("week_start", week.weekStart)
+        .eq("week_ending", week.week)
     } catch (e) {
       result.errors++
       console.error(`[weekly-digest] Family ${family.id} failed:`, e)

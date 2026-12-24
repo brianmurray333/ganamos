@@ -8,9 +8,10 @@ export const maxDuration = 300
 
 /**
  * Hourly (vercel.json): the weekly family digest. Each family is due from
- * Monday 8am in its time zone (UTC when unknown), with Tuesday and Wednesday
- * as catch-up days; the top earner(s) get the feather and every parent who
- * hasn't turned it off gets the email, once per family per week (see
+ * Sunday 12:00 noon in its time zone (America/Los_Angeles when unknown), for
+ * the 7 days ending then, with the rest of Sunday and Monday as catch-up.
+ * The top earner(s) get the feather and every parent who hasn't turned it
+ * off gets the email, once per family per week (see
  * lib/weekly-digest.ts). Takes no input besides the cron secret.
  */
 export async function GET(request: NextRequest) {

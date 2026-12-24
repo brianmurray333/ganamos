@@ -701,3 +701,4 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.pet_orders FROM anon, authenti
 REVOKE ALL ON public.feather_awards FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.weekly_digests FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.email_preferences FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.weekly_digest_game_bests(UUID[], TIMESTAMPTZ, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;

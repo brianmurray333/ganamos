@@ -22,7 +22,7 @@ import { runWeeklyDigest } from '@/lib/weekly-digest'
 import { FEATHER_ITEM_ID } from '@/lib/feather'
 import { createFakeSupabase, type FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
 
-const NOW = new Date('2026-12-21T09:00:00Z') // Monday 9am UTC; covers Dec 14-20
+const NOW = new Date('2026-12-20T21:00:00Z') // Sunday 1pm in Los Angeles; covers Dec 13 noon - Dec 20 noon
 const FAMILY = 'fam-1'
 let db: FakeSupabase
 
@@ -83,6 +83,28 @@ function setup(extra: Partial<Record<string, any[]>> = {}) {
     email_preferences: [],
     ...extra,
   }).install()
+  // weekly_digest_game_bests (SQL): per kid and game played in the window,
+  // the best then and the best before it (null: never played before)
+  db.rpcHandlers.weekly_digest_game_bests = (a: any) => {
+    const scores = db.tables.flappy_bird_game || []
+    const out: any[] = []
+    for (const id of a.p_user_ids) {
+      const mine = scores.filter((s: any) => s.user_id === id)
+      for (const game of new Set(mine.map((s: any) => s.game || 'flappy'))) {
+        const g = mine.filter((s: any) => (s.game || 'flappy') === game)
+        const inWeek = g.filter((s: any) => s.created_at >= a.p_start && s.created_at < a.p_end)
+        if (!inWeek.length) continue
+        const before = g.filter((s: any) => s.created_at < a.p_start)
+        out.push({
+          user_id: id,
+          game,
+          week_best: Math.max(...inWeek.map((s: any) => s.score)),
+          prior_best: before.length ? Math.max(...before.map((s: any) => s.score)) : null,
+        })
+      }
+    }
+    return { data: out, error: null }
+  }
 }
 
 const run = (now = NOW) => runWeeklyDigest(db.adminClient as any, { now })
@@ -120,21 +142,21 @@ describe('weekly digest cron', () => {
     expect(html).not.toContain('Zed') // pending members aren't in the family yet
     expect(html).not.toContain('kid-a')
 
-    expect(db.rows('feather_awards')).toEqual([expect.objectContaining({ user_id: 'kid-a', week_start: '2026-12-14', sats: 15_000 })])
+    expect(db.rows('feather_awards')).toEqual([expect.objectContaining({ user_id: 'kid-a', week_ending: '2026-12-20', sats: 15_000 })])
     expect(db.rows('pet_shop_purchases')).toEqual([expect.objectContaining({ user_id: 'kid-a', item_id: FEATHER_ITEM_ID, price: 0 })])
     expect(db.rows('pet_outfits')).toEqual([expect.objectContaining({ user_id: 'kid-a', feather_on: true })])
     expect(db.rows('weekly_digests')).toEqual([
-      expect.objectContaining({ family_id: FAMILY, week_start: '2026-12-14', status: 'sent', emails_sent: 2, top_earner_ids: ['kid-a'] }),
+      expect.objectContaining({ family_id: FAMILY, week_ending: '2026-12-20', status: 'sent', emails_sent: 2, top_earner_ids: ['kid-a'] }),
     ])
   })
 
   it('is idempotent: a rerun sends no email and awards no second feather', async () => {
     setup()
     await run()
-    const again = await run(new Date('2026-12-21T10:00:00Z'))
-    const tuesday = await run(new Date('2026-12-22T10:00:00Z'))
+    const again = await run(new Date('2026-12-20T23:00:00Z')) // later that Sunday
+    const monday = await run(new Date('2026-12-21T18:00:00Z')) // Monday catch-up window
     expect(again).toMatchObject({ due: 0, emailsSent: 0, feathers: 0 })
-    expect(tuesday).toMatchObject({ due: 0, emailsSent: 0, feathers: 0 })
+    expect(monday).toMatchObject({ due: 0, emailsSent: 0, feathers: 0 })
     expect(sent).toHaveLength(2)
     expect(db.rows('feather_awards')).toHaveLength(1)
     expect(db.rows('pet_shop_purchases')).toHaveLength(1)
@@ -176,10 +198,10 @@ describe('weekly digest cron', () => {
 
     // Next week nobody gets it, but the award still happens
     db.tables.posts.push(post('p9', 'kid-l', 'Wash the car', 4000, '2026-12-23T12:00:00Z'))
-    const next = await run(new Date('2026-12-28T09:00:00Z'))
+    const next = await run(new Date('2026-12-27T21:00:00Z'))
     expect(next).toMatchObject({ emailsSent: 0, feathers: 1, skipped: 1 })
     expect(sent).toHaveLength(1)
-    expect(db.rows('weekly_digests', (r) => r.week_start === '2026-12-21')[0].status).toBe('no_recipients')
+    expect(db.rows('weekly_digests', (r) => r.week_ending === '2026-12-27')[0].status).toBe('no_recipients')
   })
 
   it('a form post with on=1 turns it back on; unknown tokens do nothing', async () => {
@@ -218,11 +240,30 @@ describe('weekly digest cron', () => {
     expect(sent[0].html).toContain('Post one for Ava')
   })
 
-  it('waits until Monday morning in the family time zone', async () => {
+  it('waits until Sunday noon in the family time zone (Los Angeles by default)', async () => {
     setup()
-    db.tables.groups[0].timezone = 'America/Los_Angeles'
-    expect((await run()).due).toBe(0) // 1am in Los Angeles
+    expect((await run(new Date('2026-12-20T19:00:00Z'))).due).toBe(0) // 11am in Los Angeles
     expect(sent).toHaveLength(0)
-    expect((await run(new Date('2026-12-21T16:00:00Z'))).emailsSent).toBe(2) // 8am
+    db.tables.groups[0].timezone = 'America/New_York'
+    expect((await run(new Date('2026-12-20T17:30:00Z'))).emailsSent).toBe(2) // 12:30pm in New York
+    expect(db.rows('weekly_digests')[0].week_ending).toBe('2026-12-20')
+  })
+
+  it('a run missed on Sunday catches up on Monday, once', async () => {
+    setup()
+    expect((await run(new Date('2026-12-21T17:00:00Z'))).emailsSent).toBe(2) // Monday 9am LA
+    expect((await run(new Date('2026-12-22T07:00:00Z'))).emailsSent).toBe(0) // Monday 11pm LA
+    expect(db.rows('feather_awards')).toEqual([expect.objectContaining({ week_ending: '2026-12-20' })])
+    expect(sent).toHaveLength(2)
+  })
+
+  it('processes families past the first page', async () => {
+    setup()
+    const many = Array.from({ length: 1205 }, (_, i) => ({ id: `fam-x${String(i).padStart(4, '0')}`, name: 'x', kind: 'family', timezone: null }))
+    db.tables.groups.unshift(...many) // FAMILY is past the first 1,000 rows
+    const result = await run()
+    expect(result.families).toBe(1206)
+    expect(result.emailsSent).toBe(2)
+    expect(db.ops((op) => op.table === 'groups').length).toBe(2)
   })
 })

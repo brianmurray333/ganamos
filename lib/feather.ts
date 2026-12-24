@@ -13,8 +13,9 @@
  *
  * Device contract (GET /api/device/config, firmware is built to this):
  *   feather:      { owned: boolean, on: boolean }   always
- *   featherAward: { week: "2026-12-21", sats: 33000 } while an award is unseen
- *                 (up to 7 days); the pet acks with X-Feather-Seen: 2026-12-21
+ *   featherAward: { week: "2026-12-20", sats: 33000 } while an award is unseen
+ *                 (up to 7 days); week is the Sunday (YYYY-MM-DD) whose noon
+ *                 ended the week won. The pet acks with X-Feather-Seen: 2026-12-20
  * and POST /api/device/shop/feather { on: boolean } switches it.
  */
 import { randomUUID } from "crypto"
@@ -50,14 +51,14 @@ export const parseFeatherSeen = parseIsoDate
  */
 export async function grantFeatherAward(
   supabase: SupabaseClient,
-  award: { userId: string; weekStart: string; sats: number },
+  award: { userId: string; week: string; sats: number },
   now: Date = new Date()
 ): Promise<{ awarded: boolean }> {
   const { data: inserted, error } = await supabase
     .from("feather_awards")
     .upsert(
-      { user_id: award.userId, week_start: award.weekStart, sats: Math.max(0, Math.round(award.sats)), created_at: now.toISOString() },
-      { onConflict: "user_id,week_start", ignoreDuplicates: true }
+      { user_id: award.userId, week_ending: award.week, sats: Math.max(0, Math.round(award.sats)), created_at: now.toISOString() },
+      { onConflict: "user_id,week_ending", ignoreDuplicates: true }
     )
     .select("user_id")
   if (error) throw new Error(`feather award failed: ${error.message}`)
@@ -100,7 +101,7 @@ export async function featherStateFor(supabase: SupabaseClient, userId: string |
 
 /** How many weeks the kid has won the feather */
 export async function featherCount(supabase: SupabaseClient, userId: string): Promise<number> {
-  const { data, error } = await supabase.from("feather_awards").select("week_start").eq("user_id", userId)
+  const { data, error } = await supabase.from("feather_awards").select("week_ending").eq("user_id", userId)
   if (error) throw new Error("Couldn't count feathers")
   return data?.length ?? 0
 }
@@ -122,7 +123,7 @@ export async function featherStateForDevice(
       .from("feather_awards")
       .update({ seen_at: now.toISOString() })
       .eq("user_id", userId)
-      .lte("week_start", seenWeek)
+      .lte("week_ending", seenWeek)
       .is("seen_at", null)
     if (error) console.warn("[feather] Could not mark the award seen:", error.message)
   }
@@ -131,19 +132,19 @@ export async function featherStateForDevice(
     featherStateFor(supabase, userId),
     supabase
       .from("feather_awards")
-      .select("week_start, sats, created_at")
+      .select("week_ending, sats, created_at")
       .eq("user_id", userId)
       .is("seen_at", null)
       .gte("created_at", since),
   ])
   if (unseen.error) throw new Error("Couldn't load feather awards")
-  const rows = ((unseen.data ?? []) as Array<{ week_start: string; sats: number }>)
+  const rows = ((unseen.data ?? []) as Array<{ week_ending: string; sats: number }>)
     .slice()
-    .sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))
+    .sort((a, b) => String(b.week_ending).localeCompare(String(a.week_ending)))
   const newest = rows[0]
   return {
     feather,
-    featherAward: newest ? { week: String(newest.week_start).slice(0, 10), sats: Number(newest.sats) || 0 } : null,
+    featherAward: newest ? { week: String(newest.week_ending).slice(0, 10), sats: Number(newest.sats) || 0 } : null,
   }
 }
 
