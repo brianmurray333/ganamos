@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
 import { toast } from "@/components/ui/toast"
-import { ArrowLeft, X, QrCode, Delete, User, Wallet, ChevronDown, CheckCircle2 } from "lucide-react"
+import { ArrowLeft, X, QrCode, User, Wallet, ChevronDown, CheckCircle2 } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 import { formatSatsValue } from "@/lib/utils"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
@@ -751,7 +751,7 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
                       />
                     </div>
                   )}
-                  <div className="text-lg font-semibold text-white">
+                  <div className="text-lg font-semibold text-gray-900 dark:text-white">
                     {recipientType === "lightning" ? truncateInvoice(recipient) : `@${recipient}`}
                   </div>
                 </button>
@@ -884,7 +884,7 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
                 (recipientType === "username" && !recipientProfile) ||
                 (paymentSource === "custodial" && parseInt(amount) > (profile?.balance || 0))
               }
-              className="w-full h-12 bg-green-600 hover:bg-green-700 text-white"
+              className="w-full h-14 rounded-full text-base font-semibold bg-green-600 hover:bg-green-700 text-white disabled:opacity-100 disabled:bg-gray-300 disabled:text-gray-500 dark:disabled:bg-slate-700 dark:disabled:text-slate-400"
             >
               {loading 
                 ? "Sending..." 
@@ -899,35 +899,28 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
 
           {/* Number Pad - Hidden when invoice amount is locked (fixed amount invoice) */}
           {!invoiceAmountLocked && (
-            <div className="grid grid-cols-3 gap-2 sm:gap-3 px-4">
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
-                <Button
-                  key={num}
-                  variant="outline"
-                  className="h-16 sm:h-14 text-xl sm:text-lg"
-                  onClick={() => recipient ? handleNumberInput(num.toString()) : undefined}
-                  disabled={!recipient}
-                >
-                  {num}
-                </Button>
-              ))}
-              <div></div>
-              <Button
-                variant="outline"
-                className="h-16 sm:h-14 text-xl sm:text-lg"
-                onClick={() => recipient ? handleNumberInput("0") : undefined}
-                disabled={!recipient}
-              >
-                0
-              </Button>
-              <Button
-                variant="outline"
-                className="h-16 sm:h-14 text-xl sm:text-lg"
-                onClick={() => recipient ? handleBackspace() : undefined}
-                disabled={!recipient}
-              >
-                <Delete className="h-5 w-5" />
-              </Button>
+            <div className="grid grid-cols-3 px-4" role="group" aria-label="Number pad">
+              {(["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "back"] as const).map((key) =>
+                key === "" ? (
+                  <div key="blank" aria-hidden="true" />
+                ) : (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => (recipient ? (key === "back" ? handleBackspace() : handleNumberInput(key)) : undefined)}
+                    disabled={!recipient}
+                    aria-label={key === "back" ? "Delete" : key}
+                    className="group relative flex h-[68px] select-none items-center justify-center text-[34px] font-light text-gray-900 dark:text-gray-100 [-webkit-tap-highlight-color:transparent] focus-visible:outline-none disabled:opacity-40"
+                  >
+                    {/* The press: a soft circle behind the key while it's held */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute h-16 w-16 scale-90 rounded-full bg-current opacity-0 transition duration-100 group-active:scale-100 group-active:opacity-[0.08] group-focus-visible:opacity-[0.08] group-disabled:hidden"
+                    />
+                    {key === "back" ? <span aria-hidden="true" className="relative text-[30px] leading-none">&larr;</span> : <span className="relative">{key}</span>}
+                  </button>
+                ),
+              )}
             </div>
           )}
 
