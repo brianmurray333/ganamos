@@ -1,0 +1,604 @@
+"use client"
+
+/**
+ * The satoshipet.com store: the landing page and the checkout form. Rendered
+ * at "/" and, with `referral`, at satoshipet.com/<username> (a friend's
+ * referral link: the Holo foil banner and the friend price). The server
+ * decides the real price when the order is created (createPetOrder); the
+ * prices here are for display.
+ */
+import { useState, useEffect, useCallback } from "react"
+import { useRouter } from "next/navigation"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { ArrowRight, ChevronDown, Loader2 } from "lucide-react"
+import { toast } from "@/components/ui/toast"
+import { SatoshiPetLanding } from "./landing"
+import { ReferralBanner } from "./referral-banner"
+import { 
+  createPetOrder, 
+  calculateShippingCost,
+} from "@/app/actions/pet-order-actions"
+import { getCookieReferral } from "@/app/actions/referral-actions"
+import {
+  PET_DEVICE_LIST_PRICE_SATS,
+  SHIPS_RIGHT_AWAY_TEXT,
+  SUPPORT_EMAIL,
+  GANAMOS_CONNECT_PET_URL,
+  GANAMOS_SIGNUP_FOR_PET_URL,
+} from "@/lib/pet-order-constants"
+import type { PublicReferral } from "@/lib/referral-types"
+import {
+  PET_ORDER_FIELD_LIMITS,
+  US_ZIP_REGEX,
+  validatePetOrderShipping,
+  type PetOrderField,
+} from "@/lib/pet-order-validation"
+
+// Format sats with k for thousands (e.g. 40000 -> "40k")
+const formatSatsK = (sats: number): string => {
+  if (sats >= 1000) {
+    return `${Math.round(sats / 1000)}k`
+  }
+  return sats.toLocaleString()
+}
+
+// US States for dropdown
+const US_STATES = [
+  { code: 'AL', name: 'Alabama' }, { code: 'AK', name: 'Alaska' }, { code: 'AZ', name: 'Arizona' },
+  { code: 'AR', name: 'Arkansas' }, { code: 'CA', name: 'California' }, { code: 'CO', name: 'Colorado' },
+  { code: 'CT', name: 'Connecticut' }, { code: 'DE', name: 'Delaware' }, { code: 'DC', name: 'District of Columbia' },
+  { code: 'FL', name: 'Florida' }, { code: 'GA', name: 'Georgia' }, { code: 'HI', name: 'Hawaii' },
+  { code: 'ID', name: 'Idaho' }, { code: 'IL', name: 'Illinois' }, { code: 'IN', name: 'Indiana' },
+  { code: 'IA', name: 'Iowa' }, { code: 'KS', name: 'Kansas' }, { code: 'KY', name: 'Kentucky' },
+  { code: 'LA', name: 'Louisiana' }, { code: 'ME', name: 'Maine' }, { code: 'MD', name: 'Maryland' },
+  { code: 'MA', name: 'Massachusetts' }, { code: 'MI', name: 'Michigan' }, { code: 'MN', name: 'Minnesota' },
+  { code: 'MS', name: 'Mississippi' }, { code: 'MO', name: 'Missouri' }, { code: 'MT', name: 'Montana' },
+  { code: 'NE', name: 'Nebraska' }, { code: 'NV', name: 'Nevada' }, { code: 'NH', name: 'New Hampshire' },
+  { code: 'NJ', name: 'New Jersey' }, { code: 'NM', name: 'New Mexico' }, { code: 'NY', name: 'New York' },
+  { code: 'NC', name: 'North Carolina' }, { code: 'ND', name: 'North Dakota' }, { code: 'OH', name: 'Ohio' },
+  { code: 'OK', name: 'Oklahoma' }, { code: 'OR', name: 'Oregon' }, { code: 'PA', name: 'Pennsylvania' },
+  { code: 'RI', name: 'Rhode Island' }, { code: 'SC', name: 'South Carolina' }, { code: 'SD', name: 'South Dakota' },
+  { code: 'TN', name: 'Tennessee' }, { code: 'TX', name: 'Texas' }, { code: 'UT', name: 'Utah' },
+  { code: 'VT', name: 'Vermont' }, { code: 'VA', name: 'Virginia' }, { code: 'WA', name: 'Washington' },
+  { code: 'WV', name: 'West Virginia' }, { code: 'WI', name: 'Wisconsin' }, { code: 'WY', name: 'Wyoming' },
+]
+
+type CheckoutStep = 'landing' | 'shipping'
+
+type FieldErrors = Partial<Record<PetOrderField, string>>
+
+// The referral cookie (lib/referrals.ts REFERRAL_COOKIE): the friend's
+// username, so the friend price survives moving around the site. The server
+// checks it again when the order is created.
+const REFERRAL_COOKIE = "sp_ref"
+const REFERRAL_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 3600
+
+export function SatoshiPetStore({ referral: referralProp = null }: { referral?: PublicReferral | null }) {
+  const router = useRouter()
+  const [referral, setReferral] = useState<PublicReferral | null>(referralProp)
+
+  // A referral link: remember it. The plain homepage: pick up a remembered one.
+  useEffect(() => {
+    if (referralProp) {
+      const secure = location.protocol === "https:" ? "; Secure" : ""
+      document.cookie = `${REFERRAL_COOKIE}=${encodeURIComponent(referralProp.username)}; Max-Age=${REFERRAL_COOKIE_MAX_AGE_SECONDS}; Path=/; SameSite=Lax${secure}`
+      return
+    }
+    if (!document.cookie.split("; ").some((c) => c.startsWith(`${REFERRAL_COOKIE}=`))) return
+    let cancelled = false
+    getCookieReferral()
+      .then((r) => { if (!cancelled && r) setReferral(r) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [referralProp])
+
+  // Display prices (the server decides the real one): the list price, less the friend discount
+  const discountSats = referral?.discountSats ?? 0
+  const DEVICE_PRICE_SATS = PET_DEVICE_LIST_PRICE_SATS - discountSats
+  const [step, setStep] = useState<CheckoutStep>('landing')
+  const [bitcoinPrice, setBitcoinPrice] = useState<number | null>(null)
+  const [isLoadingPrice, setIsLoadingPrice] = useState(true)
+
+  // Checkout starts at the top of the page, not wherever the landing page was scrolled to
+  useEffect(() => {
+    if (step === 'shipping') window.scrollTo({ top: 0 })
+  }, [step])
+
+  
+  // Form state
+  const [email, setEmail] = useState("")
+  const [fullName, setFullName] = useState("")
+  const [addressLine1, setAddressLine1] = useState("")
+  const [addressLine2, setAddressLine2] = useState("")
+  const [city, setCity] = useState("")
+  const [state, setState] = useState("")
+  const [postalCode, setPostalCode] = useState("")
+  const [touched, setTouched] = useState<Partial<Record<PetOrderField, boolean>>>({})
+  const [serverErrors, setServerErrors] = useState<FieldErrors>({})
+  
+  // Order state
+  const [isCalculatingShipping, setIsCalculatingShipping] = useState(false)
+  const [shippingSats, setShippingSats] = useState<number | null>(null)
+  const [estimatedDays, setEstimatedDays] = useState<string | null>(null)
+  const [isCreatingOrder, setIsCreatingOrder] = useState(false)
+
+  // Fetch Bitcoin price
+  useEffect(() => {
+    const fetchPrice = async () => {
+      try {
+        const response = await fetch("/api/bitcoin-price")
+        if (response.ok) {
+          const data = await response.json()
+          if (data.price && typeof data.price === "number") {
+            setBitcoinPrice(data.price)
+          }
+        }
+      } catch (error) {
+        console.warn("Failed to fetch Bitcoin price:", error)
+      } finally {
+        setIsLoadingPrice(false)
+      }
+    }
+    fetchPrice()
+    
+    // Refresh price every 5 minutes
+    const interval = setInterval(fetchPrice, 5 * 60 * 1000)
+    return () => clearInterval(interval)
+  }, [])
+
+  // Convert sats to USD
+  const satsToUsd = useCallback((sats: number): string | null => {
+    if (!bitcoinPrice) return null
+    const usd = (sats / 100000000) * bitcoinPrice
+    return usd.toFixed(2)
+  }, [bitcoinPrice])
+
+  // Calculate shipping once the state and a valid ZIP are entered
+  useEffect(() => {
+    if (!state || !US_ZIP_REGEX.test(postalCode.trim())) {
+      setShippingSats(null)
+      setEstimatedDays(null)
+      return
+    }
+    let cancelled = false
+    const calcShipping = async () => {
+      setIsCalculatingShipping(true)
+      try {
+        const result = await calculateShippingCost(state, postalCode.trim())
+        if (cancelled) return
+        if (result.success) {
+          setShippingSats(result.shippingSats!)
+          setEstimatedDays(result.estimatedDays!)
+        } else {
+          setShippingSats(null)
+          setEstimatedDays(null)
+        }
+      } catch (error) {
+        console.error("Error calculating shipping:", error)
+      } finally {
+        if (!cancelled) setIsCalculatingShipping(false)
+      }
+    }
+    calcShipping()
+    return () => { cancelled = true }
+  }, [state, postalCode])
+
+  // In-page section links: real anchors, smooth-scrolled (back to the landing view first if needed)
+  const goToSection = (e: React.MouseEvent, id: string) => {
+    e.preventDefault()
+    const scroll = () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
+    if (step !== 'landing') {
+      setStep('landing')
+      setTimeout(scroll, 50)
+    } else {
+      scroll()
+    }
+  }
+
+  // Same validation rules as the server (lib/pet-order-validation.ts)
+  const validation = validatePetOrderShipping({ email, fullName, addressLine1, addressLine2, city, state, postalCode })
+  const clientErrors: FieldErrors = validation.ok ? {} : validation.errors
+  const fieldError = (field: PetOrderField): string | undefined =>
+    serverErrors[field] || (touched[field] ? clientErrors[field] : undefined)
+  const markTouched = (field: PetOrderField) => setTouched(t => ({ ...t, [field]: true }))
+  const fieldProps = (field: PetOrderField) => {
+    const err = fieldError(field)
+    return {
+      onBlur: () => markTouched(field),
+      'aria-invalid': err ? true : undefined,
+      'aria-describedby': err ? `${field}-error` : undefined,
+    }
+  }
+  const renderFieldError = (field: PetOrderField) => {
+    const err = fieldError(field)
+    return err ? <p id={`${field}-error`} className="mt-1.5 text-sm font-bold text-[#e11d48]">{err}</p> : null
+  }
+
+  // A server-reported field error goes away once the buyer edits the form
+  useEffect(() => {
+    setServerErrors({})
+  }, [email, fullName, addressLine1, addressLine2, city, state, postalCode])
+
+  // Check if form is valid
+  const isFormValid = validation.ok && shippingSats !== null
+
+  // Create order, then continue on the order page (invoice + payment status there,
+  // so a refresh or reopened link resumes checkout)
+  const handleCreateOrder = async () => {
+    if (!validation.ok) {
+      setTouched({ email: true, fullName: true, addressLine1: true, addressLine2: true, city: true, state: true, postalCode: true })
+      return
+    }
+    if (!isFormValid) return
+    
+    setIsCreatingOrder(true)
+    try {
+      const shipping = validation.value.addressLine2 === null
+        ? { ...validation.value, addressLine2: undefined }
+        : { ...validation.value, addressLine2: validation.value.addressLine2 }
+      const result = await createPetOrder({ ...shipping, referral: referral?.username ?? null })
+
+      if (result.success && result.orderNumber && result.accessToken) {
+        router.push(`/satoshi-pet/order/${encodeURIComponent(result.orderNumber)}?t=${encodeURIComponent(result.accessToken)}`)
+        return // keep the button disabled while navigating
+      }
+      setServerErrors((result.fieldErrors || {}) as FieldErrors)
+      toast.error("Order Failed", { description: result.error })
+    } catch (error) {
+      toast.error("Order Failed", { description: "An unexpected error occurred" })
+    }
+    setIsCreatingOrder(false)
+  }
+
+
+  const faqs: { q: string; a: string }[] = [
+    {
+      q: "What's in the box?",
+      a: "A SatoshiPet device in its case, with a rechargeable battery and USB-C charging.",
+    },
+    {
+      q: "When will it ship?",
+      a: "Right away. Devices are in stock and ship as soon as your Lightning payment confirms. You'll get a shipping confirmation with tracking when it's on its way.",
+    },
+    {
+      q: "Can I get a refund?",
+      a: `Changed your mind before it ships? Email ${SUPPORT_EMAIL} for a refund in sats.`,
+    },
+    {
+      q: "Where do you ship?",
+      a: "We currently ship within the United States only (including Alaska and Hawaii).",
+    },
+    {
+      q: "How do I get help?",
+      a: `Email ${SUPPORT_EMAIL} and include your order number.`,
+    },
+  ]
+
+  const banner = referral ? (
+    <ReferralBanner
+      friendName={referral.friendName}
+      petName={referral.petName}
+      petType={referral.petType}
+      wearing={referral.wearing}
+      discountSats={referral.discountSats}
+      petArt={referral.petArt}
+    />
+  ) : null
+
+  if (step === 'landing') {
+    return (
+      <SatoshiPetLanding
+        onOrder={() => setStep('shipping')}
+        orderWord="Order"
+        price={formatSatsK(DEVICE_PRICE_SATS)}
+        wasPrice={discountSats > 0 ? formatSatsK(PET_DEVICE_LIST_PRICE_SATS) : undefined}
+        priceNote={discountSats > 0 ? `Your friend price: ${discountSats.toLocaleString()} sats off.` : undefined}
+        banner={banner}
+        usd={satsToUsd(DEVICE_PRICE_SATS)}
+        faqs={faqs}
+        firmwareHref="https://github.com/brianmurray333/satoshipet-firmware/archive/refs/heads/main.zip"
+        stlHref="https://github.com/brianmurray333/satoshipet-firmware/raw/main/hardware/3d-models/case-v1.stl"
+        signupHref={GANAMOS_SIGNUP_FOR_PET_URL}
+        connectHref={GANAMOS_CONNECT_PET_URL}
+        leaderboardHref="/leaderboard"
+      />
+    )
+  }
+
+  return (
+    <div className="spv min-h-screen bg-[#FFF7E8] text-[#1F1A3D]" style={{ fontFamily: "var(--spv-nunito), Nunito, system-ui, sans-serif" }}>
+      {banner}
+      {/* Header (checkout steps; the landing page has its own) */}
+      <header className="mx-auto flex max-w-[1200px] items-center justify-between gap-4 px-4 pt-5 pb-2 sm:px-6">
+        <a
+          href="/"
+          onClick={(e) => { e.preventDefault(); setStep('landing') }}
+          aria-label="SatoshiPet home"
+          className="inline-flex -rotate-3 items-center gap-2.5 rounded-[20px] border-4 border-[#1F1A3D] bg-white py-1.5 pl-2 pr-4 no-underline shadow-[4px_4px_0_#1F1A3D]"
+        >
+          <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-[#8b5cf6]">
+            <img src="/satoshi-pet/v2/paw.svg" alt="" width={24} height={24} className="h-6 w-6" />
+          </span>
+          <span className="text-[26px] font-extrabold text-[#1F1A3D]" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>SatoshiPet</span>
+        </a>
+        <a href={`mailto:${SUPPORT_EMAIL}`} className="text-sm font-extrabold">Need help?</a>
+      </header>
+
+      <main>
+        {/* Shipping Form Step */}
+        {step === 'shipping' && (
+          <section className="px-4 pt-6 pb-16 sm:pt-10">
+            <div className="mx-auto max-w-lg">
+              <button
+                type="button"
+                onClick={() => setStep('landing')}
+                className="mb-5 inline-flex items-center rounded-full bg-white px-4 py-2 text-[15px] font-extrabold shadow-[inset_0_0_0_2px_#1F1A3D] hover:bg-[#FFF4E5]"
+              >
+                <ChevronDown className="mr-1 h-4 w-4 rotate-90" aria-hidden="true" />
+                Back
+              </button>
+
+              <div className="rounded-[36px] bg-white p-6 shadow-[0_10px_0_#F1E6D2] sm:p-9">
+                {/* Product Summary */}
+                <div className="mb-7 flex items-center gap-3 sm:gap-4">
+                  <span className="grid h-16 w-16 flex-none place-items-center rounded-3xl bg-[#FFE9C7] sm:h-[72px] sm:w-[72px]" aria-hidden="true">
+                    <svg width="56" height="44" viewBox="0 0 300 180">
+                      <rect x="8" y="8" width="284" height="164" rx="56" fill="#f7931a" stroke="#1F1A3D" strokeWidth="12" />
+                      <rect x="52" y="38" width="156" height="104" rx="18" fill="#1F1A3D" />
+                      <circle cx="106" cy="84" r="9" fill="#FFE2BD" /><circle cx="154" cy="84" r="9" fill="#FFE2BD" />
+                      <path d="M116 108q14 12 28 0" stroke="#FFE2BD" strokeWidth="8" fill="none" strokeLinecap="round" />
+                      <circle cx="250" cy="62" r="16" fill="#fff" stroke="#1F1A3D" strokeWidth="8" />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="m-0 whitespace-nowrap text-[24px] font-extrabold leading-tight" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>Satoshi Pet</h2>
+                    <p className="m-0 text-[15px] font-bold text-[#a35400]">{SHIPS_RIGHT_AWAY_TEXT}</p>
+                  </div>
+                  <div className="ml-auto text-right">
+                    {discountSats > 0 && (
+                      <p className="m-0 text-sm font-bold text-[#6B6680] line-through" aria-label={`Was ${formatSatsK(PET_DEVICE_LIST_PRICE_SATS)} sats`}>
+                        {formatSatsK(PET_DEVICE_LIST_PRICE_SATS)} sats
+                      </p>
+                    )}
+                    <p className="m-0 inline-flex items-center gap-1.5 whitespace-nowrap text-[22px] font-extrabold" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>
+                      <img src="/satoshi-pet/v2/coin.png" alt="" width={20} height={20} className="h-5 w-5" />
+                      {formatSatsK(DEVICE_PRICE_SATS)} sats
+                    </p>
+                    {bitcoinPrice && (
+                      <p className="m-0 text-sm font-bold text-[#6B6680]">≈ ${satsToUsd(DEVICE_PRICE_SATS)}</p>
+                    )}
+                  </div>
+                </div>
+
+                <h3 className="mb-4 text-2xl font-extrabold" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>Where should we send it?</h3>
+
+                  <form
+                    className="space-y-4"
+                    noValidate
+                    onSubmit={(e) => { e.preventDefault(); handleCreateOrder() }}
+                  >
+                    <div>
+                      <Label htmlFor="email" className="text-[15px] font-extrabold text-[#1F1A3D]">Email <span aria-hidden="true">*</span></Label>
+                      <Input
+                        id="email"
+                        name="email"
+                        type="email"
+                        autoComplete="email"
+                        inputMode="email"
+                        required
+                        aria-required="true"
+                        maxLength={PET_ORDER_FIELD_LIMITS.email}
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        {...fieldProps('email')}
+                        placeholder="you@example.com"
+                        className="mt-1.5 h-12 rounded-2xl border-2 border-[#E7DFF5] bg-white px-4 text-base text-[#1F1A3D] placeholder:text-[#A9A3BD] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
+                      />
+                      {renderFieldError('email')}
+                      <p className="mt-1.5 text-sm text-[#6B6680]">We&apos;ll send your order confirmation and shipping updates here.</p>
+                    </div>
+
+                    <div>
+                      <Label htmlFor="fullName" className="text-[15px] font-extrabold text-[#1F1A3D]">Full Name <span aria-hidden="true">*</span></Label>
+                      <Input
+                        id="fullName"
+                        name="name"
+                        autoComplete="name"
+                        required
+                        aria-required="true"
+                        maxLength={PET_ORDER_FIELD_LIMITS.fullName}
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        {...fieldProps('fullName')}
+                        placeholder="John Doe"
+                        className="mt-1.5 h-12 rounded-2xl border-2 border-[#E7DFF5] bg-white px-4 text-base text-[#1F1A3D] placeholder:text-[#A9A3BD] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
+                      />
+                      {renderFieldError('fullName')}
+                    </div>
+
+                    <div>
+                      <Label htmlFor="addressLine1" className="text-[15px] font-extrabold text-[#1F1A3D]">Address <span aria-hidden="true">*</span></Label>
+                      <Input
+                        id="addressLine1"
+                        name="address-line1"
+                        autoComplete="address-line1"
+                        required
+                        aria-required="true"
+                        maxLength={PET_ORDER_FIELD_LIMITS.addressLine1}
+                        value={addressLine1}
+                        onChange={(e) => setAddressLine1(e.target.value)}
+                        {...fieldProps('addressLine1')}
+                        placeholder="123 Main St"
+                        className="mt-1.5 h-12 rounded-2xl border-2 border-[#E7DFF5] bg-white px-4 text-base text-[#1F1A3D] placeholder:text-[#A9A3BD] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
+                      />
+                      {renderFieldError('addressLine1')}
+                    </div>
+
+                    <div>
+                      <Label htmlFor="addressLine2" className="text-[15px] font-extrabold text-[#1F1A3D]">Apartment, suite, etc. (optional)</Label>
+                      <Input
+                        id="addressLine2"
+                        name="address-line2"
+                        autoComplete="address-line2"
+                        maxLength={PET_ORDER_FIELD_LIMITS.addressLine2}
+                        value={addressLine2}
+                        onChange={(e) => setAddressLine2(e.target.value)}
+                        {...fieldProps('addressLine2')}
+                        placeholder="Apt 4B"
+                        className="mt-1.5 h-12 rounded-2xl border-2 border-[#E7DFF5] bg-white px-4 text-base text-[#1F1A3D] placeholder:text-[#A9A3BD] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
+                      />
+                      {renderFieldError('addressLine2')}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <Label htmlFor="city" className="text-[15px] font-extrabold text-[#1F1A3D]">City <span aria-hidden="true">*</span></Label>
+                        <Input
+                          id="city"
+                          name="address-level2"
+                          autoComplete="address-level2"
+                          required
+                          aria-required="true"
+                          maxLength={PET_ORDER_FIELD_LIMITS.city}
+                          value={city}
+                          onChange={(e) => setCity(e.target.value)}
+                          {...fieldProps('city')}
+                          placeholder="San Francisco"
+                          className="mt-1.5 h-12 rounded-2xl border-2 border-[#E7DFF5] bg-white px-4 text-base text-[#1F1A3D] placeholder:text-[#A9A3BD] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
+                        />
+                        {renderFieldError('city')}
+                      </div>
+                      <div>
+                        <Label htmlFor="state" className="text-[15px] font-extrabold text-[#1F1A3D]">State <span aria-hidden="true">*</span></Label>
+                        <select
+                          id="state"
+                          name="address-level1"
+                          autoComplete="address-level1"
+                          required
+                          aria-required="true"
+                          value={state}
+                          onChange={(e) => setState(e.target.value)}
+                          {...fieldProps('state')}
+                          className="mt-1.5 w-full h-12 px-4 rounded-2xl border-2 border-[#E7DFF5] bg-white text-base text-[#1F1A3D] outline-none focus:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
+                        >
+                          <option value="">Select state</option>
+                          {US_STATES.map((s) => (
+                            <option key={s.code} value={s.code}>{s.name}</option>
+                          ))}
+                        </select>
+                        {renderFieldError('state')}
+                      </div>
+                    </div>
+
+                    <div>
+                      <Label htmlFor="postalCode" className="text-[15px] font-extrabold text-[#1F1A3D]">ZIP Code <span aria-hidden="true">*</span></Label>
+                      <Input
+                        id="postalCode"
+                        name="postal-code"
+                        autoComplete="postal-code"
+                        inputMode="numeric"
+                        required
+                        aria-required="true"
+                        pattern="\d{5}(-\d{4})?"
+                        value={postalCode}
+                        onChange={(e) => setPostalCode(e.target.value)}
+                        {...fieldProps('postalCode')}
+                        placeholder="94102"
+                        className="mt-1.5 h-12 rounded-2xl border-2 border-[#E7DFF5] bg-white px-4 text-base text-[#1F1A3D] placeholder:text-[#A9A3BD] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
+                        maxLength={PET_ORDER_FIELD_LIMITS.postalCode}
+                      />
+                      {renderFieldError('postalCode')}
+                    </div>
+
+                    {/* Order Summary */}
+                    <div className="mt-8 rounded-3xl bg-[#FFF7E8] p-5 space-y-3">
+                      <div className="flex justify-between text-[15px] font-bold text-[#1F1A3D]">
+                        <span>Satoshi Pet</span>
+                        <span>{PET_DEVICE_LIST_PRICE_SATS.toLocaleString()} sats</span>
+                      </div>
+                      {discountSats > 0 && referral && (
+                        <div className="flex justify-between text-[15px] font-bold text-[#15803d]">
+                          <span>Friend discount ({referral.friendName})</span>
+                          <span>-{discountSats.toLocaleString()} sats</span>
+                        </div>
+                      )}
+                      <p className="text-sm text-[#6B6680]">{SHIPS_RIGHT_AWAY_TEXT}</p>
+                      <div className="flex justify-between text-[15px] font-bold text-[#1F1A3D]">
+                        <span>Shipping (US)</span>
+                        {isCalculatingShipping ? (
+                          <span className="flex items-center text-[#6B6680]">
+                            <Loader2 className="h-3 w-3 animate-spin mr-1" aria-hidden="true" />
+                            Calculating...
+                          </span>
+                        ) : shippingSats !== null ? (
+                          <span>{shippingSats.toLocaleString()} sats</span>
+                        ) : (
+                          <span className="text-[#6B6680]">Enter address</span>
+                        )}
+                      </div>
+                      {estimatedDays && (
+                        <p className="text-sm text-[#6B6680]">Transit time after shipping: {estimatedDays}</p>
+                      )}
+                      <div className="flex justify-between pt-3 border-t-2 border-dashed border-[#EADFCB] text-xl font-extrabold text-[#1F1A3D] [font-family:var(--spv-baloo),sans-serif]">
+                        <span>Total</span>
+                        <div className="text-right">
+                          <span>
+                            {shippingSats !== null 
+                              ? (DEVICE_PRICE_SATS + shippingSats).toLocaleString() 
+                              : DEVICE_PRICE_SATS.toLocaleString()
+                            } sats
+                          </span>
+                          {bitcoinPrice && shippingSats !== null && (
+                            <p className="text-sm font-bold text-[#6B6680] [font-family:var(--spv-nunito),sans-serif]">
+                              ≈ ${satsToUsd(DEVICE_PRICE_SATS + shippingSats)}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <Button
+                      type="submit"
+                      className="w-full h-14 mt-6 rounded-full text-lg font-extrabold bg-[#f7931a] text-white hover:bg-[#e8850f] disabled:bg-[#f7931a]/45 disabled:opacity-100"
+                      disabled={!isFormValid || isCreatingOrder}
+                    >
+                      {isCreatingOrder ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin mr-2" aria-hidden="true" />
+                          Creating Order...
+                        </>
+                      ) : (
+                        <>
+                          Continue to Payment
+                          <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
+                        </>
+                      )}
+                    </Button>
+                  </form>
+
+                <p className="mt-5 text-center text-sm text-[#6B6680]">
+                  You&apos;ll pay with Bitcoin Lightning on the next step.
+                  {" "}See our <a href="https://www.ganamos.earth/privacy" className="font-bold underline">Privacy Policy</a>
+                  {" "}and <a href="https://www.ganamos.earth/terms" className="font-bold underline">Terms</a>.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+      </main>
+
+      {/* Footer */}
+      <footer className="bg-[#f7931a] px-4 py-10 text-center text-white">
+        <nav aria-label="Footer" className="mb-4 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[15px] font-bold">
+          <a href="#faq" onClick={(e) => goToSection(e, 'faq')} className="text-white hover:underline">FAQ</a>
+          <a href="https://www.ganamos.earth/privacy" className="text-white hover:underline">Privacy</a>
+          <a href="https://www.ganamos.earth/terms" className="text-white hover:underline">Terms</a>
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="text-white hover:underline">{SUPPORT_EMAIL}</a>
+        </nav>
+        <p className="m-0 text-sm">© {new Date().getFullYear()} SatoshiPet · A product by <a href="https://ganamos.earth" className="text-white underline">Ganamos</a></p>
+      </footer>
+    </div>
+  )
+}

@@ -13,7 +13,7 @@ export const revalidate = 0
  * none); purchaseId is the pet's own id for this purchase, so a retry after a
  * lost response returns the first result instead of charging again.
  *
- * 404 unknown item · 410 not sold any more (a monthly item past its window,
+ * 404 unknown item · 403 never sold (exclusive, e.g. the ambassador rosette) · 410 not sold any more (a monthly item past its window,
  * or retired) · 409 already owned · 402 not enough coins.
  */
 export async function POST(request: NextRequest) {
@@ -26,6 +26,8 @@ export async function POST(request: NextRequest) {
 
     const item = getShopItem(body.itemId)
     if (!item) return shopError(404, "Unknown item")
+    // Granted only (the ambassador rosette, for referrals): never for coins
+    if (item.exclusive || item.price <= 0) return shopError(403, "Can't be bought")
     if (!isUuid(body.purchaseId)) return shopError(400, "purchaseId required")
     // Not sold any more (a monthly item past its window, or retired); owned ones
     // stay owned. A retry of a purchase made while it was still sold returns

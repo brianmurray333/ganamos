@@ -7,7 +7,8 @@
  * Payment checks are read-only against the node (checkInvoice). The paid
  * transition is a single conditional UPDATE, so however many checks race
  * (browser polls, several tabs, the cron), exactly one records the payment and
- * sends the emails.
+ * sends the emails and decides the referral reward (itself idempotent in the
+ * database: one decision per order).
  */
 import { createHmac, randomBytes, timingSafeEqual } from "crypto"
 import { Resend } from "resend"
@@ -16,13 +17,14 @@ import { escapeHtml, whiteText, GMAIL_DARK_MODE_CSS } from "@/lib/email-layout"
 import {
   GANAMOS_SIGNUP_FOR_PET_URL,
   PET_INVOICE_EXPIRY_SECONDS,
+  SHIPS_RIGHT_AWAY_TEXT,
   SUPPORT_EMAIL,
-  preorderShipEstimateText,
 } from "@/lib/pet-order-constants"
+import { payReferralReward, sweepReferralRewards } from "@/lib/referrals"
 
 export const PET_SITE_URL = "https://satoshipet.com"
 
-/** Columns the order code reads (requires migration 20261125100000). */
+/** Columns the order code reads (requires migrations 20261125100000 and 20261224010000). */
 export const PET_ORDER_COLUMNS = [
   "id", "order_number", "email", "full_name",
   "address_line1", "address_line2", "city", "state", "postal_code",
@@ -30,6 +32,7 @@ export const PET_ORDER_COLUMNS = [
   "payment_request", "payment_hash", "payment_status", "paid_at",
   "order_status", "is_preorder", "access_token", "invoice_expires_at",
   "tracking_number", "shipped_at", "created_at",
+  "referrer_id", "referral_discount_sats", "amount_paid_sats",
 ].join(", ")
 
 /** Don't treat an invoice as dead until this long after its expiry (clock skew vs the node). */
@@ -108,18 +111,31 @@ export function isInvoiceDead(inv: InvoiceStatus, expiresAt: Date, now: Date): b
   return inv.state === "CANCELED" || now.getTime() >= expiresAt.getTime() + INVOICE_EXPIRY_MARGIN_MS
 }
 
+/** The amount the node reports paid, in sats, or null when it doesn't say */
+export function amountPaidSats(inv: { amountPaid?: unknown } | null | undefined): number | null {
+  const n = Number(inv?.amountPaid)
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : null
+}
+
 /**
  * Atomically mark the order paid. Only the caller whose UPDATE actually moves
- * the row from pending/expired to paid sends the emails. Callers must have
- * confirmed with the node that this payment_hash is settled.
+ * the row from pending/expired to paid sends the emails and asks for the
+ * referral reward. Callers must have confirmed with the node that this
+ * payment_hash is settled, and pass the amount the node reports paid (it is
+ * recorded, and a referral is only rewarded when it covers the order total).
  */
-export async function markPetOrderPaid(supabase: any, order: PetOrderRow): Promise<PaymentSyncResult> {
+export async function markPetOrderPaid(
+  supabase: any,
+  order: PetOrderRow,
+  amountPaid: number | null = null
+): Promise<PaymentSyncResult> {
   const { data, error } = await supabase
     .from("pet_orders")
     .update({
       payment_status: "paid",
       paid_at: new Date().toISOString(),
       order_status: "confirmed",
+      ...(amountPaid !== null ? { amount_paid_sats: amountPaid } : {}),
     })
     .eq("payment_hash", order.payment_hash)
     .in("payment_status", ["pending", "expired"])
@@ -139,12 +155,14 @@ export async function markPetOrderPaid(supabase: any, order: PetOrderRow): Promi
       .eq("payment_hash", order.payment_hash)
       .maybeSingle()
     if (current?.payment_status === "paid") return { status: "paid", order: current, newlyPaid: false }
-    if (current?.order_status === "cancelled") return markCancelledOrderPaid(supabase, current)
+    if (current?.order_status === "cancelled") return markCancelledOrderPaid(supabase, current, amountPaid)
     console.error(`[pet-orders] Paid update matched no row for ${order.order_number}`)
     return { status: "error", error: "Failed to record payment" }
   }
 
   const paidOrder = data[0]
+  // Only the winner of the paid transition; the database also keeps one decision per order
+  await payReferralReward(supabase, paidOrder)
   await sendOrderConfirmationEmail(paidOrder)
   await sendAdminOrderNotification(paidOrder)
   return { status: "paid", order: paidOrder, newlyPaid: true }
@@ -153,12 +171,16 @@ export async function markPetOrderPaid(supabase: any, order: PetOrderRow): Promi
 /**
  * The invoice settled after the admin cancelled the order. Record the money
  * (so it can be refunded) but keep the order cancelled: no customer
- * confirmation, and the admin is told a refund is due.
+ * confirmation, no referral reward, and the admin is told a refund is due.
  */
-async function markCancelledOrderPaid(supabase: any, order: PetOrderRow): Promise<PaymentSyncResult> {
+async function markCancelledOrderPaid(supabase: any, order: PetOrderRow, amountPaid: number | null): Promise<PaymentSyncResult> {
   const { data, error } = await supabase
     .from("pet_orders")
-    .update({ payment_status: "paid", paid_at: new Date().toISOString() })
+    .update({
+      payment_status: "paid",
+      paid_at: new Date().toISOString(),
+      ...(amountPaid !== null ? { amount_paid_sats: amountPaid } : {}),
+    })
     .eq("payment_hash", order.payment_hash)
     .in("payment_status", ["pending", "expired"])
     .eq("order_status", "cancelled")
@@ -208,7 +230,7 @@ export async function syncPetOrderPayment(
       )
       return { status: "error", error: "Payment amount mismatch", order }
     }
-    return markPetOrderPaid(supabase, order)
+    return markPetOrderPaid(supabase, order, amountPaidSats(inv))
   }
 
   if (order.payment_status === "expired") return { status: "expired", order }
@@ -239,6 +261,8 @@ export interface ReconcileSummary {
   expired: number
   pending: number
   errors: number
+  /** Referred orders whose reward was decided by this run's retry sweep */
+  referralsDecided?: number
 }
 
 /**
@@ -286,6 +310,12 @@ export async function reconcilePendingPetOrders(
       else summary.errors++
     }
   }
+  // Paid referred orders whose reward call failed after the payment was recorded
+  try {
+    summary.referralsDecided = (await sweepReferralRewards(supabase, { now })).decided
+  } catch (e) {
+    console.error("[pet-orders] Referral sweep failed:", e)
+  }
   return summary
 }
 
@@ -306,7 +336,7 @@ function addressLinesHtml(order: PetOrderRow): string {
 
 export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: string; html: string } {
   const orderNumber = escapeHtml(order.order_number)
-  const isPreorder = order.is_preorder === true
+  const discount = Number(order.referral_discount_sats) || 0
   const orderUrl = escapeHtml(orderPageUrl(order.order_number, order.access_token))
   const total = escapeHtml(Number(order.total_price_sats).toLocaleString("en-US"))
 
@@ -326,9 +356,7 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
 
     <p>Hi ${escapeHtml(order.full_name)},</p>
 
-    <p>${isPreorder
-      ? "We've received your Satoshi Pet pre-order and your payment has been confirmed."
-      : "We've received your Satoshi Pet order and your payment has been confirmed."}</p>
+    <p>We've received your Satoshi Pet order and your payment has been confirmed.</p>
 
     <div style="background:#f9fafb;border-radius:12px;padding:24px;margin:24px 0;">
       <p style="margin:0 0 8px;color:#6b7280;">Order Number</p>
@@ -336,7 +364,8 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
       <table style="width:100%;border-collapse:collapse;font-size:15px;">
         <tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">Amount Paid</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;"><strong>${total} sats</strong></td></tr>
         <tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">Status</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;"><strong style="color:#15803d;">Confirmed</strong></td></tr>
-        ${isPreorder ? `<tr><td colspan="2" style="padding:8px 0;color:#374151;">${escapeHtml(preorderShipEstimateText())}</td></tr>` : ""}
+        ${discount > 0 ? `<tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">Friend discount</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;">-${escapeHtml(discount.toLocaleString("en-US"))} sats</td></tr>` : ""}
+        <tr><td colspan="2" style="padding:8px 0;color:#374151;">${escapeHtml(SHIPS_RIGHT_AWAY_TEXT)}</td></tr>
       </table>
       <p style="margin:16px 0 4px;color:#6b7280;">Shipping to</p>
       <p style="margin:0;color:#1a1a1a;">${addressLinesHtml(order)}</p>
@@ -349,7 +378,7 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
 
     <p><strong>What's Next?</strong></p>
     <ul>
-      <li>We'll prepare your Satoshi Pet for shipping</li>
+      <li>We'll ship your Satoshi Pet right away</li>
       <li>You'll receive a shipping confirmation email with tracking info</li>
       <li>Once it arrives, visit <a href="https://satoshipet.com/setup">satoshipet.com/setup</a> to get started</li>
     </ul>
@@ -387,7 +416,7 @@ export function renderAdminOrderNotificationEmail(
         : `<h1 style="color:#15803d;margin:0 0 16px;font-size:24px;">New Satoshi Pet Order (paid)</h1>`}
       <p style="color:#6b7280;font-size:14px;margin:0 0 4px;">Order Number</p>
       <p style="font-size:28px;font-weight:bold;color:#7c3aed;margin:0;">${escapeHtml(order.order_number)}</p>
-      <p style="margin:8px 0 0;">${order.is_preorder ? "Pre-order" : "Order"}</p>
+      ${Number(order.referral_discount_sats) > 0 ? `<p style="margin:8px 0 0;">Referral order (friend discount: ${fmt(order.referral_discount_sats)} sats)</p>` : ""}
     </div>
     <div style="background:#ffffff;border-radius:12px;padding:24px;margin-bottom:16px;">
       <h2 style="color:#1a1a1a;margin:0 0 12px;font-size:18px;">Payment</h2>

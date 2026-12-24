@@ -35,10 +35,9 @@ import { validatePetOrderShipping } from '@/lib/pet-order-validation'
 import { checkInvoice, createInvoice } from '@/lib/lightning'
 import { createFakeSupabase, type FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
 import {
-  PET_DEVICE_PREORDER_PRICE_SATS,
-  PET_PREORDER_ACTIVE,
+  PET_DEVICE_LIST_PRICE_SATS,
   SHIPPING_BASE_SATS,
-  currentPetDevicePriceSats,
+  petDevicePriceSats,
 } from '@/lib/pet-order-constants'
 
 const HASH = 'a'.repeat(64)
@@ -69,7 +68,7 @@ function orderRow(overrides: Record<string, any> = {}) {
     payment_hash: HASH,
     payment_status: 'pending',
     order_status: 'pending',
-    is_preorder: true,
+    is_preorder: false,
     invoice_expires_at: new Date(now + 30 * 60_000).toISOString(),
     created_at: new Date(now - 30 * 60_000).toISOString(),
     ...overrides,
@@ -205,7 +204,7 @@ describe('reconcilePendingPetOrders (cron)', () => {
     })
 
     const summary = await reconcilePendingPetOrders(fake.adminClient, { now })
-    expect(summary).toEqual({ checked: 5, paid: 1, expired: 2, pending: 2, errors: 0 })
+    expect(summary).toEqual({ checked: 5, paid: 1, expired: 2, pending: 2, errors: 0, referralsDecided: 0 })
     expect(fake.row('pet_orders', 'paid-1')!.payment_status).toBe('paid')
     expect(fake.row('pet_orders', 'exp-1')!.payment_status).toBe('expired')
     expect(fake.row('pet_orders', 'canc-1')!.payment_status).toBe('expired')
@@ -252,7 +251,6 @@ describe('getOrderByNumber access-token gating', () => {
       orderStatus: 'pending',
       totalPriceSats: 45000,
       createdAt: expect.any(String),
-      isPreorder: true,
       city: 'Austin',
       state: 'TX',
       maskedEmail: 'b***@example.com',
@@ -354,17 +352,21 @@ describe('createPetOrder', () => {
     })
   })
 
-  it('decides price and pre-order status on the server and ignores client isPreorder', async () => {
-    const result = await createPetOrder({ ...validShipping, isPreorder: false, devicePriceSats: 1 } as any)
+  it('decides the price on the server (list price, no pre-order) and ignores client price fields', async () => {
+    const result = await createPetOrder({ ...validShipping, isPreorder: true, devicePriceSats: 1, totalPriceSats: 1 } as any)
     expect(result.success).toBe(true)
     expect(result.orderNumber).toMatch(/^SP-[A-Z2-9]{6}$/)
     expect(result.accessToken).toMatch(/^[0-9a-f]{64}$/)
 
     const row = fake.tables.pet_orders[0]
-    expect(row.is_preorder).toBe(PET_PREORDER_ACTIVE)
-    expect(row.device_price_sats).toBe(currentPetDevicePriceSats())
-    expect(row.device_price_sats).toBe(PET_DEVICE_PREORDER_PRICE_SATS)
-    expect(row.total_price_sats).toBe(PET_DEVICE_PREORDER_PRICE_SATS + SHIPPING_BASE_SATS)
+    expect(row.is_preorder).toBe(false)
+    expect(row.device_price_sats).toBe(petDevicePriceSats(false))
+    expect(row.device_price_sats).toBe(120000)
+    expect(row.device_price_sats).toBe(PET_DEVICE_LIST_PRICE_SATS)
+    expect(row.total_price_sats).toBe(PET_DEVICE_LIST_PRICE_SATS + SHIPPING_BASE_SATS)
+    expect(row.referrer_id).toBeNull()
+    expect(row.referral_discount_sats).toBe(0)
+    expect(result.discountSats).toBe(0)
     expect(row.email).toBe('buyer@example.com')
     expect(row.full_name).toBe('Alice Buyer')
     expect(row.access_token).toBe(result.accessToken)
@@ -460,7 +462,7 @@ describe('renewPetOrderInvoice', () => {
 })
 
 describe('order emails', () => {
-  it('escape user fields and include address, ship estimate and the token link', () => {
+  it('escape user fields and include address, "ships right away" and the token link', () => {
     const order = orderRow({ full_name: '<script>x</script>', address_line1: '<a href="evil">1</a>' })
     const { html } = renderOrderConfirmationEmail(order)
     expect(html).not.toContain('<script>x</script>')
@@ -468,8 +470,8 @@ describe('order emails', () => {
     expect(html).not.toContain('<a href="evil">')
     expect(html).toContain(`https://satoshipet.com/order/SP-ABC234?t=${TOKEN}`)
     expect(html).toContain('https://ganamos.earth/auth/register')
-    expect(html).toContain('pre-order')
-    expect(html).toMatch(/ship date|Estimated ship/)
+    expect(html).not.toMatch(/pre-order/i)
+    expect(html).toMatch(/ships right away/i)
     expect(html).not.toContain('#ffffff !important')
 
     const admin = renderAdminOrderNotificationEmail(order).html
@@ -477,9 +479,16 @@ describe('order emails', () => {
     expect(admin).not.toContain('<a href="evil">')
   })
 
-  it('uses order wording (no pre-order or ship estimate) when it is not a pre-order', () => {
-    const { html } = renderOrderConfirmationEmail(orderRow({ is_preorder: false }))
+  it('never says pre-order, even for an order placed during pre-orders', () => {
+    const { html } = renderOrderConfirmationEmail(orderRow({ is_preorder: true }))
     expect(html).not.toMatch(/pre-order/i)
     expect(html).not.toMatch(/ship date|Estimated ship/)
+    expect(renderAdminOrderNotificationEmail(orderRow({ is_preorder: true })).html).not.toMatch(/pre-order/i)
+  })
+
+  it('shows the friend discount on a referral order', () => {
+    const order = orderRow({ referrer_id: 'kid-1', referral_discount_sats: 10000 })
+    expect(renderOrderConfirmationEmail(order).html).toContain('-10,000 sats')
+    expect(renderAdminOrderNotificationEmail(order).html).toMatch(/Referral order/)
   })
 })

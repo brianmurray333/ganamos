@@ -43,6 +43,7 @@ interface Order {
   paid_at: string | null
   order_status: OrderStatus
   is_preorder: boolean
+  referral_discount_sats?: number | null
   created_at: string
   tracking_number?: string | null
   shipped_at?: string | null
@@ -253,7 +254,9 @@ export default function AdminOrdersPage() {
                       <tr key={order.id} className="border-b border-gray-800 hover:bg-gray-800/50 align-top">
                         <td className="p-4">
                           <p className="font-mono text-sm text-white">{order.order_number}</p>
-                          {order.is_preorder && <p className="text-xs text-gray-500">Pre-order</p>}
+                          {Number(order.referral_discount_sats) > 0 && (
+                            <p className="text-xs text-gray-500">Referral (-{Number(order.referral_discount_sats).toLocaleString()} sats)</p>
+                          )}
                         </td>
                         <td className="p-4">
                           <Badge className={`${paymentColors[order.payment_status] || ""} uppercase font-bold`}>
