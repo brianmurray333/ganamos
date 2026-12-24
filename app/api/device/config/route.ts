@@ -13,7 +13,7 @@ import { wasDeviceUnpaired } from "@/lib/device-unpairs"
 import { bestFirmwareOffer, firmwareReleasesAbove } from "@/lib/firmware"
 import { PET_ECONOMY } from "@/lib/pet-economy"
 import { listOpenJobPosts, petJobText, PET_NEW_JOB_CHARS } from "@/lib/device-jobs"
-import { currentMonthlyItem } from "@/lib/pet-shop/catalog"
+import { currentWeeklyItem } from "@/lib/pet-shop/catalog"
 import { releasedNewGames } from "@/lib/game-types"
 import { parseReferralSeen, referralStateForDevice, type ReferralNotice } from "@/lib/referrals"
 
@@ -659,8 +659,8 @@ export async function GET(request: NextRequest) {
       openJobCount: await listOpenJobPosts(supabase, device.user_id, groupIds)
         .then((posts) => posts.length)
         .catch(() => undefined),
-      // This month's new shop item (the pet sparkles Shop and shows an alert)
-      shopNew: currentMonthlyItem()?.id ?? null,
+      // This week's new shop item (the pet sparkles Shop and shows an alert)
+      shopNew: currentWeeklyItem()?.id ?? null,
       // The new games (pong, satfighter) the pet may show on its game menu,
       // from the release switch in lib/game-types.ts. The original games
       // (flappy, pickleball, satcatcher) are always on and never listed here.
