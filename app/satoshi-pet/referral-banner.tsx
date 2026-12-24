@@ -48,10 +48,10 @@ const CSS = `
 .spr-oled{width:120px;height:84px;background:#000;border-radius:10px;display:grid;place-items:center;color:#fff;box-shadow:0 0 0 3px #1F1A3D}
 .spr-pet{display:block;width:58px;height:auto;shape-rendering:crispEdges;overflow:visible}
 .spr-pet path{fill:currentColor}
-.spr-pet .f1{opacity:0;animation:spr-blink1 4.2s infinite}
-.spr-pet .f0{animation:spr-blink0 4.2s infinite}
-@keyframes spr-blink0{0%,93%,100%{opacity:1}94%,98%{opacity:0}}
-@keyframes spr-blink1{0%,93%,100%{opacity:0}94%,98%{opacity:1}}
+.spr-pet path{opacity:0}
+.spr-pet path:first-child{opacity:1}
+.spr-hop{display:grid;place-items:center;animation:spr-hop .54s ease-in-out infinite}
+@keyframes spr-hop{0%,100%{transform:translateY(0)}50%{transform:translateY(-12%)}}
 .spr-coin{width:44px;height:44px}
 .spr-name{font-family:var(--spv-arcade),"Press Start 2P",monospace;font-weight:400;font-size:10px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .spr-main{position:relative;flex:1;padding:18px 130px 18px 28px;display:flex;flex-direction:column;justify-content:center}
@@ -76,6 +76,15 @@ const CSS = `
 }
 @media (prefers-reduced-motion:reduce){.spr *,.spr *::before,.spr *::after{animation:none!important}.spr-conf{display:none}}
 `
+
+/** Seconds per frame of the pet's happy animation (the pet plays 260 ms) */
+const FRAME_S = 0.26
+
+/** Each frame shows for its slot of the cycle (offset per frame by animation-delay) */
+function frameCycleCss(n: number): string {
+  const end = (100 / n).toFixed(3)
+  return `@keyframes spr-cyc${n}{0%{opacity:1}${end}%{opacity:0}100%{opacity:0}}`
+}
 
 /** "10k" from 10000 */
 function shortSats(sats: number): string {
@@ -107,15 +116,19 @@ export function ReferralBanner({ friendName, petName, petType, wearing, discount
         <div className="spr-stub">
           <div className="spr-oled">
             {petArt ? (
-              <svg className="spr-pet" viewBox={`0 0 ${petArt.w} ${petArt.h}`} role="img" aria-label={petName ? `${petName}, ${friendName}'s pet` : `${friendName}'s pet`}>
-                <path className="f0" d={petArt.frames[0]} />
-                <path className="f1" d={petArt.frames[1]} />
-              </svg>
+              <div className="spr-hop">
+                {petArt.frames.length > 1 && <style dangerouslySetInnerHTML={{ __html: frameCycleCss(petArt.frames.length) }} />}
+                <svg className="spr-pet" viewBox={`0 0 ${petArt.w} ${petArt.h}`} role="img" aria-label={petName ? `${petName}, ${friendName}'s pet` : `${friendName}'s pet`}>
+                  {petArt.frames.map((d, i) => (
+                    <path key={i} d={d} style={petArt.frames.length > 1 ? { animation: `spr-cyc${petArt.frames.length} ${(petArt.frames.length * FRAME_S).toFixed(2)}s step-end infinite`, animationDelay: `${(-i * FRAME_S).toFixed(2)}s` } : undefined} />
+                  ))}
+                </svg>
+              </div>
             ) : (
               <img className="spr-coin" src="/satoshi-pet/v2/coin.png" alt="" width={44} height={44} />
             )}
           </div>
-          {petName && <span className="spr-name">{petName.toUpperCase()}</span>}
+          <span className="spr-name">{friendName.toUpperCase()}</span>
         </div>
         <div className="spr-main">
           <small>A rare ticket from {friendName}</small>

@@ -16,10 +16,15 @@ describe('the referral banner (Holo foil)', () => {
     expect(text).toContain('A rare ticket from Robin')
     expect(text).toContain("You're invited!")
     expect(text).toContain('10,000 sats off your SatoshiPet.')
-    expect(text).toContain('CHEWY')
+    // The stub shows the kid's name, not the pet's
+    expect(container.querySelector('.spr-name')!.textContent).toBe('ROBIN')
+    expect(text).not.toContain('CHEWY')
     expect(container.querySelector('.spr-seal')!.textContent).toBe('10ksats off')
     expect(getByRole('img', { name: "Chewy, Robin's pet" })).toBeTruthy()
-    expect(container.querySelectorAll('svg path')).toHaveLength(2)
+    // Every frame of the pet's happy animation, cycling
+    expect(container.querySelectorAll('svg path').length).toBe(petWearingArt('dog', 'cowboy').frames.length)
+    expect(container.querySelectorAll('svg path').length).toBeGreaterThan(2)
+    expect(container.querySelector('.spr-hop')).not.toBeNull()
     expect(container.querySelector('[data-wearing="cowboy"]')).not.toBeNull()
     // Motion stops for people who ask for less
     expect(container.querySelector('style')!.textContent).toMatch(/prefers-reduced-motion:reduce/)
@@ -47,12 +52,15 @@ describe('landing prices', () => {
 
   it('on a referral page: the friend price with the list price struck through, under the banner', () => {
     const { container } = render(
-      <SatoshiPetLanding {...base} price="110k" wasPrice="120k" priceNote="Your friend price: 10,000 sats off." banner={<div data-testid="b">banner</div>} />
+      <SatoshiPetLanding {...base} price="110k" wasPrice="120k" banner={<div data-testid="b">banner</div>} />
     )
     expect(container.querySelector('[data-was-price]')!.tagName).toBe('S')
     expect(container.querySelector('[data-was-price]')!.textContent).toBe('120k sats')
+    // The usual price keeps its usual look (coin, big type); the friend price is the new one
+    expect(container.querySelector('[data-was-price] img')).not.toBeNull()
+    expect(container.querySelector('[data-friend-price]')!.textContent).toContain('110k sats')
     expect(container.textContent).toContain('110k sats')
-    expect(container.textContent).toContain('Your friend price')
+    expect(container.querySelector('[data-friend-price]')!.textContent).toContain('Friend price')
     expect(container.querySelector('.spv')!.firstElementChild!.getAttribute('data-testid')).toBe('b')
   })
 })

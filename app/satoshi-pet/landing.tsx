@@ -310,8 +310,22 @@ export function SatoshiPetLanding({
           <h1 className="spv-h1" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "72px", lineHeight: "0.98", margin: "0 0 18px"}}>A pocket pet that lives <span style={{color: "#f7931a"}}>on Bitcoin.</span></h1>
           <p className="spv-lede" style={{fontSize: "21px", lineHeight: "1.5", margin: "0 0 28px"}}>Earn sats to feed your pet, play games to keep it happy, and watch your savings grow.</p>
           <div style={{display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 12px", marginBottom: "24px"}}>
-            {v.wasPrice && <s data-was-price="" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "26px", color: "#6B6680"}} aria-label={`Was ${v.wasPrice} sats`}>{v.wasPrice} sats</s>}
-            <span style={{display: "inline-flex", alignItems: "center", gap: "8px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px"}}><img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px"}} />{v.price} sats</span>
+            {v.wasPrice ? (
+              <>
+                {/* The usual price, as it always looks, crossed out; the friend price under it */}
+                <s data-was-price="" style={{position: "relative", display: "inline-flex", alignItems: "center", gap: "8px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px", textDecoration: "none"}} aria-label={`Was ${v.wasPrice} sats`}>
+                  <img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px", opacity: 0.55}} />
+                  <span style={{opacity: 0.55}}>{v.wasPrice} sats</span>
+                  <span aria-hidden="true" style={{position: "absolute", left: "-4px", right: "-4px", top: "50%", height: "5px", marginTop: "-2px", background: "#e5484d", borderRadius: "3px", transform: "rotate(-6deg)"}} />
+                </s>
+                <span data-friend-price="" style={{flexBasis: "100%", display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "6px 12px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px", color: "#15803d"}}>
+                  {v.price} sats
+                  <span style={{fontFamily: "inherit", fontSize: "15px", fontWeight: "800", color: "#fff", background: "#15803d", borderRadius: "999px", padding: "3px 12px"}}>Friend price</span>
+                </span>
+              </>
+            ) : (
+              <span style={{display: "inline-flex", alignItems: "center", gap: "8px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px"}}><img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px"}} />{v.price} sats</span>
+            )}
             {v.usd && <span style={{fontSize: "17px", fontWeight: "700", color: "#6B6680"}}>≈ ${v.usd}</span>}
             {v.priceNote && <span style={{flexBasis: "100%", fontSize: "15px", fontWeight: "700", color: "#15803d"}}>{v.priceNote}</span>}
           </div>

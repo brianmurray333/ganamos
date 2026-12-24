@@ -80,10 +80,10 @@ describe('findReferrer and the public referral', () => {
 })
 
 describe('pet art', () => {
-  it('draws two same-size frames, taller with a hat, and skips items without art', () => {
+  it('draws every frame of the happy animation at one size, taller with a hat, and skips items without art', () => {
     const plain = petWearingArt('dog', null)
     const hat = petWearingArt('dog', 'cowboy')
-    expect(hat.frames).toHaveLength(2)
+    expect(hat.frames).toHaveLength(6) // the dog's idle cycle
     expect(hat.h).toBeGreaterThan(plain.h)
     expect(petWearingArt('dog', 'ambassador')).toEqual(plain)
     expect(petWearingArt('not-a-pet', null)).toEqual(petWearingArt('cat', null))
