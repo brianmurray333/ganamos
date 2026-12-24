@@ -14,6 +14,8 @@ function getResendClient() {
 interface EmailMetadata {
   type?: EmailType
   metadata?: Record<string, any>
+  /** Extra headers, e.g. In-Reply-To / References to thread a reply */
+  headers?: Record<string, string>
 }
 
 /**
@@ -75,7 +77,8 @@ async function sendRealEmail(to: string, subject: string, html: string, options?
         from: 'Ganamos <noreply@ganamos.earth>',
         to: [to],
         subject,
-        html
+        html,
+        ...(options?.headers && Object.keys(options.headers).length ? { headers: options.headers } : {}),
       }),
       10000,
       'Resend email send'

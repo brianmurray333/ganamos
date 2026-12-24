@@ -3,6 +3,7 @@ import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 import { isRelativePath } from "@/lib/safe-redirect"
 import { normalizeReferralUsername } from "@/lib/referral-username"
+import { PREVIEW_TOKEN_HEADER } from "@/lib/post-share-link"
 
 export async function middleware(req: NextRequest) {
   const res = NextResponse.next()
@@ -236,6 +237,17 @@ export async function middleware(req: NextRequest) {
       }
       return NextResponse.redirect(new URL("/", req.url))
     }
+  }
+
+  // A private post's share link (/post/<id>?p=<token>, lib/post-share-link.ts):
+  // hand the token to the post layout's metadata, which can't read the query.
+  // The layout verifies it; a client-sent header is always replaced or dropped.
+  if (path.startsWith("/post/")) {
+    const headers = new Headers(req.headers)
+    headers.delete(PREVIEW_TOKEN_HEADER)
+    const token = req.nextUrl.searchParams.get("p")
+    if (token && /^[A-Za-z0-9_-]{22}$/.test(token)) headers.set(PREVIEW_TOKEN_HEADER, token)
+    return NextResponse.next({ request: { headers } })
   }
 
   return res

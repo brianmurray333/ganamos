@@ -23,6 +23,7 @@ export type EmailType =
   | "fix_review_reminder"
   | "job_ask"
   | "weekly_digest"
+  | "inbound_chore"
 
 export interface SentEmail {
   id: string

@@ -112,6 +112,49 @@ export async function sendSmsAlert(message: string): Promise<{ success: boolean;
 }
 
 /**
+ * Send an SMS to any number (E.164) through the same Twilio account and sender
+ * as the alerts. Used for phone verification codes. Env is read per call.
+ * With USE_MOCKS on, the message goes to the in-memory mock store instead.
+ */
+export async function sendSms(to: string, body: string): Promise<{ success: boolean; error?: string }> {
+  const accountSid = process.env.TWILIO_ACCOUNT_SID
+  const authToken = process.env.TWILIO_AUTH_TOKEN
+  const messagingServiceSid = process.env.TWILIO_MESSAGING_SERVICE_SID
+  const fromNumber = process.env.TWILIO_FROM_NUMBER
+
+  if (process.env.USE_MOCKS === 'true') {
+    const { mockTwilioStore } = await import('./mock-twilio-store')
+    mockTwilioStore.sendMessage({ accountSid: accountSid || 'ACmock', to, from: fromNumber || '+15550000000', body })
+    return { success: true }
+  }
+  if (!accountSid || !authToken || !(messagingServiceSid || fromNumber)) {
+    console.warn('[SMS] Twilio not configured - skipping SMS')
+    return { success: false, error: 'Twilio not configured' }
+  }
+  try {
+    const params: Record<string, string> = { To: to, Body: body }
+    if (messagingServiceSid) params.MessagingServiceSid = messagingServiceSid
+    else params.From = fromNumber!
+    const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams(params),
+    })
+    if (!response.ok) {
+      console.error('[SMS] Twilio API error:', response.status)
+      return { success: false, error: `Twilio API error: ${response.status}` }
+    }
+    return { success: true }
+  } catch (error) {
+    console.error('[SMS] Failed to send:', error)
+    return { success: false, error: error instanceof Error ? error.message : 'Unknown error' }
+  }
+}
+
+/**
  * Send a security event SMS alert
  */
 export async function sendSecuritySmsAlert(event: SecurityEvent): Promise<void> {
