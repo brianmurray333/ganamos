@@ -13,6 +13,7 @@ import { BottomSheet, BottomSheetContent, BottomSheetTitle, BottomSheetDescripti
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { PostCard } from "@/components/post-card"
+import { assignBigWordsColors } from "@/components/big-words-panel"
 import { useAuth } from "@/components/auth-provider"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { toast } from "@/components/ui/toast"
@@ -1105,9 +1106,18 @@ export default function GroupPage({ params }: { params: { id: string } }) {
 
             return filteredPosts.length > 0 ? (
               <div className="space-y-4">
-                {filteredPosts.map((post) => (
-                  <PostCard key={post.id} post={post} showStatusBadge />
-                ))}
+                {(() => {
+                  // Photo-less cards are colour blocks; keep neighbours different colours
+                  const blockColors = assignBigWordsColors(filteredPosts)
+                  return filteredPosts.map((post) => (
+                    <PostCard
+                      key={post.id}
+                      post={post}
+                      showStatusBadge
+                      bigWordsColorName={blockColors.get(String(post.id))}
+                    />
+                  ))
+                })()}
               </div>
             ) : (
               <div className="text-center p-8 border rounded-lg border-dashed">
