@@ -62,10 +62,20 @@ async function seedOrder(referrerId: string | null, o: {
   return { id: row.id, hash: hash.slice(0, 64) }
 }
 
+// The status guard trigger keeps a profile's status unless the change comes
+// with the service role's claims (as the app's server sends it)
+async function setStatus(userId: string, status: string) {
+  if (!/^[0-9a-f-]{36}$/.test(userId) || !/^[a-z]+$/.test(status)) throw new Error('bad test input')
+  await queryDB(`DO $$ BEGIN
+    PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+    UPDATE profiles SET status = '${status}' WHERE id = '${userId}';
+  END $$`)
+}
+
 async function seedKid(overrides: { email?: string; status?: string } = {}) {
   const id = crypto.randomUUID()
   const kid = await seedUser({ id, email: overrides.email ?? `kid-${id.slice(0, 8)}@ganamos.app`, balance: 0, petCoins: 0 })
-  if (overrides.status) await queryDB('UPDATE profiles SET status = $2 WHERE id = $1', [id, overrides.status])
+  if (overrides.status) await setStatus(id, overrides.status)
   return kid
 }
 
@@ -219,7 +229,7 @@ describe('pet_order_referral_reward', () => {
   it('no reward when the referrer is inactive at payout time, or is not a kid account', async () => {
     const kid = await seedKid()
     const order = await seedOrder(kid.id)
-    await queryDB(`UPDATE profiles SET status = 'suspended' WHERE id = $1`, [kid.id])
+    await setStatus(kid.id, 'suspended')
     expect((await reward(order.id)).data).toMatchObject({ status: 'skipped', reason: 'inactive' })
     expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
 
