@@ -1,6 +1,6 @@
 "use server"
 
-import { headers } from "next/headers"
+import { cookies, headers } from "next/headers"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { createInvoice, checkInvoice } from "@/lib/lightning"
 import { checkRateLimit } from "@/lib/rate-limiter"
@@ -8,15 +8,16 @@ import {
   SHIPPING_BASE_SATS,
   SHIPPING_AK_HI_SATS,
   VALID_US_STATES,
-  PET_PREORDER_ACTIVE,
   PET_INVOICE_EXPIRY_SECONDS,
-  currentPetDevicePriceSats,
+  REFERRAL_DISCOUNT_SATS,
+  petDevicePriceSats,
 } from "@/lib/pet-order-constants"
 import { validatePetOrderShipping, type PetOrderShippingInput } from "@/lib/pet-order-validation"
 import {
   PET_ORDER_COLUMNS,
   ORDER_NUMBER_REGEX,
   accessTokenMatches,
+  amountPaidSats,
   generateAccessToken,
   generateOrderNumber,
   hashClientIp,
@@ -26,18 +27,24 @@ import {
   markPetOrderPaid,
   syncPetOrderPayment,
 } from "@/lib/pet-orders"
+import { REFERRAL_COOKIE, findReferrer, normalizeReferralUsername } from "@/lib/referrals"
 
 // Durable (DB-backed) limits on order creation: they hold across Vercel instances.
 const MAX_ORDERS_PER_EMAIL_PER_HOUR = 5
 const MAX_ORDERS_PER_IP_PER_HOUR = 10
 
-export type CreateOrderParams = PetOrderShippingInput
+export type CreateOrderParams = PetOrderShippingInput & {
+  /** The referrer's username from a satoshipet.com/<username> link (checked here; the referral cookie is the fallback) */
+  referral?: string | null
+}
 
 interface CreateOrderResult {
   success: boolean
   orderNumber?: string
   accessToken?: string
   totalSats?: number
+  /** Sats taken off for a valid referral (0 when none) */
+  discountSats?: number
   error?: string
   fieldErrors?: Record<string, string>
 }
@@ -94,9 +101,21 @@ export async function calculateShippingCost(state: string, postalCode: string): 
   }
 }
 
+/** The referral username for this order: the one sent with it, else the referral cookie */
+function referralUsernameFor(params: CreateOrderParams): string | null {
+  const sent = normalizeReferralUsername(params?.referral)
+  if (sent) return sent
+  try {
+    return normalizeReferralUsername(cookies().get(REFERRAL_COOKIE)?.value)
+  } catch {
+    return null
+  }
+}
+
 /**
  * Create a new pet device order with Lightning invoice.
- * Price and pre-order status are decided here, never by the client.
+ * The price is decided here, never by the client: the list price, less the
+ * referral discount when the order names a valid referrer (checked here).
  */
 export async function createPetOrder(params: CreateOrderParams): Promise<CreateOrderResult> {
   try {
@@ -116,12 +135,17 @@ export async function createPetOrder(params: CreateOrderParams): Promise<CreateO
       return { success: false, error: shippingResult.error }
     }
 
-    const isPreorder = PET_PREORDER_ACTIVE
-    const devicePriceSats = currentPetDevicePriceSats()
+    const adminSupabase = adminClient()
+
+    // The referrer, checked against the database (a forged or unknown name gets no discount)
+    const referralUsername = referralUsernameFor(params)
+    const referrer = referralUsername ? await findReferrer(adminSupabase, referralUsername) : null
+    const referralDiscountSats = referrer ? REFERRAL_DISCOUNT_SATS : 0
+
+    const devicePriceSats = petDevicePriceSats(!!referrer)
     const shippingPriceSats = shippingResult.shippingSats!
     const totalPriceSats = devicePriceSats + shippingPriceSats
 
-    const adminSupabase = adminClient()
     const now = Date.now()
     const ipHash = hashClientIp(clientIp())
 
@@ -201,7 +225,9 @@ export async function createPetOrder(params: CreateOrderParams): Promise<CreateO
         invoice_expires_at: expiresAt.toISOString(),
         payment_status: 'pending',
         order_status: 'pending',
-        is_preorder: isPreorder,
+        is_preorder: false,
+        referrer_id: referrer?.id ?? null,
+        referral_discount_sats: referralDiscountSats,
       })
       .select("order_number, access_token, total_price_sats")
       .single()
@@ -216,6 +242,7 @@ export async function createPetOrder(params: CreateOrderParams): Promise<CreateO
       orderNumber: order.order_number,
       accessToken: order.access_token,
       totalSats: order.total_price_sats,
+      discountSats: referralDiscountSats,
     }
   } catch (error) {
     console.error("Unexpected error creating pet order:", error)
@@ -275,7 +302,6 @@ export interface PublicOrderView {
   orderStatus: string
   totalPriceSats: number
   createdAt: string
-  isPreorder: boolean
   city: string
   state: string
   maskedEmail: string
@@ -286,6 +312,8 @@ export interface FullOrderView extends PublicOrderView {
   fullName: string
   devicePriceSats: number
   shippingPriceSats: number
+  /** Friend discount from a referral link (0 when none) */
+  referralDiscountSats: number
   shippingAddress: {
     line1: string
     line2?: string
@@ -336,7 +364,6 @@ export async function getOrderByNumber(orderNumber: string, accessToken?: string
       orderStatus: order.order_status,
       totalPriceSats: order.total_price_sats,
       createdAt: order.created_at,
-      isPreorder: order.is_preorder === true,
       city: order.city,
       state: order.state,
       maskedEmail: maskEmail(order.email || ""),
@@ -353,6 +380,7 @@ export async function getOrderByNumber(orderNumber: string, accessToken?: string
       fullName: order.full_name,
       devicePriceSats: order.device_price_sats,
       shippingPriceSats: order.shipping_price_sats,
+      referralDiscountSats: Number(order.referral_discount_sats) || 0,
       shippingAddress: {
         line1: order.address_line1,
         line2: order.address_line2 || undefined,
@@ -414,7 +442,13 @@ export async function renewPetOrderInvoice(orderNumber: string, accessToken: str
     const inv: any = await checkInvoice(order.payment_hash)
     if (!inv.success) return { success: false, error: "Failed to check payment status. Please try again." }
     if (inv.settled === true || inv.state === "SETTLED") {
-      const result = await markPetOrderPaid(adminSupabase, order)
+      // Same underpayment rule as syncPetOrderPayment
+      const paid = amountPaidSats(inv)
+      if (paid !== null && paid < Number(order.total_price_sats)) {
+        console.error(`[pet-orders] Invoice for ${order.order_number} settled for ${paid} sats, expected ${order.total_price_sats}`)
+        return { success: false, error: "Payment amount mismatch" }
+      }
+      const result = await markPetOrderPaid(adminSupabase, order, paid)
       return result.status === "paid" ? { success: true, paid: true } : { success: false, error: "Failed to record payment" }
     }
     if (!isInvoiceDead(inv, invoiceExpiresAt(order), new Date())) {

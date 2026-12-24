@@ -1,27 +1,23 @@
 // Satoshi Pet pricing constants (in sats)
 export const PET_DEVICE_LIST_PRICE_SATS = 120000
-export const PET_DEVICE_PREORDER_PRICE_SATS = 100000
 
-// Whether new orders are pre-orders (and get pre-order pricing). Decided on the
-// server only: createPetOrder reads this, the client never sends it.
-// Set to false when pre-orders end.
-export const PET_PREORDER_ACTIVE = true
+// Referrals (satoshipet.com/<username>). A friend ordering through a kid's
+// link pays REFERRAL_DISCOUNT_SATS less; when that order is paid the kid gets
+// REFERRAL_REWARD_SATS (and as many pet coins) and the ambassador accessory.
+// The reward and the daily cap are also fixed in the SQL function
+// pet_order_referral_reward (supabase/migrations/20261224010000_referrals.sql):
+// change both together.
+export const REFERRAL_DISCOUNT_SATS = 10000
+export const REFERRAL_REWARD_SATS = 10000
+export const REFERRAL_DAILY_CAP = 20
 
-/** Device price for a new order right now (server-decided via PET_PREORDER_ACTIVE). */
-export function currentPetDevicePriceSats(): number {
-  return PET_PREORDER_ACTIVE ? PET_DEVICE_PREORDER_PRICE_SATS : PET_DEVICE_LIST_PRICE_SATS
+/** Device price for a new order: the list price, less the referral discount for a referred order. Server-decided. */
+export function petDevicePriceSats(referred: boolean): number {
+  return PET_DEVICE_LIST_PRICE_SATS - (referred ? REFERRAL_DISCOUNT_SATS : 0)
 }
 
-// Estimated ship date for pre-orders, e.g. "March 2027". Set by the owner.
-// null = no date announced yet.
-export const PREORDER_SHIP_ESTIMATE: string | null = null
-
-/** One line shown next to the price, in the order summary, the email and the order page. */
-export function preorderShipEstimateText(): string {
-  return PREORDER_SHIP_ESTIMATE
-    ? `Estimated ship: ${PREORDER_SHIP_ESTIMATE}`
-    : "Pre-order — we'll email you a ship date before it ships"
-}
+// Devices are in stock: they ship as soon as the order is paid
+export const SHIPS_RIGHT_AWAY_TEXT = "In stock: ships right away"
 
 // Flat US shipping, in sats. These are not pegged to USD: their dollar value
 // moves with the BTC price.

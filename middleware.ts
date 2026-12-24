@@ -2,6 +2,7 @@ import { createMiddlewareClient } from "@supabase/auth-helpers-nextjs"
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 import { isRelativePath } from "@/lib/safe-redirect"
+import { normalizeReferralUsername } from "@/lib/referral-username"
 
 export async function middleware(req: NextRequest) {
   const res = NextResponse.next()
@@ -102,7 +103,7 @@ export async function middleware(req: NextRequest) {
   if (isSatoshiPetDomain) {
     // The page's own data calls (same origin): leaderboard scores and the BTC
     // price. Anything else on this domain still goes to the landing page.
-    if (path === "/api/leaderboard" || path === "/api/bitcoin-price") {
+    if (path === "/api/leaderboard" || path === "/api/bitcoin-price" || path === "/api/referrals/leaderboard") {
       return res
     }
     // If at root, rewrite to /satoshi-pet
@@ -124,6 +125,13 @@ export async function middleware(req: NextRequest) {
     // Already on /satoshi-pet paths, continue normally
     if (path.startsWith("/satoshi-pet")) {
       return res
+    }
+    // A friend's referral link: satoshipet.com/<username> (reserved names
+    // above and in lib/referral-username.ts are never usernames). The page
+    // sends anything that isn't a valid referrer to the homepage.
+    const referral = /^\/[^/]+\/?$/.test(path) ? normalizeReferralUsername(path.replace(/^\/|\/$/g, "")) : null
+    if (referral) {
+      return NextResponse.rewrite(new URL(`/satoshi-pet/r/${referral}`, req.url))
     }
     // For any other path on satoshi pet domain, redirect to root
     return NextResponse.redirect(new URL("/", req.url))

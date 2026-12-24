@@ -689,3 +689,9 @@ REVOKE ALL ON FUNCTION public.ganamos_guard_member_update() FROM PUBLIC, anon, a
 
 -- Group invites are server-only (see 20261223060000).
 REVOKE ALL ON public.group_invites FROM PUBLIC, anon, authenticated;
+
+-- Referrals are server-only (see 20261224010000_referrals).
+REVOKE ALL ON public.referral_rewards FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.pet_order_referral_reward(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.referral_leaderboard(INTEGER) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.referral_normalize_email(TEXT) FROM PUBLIC, anon, authenticated;

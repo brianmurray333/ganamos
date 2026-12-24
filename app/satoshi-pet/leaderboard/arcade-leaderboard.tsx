@@ -6,6 +6,8 @@
  * the pets show) and, under it, the game playable on the pet's screen (or
  * "Coming soon" for a game without a browser version yet). On wide screens
  * the games sit three to a row. Only released games are shown (games.ts).
+ * Under them, the ambassadors: the pets whose kids' referral links sold the
+ * most Satoshi Pets (/api/referrals/leaderboard).
  */
 import { useEffect, useState } from "react"
 import Link from "next/link"
@@ -16,7 +18,7 @@ import { shownGames, type SiteGame } from "../games"
 import type { GameType } from "@/lib/game-types"
 
 type Game = GameType
-type Entry = { rank: number; petName: string; petType?: string | null; score: number }
+type Entry = { rank: number; petName: string; petType?: string | null; wearing?: string | null; score: number }
 type Board = { entries: Entry[]; plays: number } | "error"
 
 // How to play each game (and its game screen's label); a game without a
@@ -57,7 +59,38 @@ function useBoard(game: Game): Board | undefined {
   return board
 }
 
-function HighScores({ board, unit }: { board: Board | undefined; unit: string }) {
+function useReferralBoard(): Board | undefined {
+  const [board, setBoard] = useState<Board>()
+  useEffect(() => {
+    let cancelled = false
+    fetch("/api/referrals/leaderboard")
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((d) => {
+        const entries = ((d.leaderboard ?? []) as Array<{ rank: number; petName: string; petType: string | null; wearing: string | null; referrals: number }>)
+          .map((e) => ({ rank: e.rank, petName: e.petName, petType: e.petType, wearing: e.wearing, score: e.referrals }))
+        if (!cancelled) setBoard({ entries, plays: entries.reduce((s, e) => s + e.score, 0) })
+      })
+      .catch(() => {
+        if (!cancelled) setBoard("error")
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  return board
+}
+
+function HighScores({
+  board,
+  unit,
+  emptyText = "NO SCORES YET",
+  footer = (n) => `${n.toLocaleString()} ${n === 1 ? "GAME" : "GAMES"} PLAYED`,
+}: {
+  board: Board | undefined
+  unit: string
+  emptyText?: string
+  footer?: (n: number) => string
+}) {
   return (
     <div className="arcade-panel relative mx-auto w-full max-w-md rounded-sm border-4 border-double border-[#F7931A]/70 bg-black px-4 py-5 sm:px-6">
       <p className="text-center text-[11px] text-[#3bd9ff] sm:text-xs">TOP 10 PETS</p>
@@ -89,7 +122,7 @@ function HighScores({ board, unit }: { board: Board | undefined; unit: string })
               >
                 <span>{ORDINAL[e.rank - 1] ?? e.rank}</span>
                 <span className="flex min-w-0 items-center gap-2">
-                  <PetAvatar petType={e.petType} size={16} />
+                  <PetAvatar petType={e.petType} wearing={e.wearing} size={16} />
                   <span className="truncate" title={e.petName}>
                     {e.petName.toUpperCase()}
                   </span>
@@ -110,13 +143,13 @@ function HighScores({ board, unit }: { board: Board | undefined; unit: string })
           </p>
         ) : board.entries.length === 0 ? (
           <p className="absolute inset-0 grid place-content-center text-center text-[10px] leading-6 text-white/70">
-            NO SCORES YET
+            {emptyText}
             <span className="arcade-blink text-[#ffe23b]">BE THE FIRST!</span>
           </p>
         ) : null}
       </div>
       <p className="mt-5 text-center text-[9px] text-white/40" aria-hidden={!(board && board !== "error" && board.plays > 0)}>
-        {board && board !== "error" && board.plays > 0 ? `${board.plays.toLocaleString()} ${board.plays === 1 ? "GAME" : "GAMES"} PLAYED` : "\u00a0"}
+        {board && board !== "error" && board.plays > 0 ? footer(board.plays) : "\u00a0"}
       </p>
     </div>
   )
@@ -182,6 +215,38 @@ function GameSection({ g, i, fontClass }: { g: ArcadeGame; i: number; fontClass:
   )
 }
 
+/** The referral leaderboard: pets whose kids brought the most friends */
+function AmbassadorSection({ fontClass }: { fontClass: string }) {
+  const board = useReferralBoard()
+  return (
+    <section
+      data-referral-board=""
+      aria-labelledby="ambassadors-title"
+      className="mx-auto max-w-3xl scroll-mt-16 border-t border-dashed border-white/10 px-4 py-14 sm:py-20"
+    >
+      <p className={`${fontClass} text-center text-[10px] text-white/40`}>BONUS ROUND</p>
+      <h2
+        id="ambassadors-title"
+        className={`${fontClass} mt-3 text-center text-xl text-[#3bd9ff] sm:text-2xl`}
+        style={{ textShadow: "0 0 14px rgba(59,217,255,.5)" }}
+      >
+        AMBASSADORS
+      </h2>
+      <p className="mt-4 text-center text-sm text-white/60">
+        Pets whose kids brought the most friends to Satoshi Pet. Share your link, earn sats and the ambassador medal.
+      </p>
+      <div className={`${fontClass} mt-6`}>
+        <HighScores
+          board={board}
+          unit="FRIENDS"
+          emptyText="NO AMBASSADORS YET"
+          footer={(n) => `${n.toLocaleString()} ${n === 1 ? "PET" : "PETS"} SHARED`}
+        />
+      </div>
+    </section>
+  )
+}
+
 export function ArcadeLeaderboard({ fontClass, homeHref }: { fontClass: string; homeHref: string }) {
   const home = homeHref
   const GAMES: ArcadeGame[] = shownGames().map((g) => ({ ...g, ...HOW[g.id] }))
@@ -227,6 +292,8 @@ export function ArcadeLeaderboard({ fontClass, homeHref }: { fontClass: string; 
           {GAMES.map((g, i) => <GameSection key={g.id} g={g} i={i} fontClass={fontClass} />)}
         </div>
 
+
+        <AmbassadorSection fontClass={fontClass} />
 
         <footer className="border-t border-white/10 px-4 py-10 text-center text-sm text-white/50">
           <Link href={home} className="hover:text-white hover:underline">

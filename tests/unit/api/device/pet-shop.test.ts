@@ -163,6 +163,45 @@ describe('pet shop device routes', () => {
   })
 })
 
+describe('the ambassador medal (granted for referrals, never sold)', () => {
+  it('is in the catalog but never for sale, and not in the shop list', async () => {
+    const item = getShopItem('ambassador')!
+    expect(item).toMatchObject({ id: 'ambassador', exclusive: true, price: 0 })
+    expect(isForSale(item)).toBe(false)
+    for (const month of ['2026-12', '2027-06', '2030-01']) {
+      expect(shopItemsForSale(new Date(`${month}-15T12:00:00Z`)).map((i) => i.id)).not.toContain('ambassador')
+    }
+    setup()
+    const { body } = await json(await GET(req('/api/device/shop')))
+    expect(body.items.map((i: any) => i.id)).not.toContain('ambassador')
+  })
+
+  it("can't be bought, whatever price or purchase id is sent", async () => {
+    setup({ coins: 1_000_000 })
+    for (const body of [
+      { itemId: 'ambassador', purchaseId: uuid(1) },
+      { itemId: 'ambassador', purchaseId: uuid(2), price: 0 },
+      { itemId: 'ambassador', purchaseId: uuid(3), price: 99999 },
+    ]) {
+      const { status } = await buy(body)
+      expect(status).toBe(403)
+    }
+    expect(buyCalls).toHaveLength(0)
+    expect(db.tables.pet_shop_purchases).toHaveLength(0)
+    expect(db.tables.profiles[0].pet_coins).toBe(1_000_000)
+  })
+
+  it('is wearable once granted, and is what the pet reports wearing', async () => {
+    setup()
+    expect((await wear({ itemId: 'ambassador' })).status).toBe(403) // not owned yet
+    db.tables.pet_shop_purchases.push({ id: 'g1', user_id: KID, item_id: 'ambassador', client_purchase_id: uuid(9), price: 0 })
+    const { status, body } = await wear({ itemId: 'ambassador' })
+    expect(status).toBe(200)
+    expect(body).toMatchObject({ wearing: 'ambassador' })
+    expect(body.owned).toContain('ambassador')
+  })
+})
+
 describe('shop catalog months', () => {
   it('sells a monthly item for 6 months from its month, newest first, then the five starters', () => {
     const at = (d: string) => new Date(d)

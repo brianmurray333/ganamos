@@ -46,7 +46,7 @@ const games = (c: HTMLElement, sel: string, attr: string) => [...c.querySelector
 const landing = () =>
   render(
     <SatoshiPetLanding
-      onOrder={() => {}} orderWord="Order" price="$1" listPrice="$2" savePct="50%" preorder={false} usd={null} faqs={[]}
+      onOrder={() => {}} orderWord="Order" price="$1" usd={null} faqs={[]}
       firmwareHref="#" stlHref="#" signupHref="#" connectHref="#" leaderboardHref="#"
     />
   )
@@ -74,7 +74,7 @@ describe('the leaderboard page', () => {
     expect(games(container, 'section[id]', 'id')).toEqual(['flappy', 'satcatcher', 'pickleball'])
     expect(container.querySelector('a[href="#pong"], a[href="#satfighter"]')).toBeNull()
     expect(container.textContent).not.toMatch(/PONG|SAT FIGHTER/)
-    await waitFor(() => expect(fetched).toHaveLength(3))
+    await waitFor(() => expect(fetched.filter((u) => u.startsWith('/api/leaderboard'))).toHaveLength(3))
     expect(fetched.some((u) => /pong|satfighter/.test(u))).toBe(false)
   })
 
@@ -97,7 +97,7 @@ describe('the homepage high scores', () => {
     expect(screen.getAllByRole('button', { name: /^Play / }).map((b) => b.getAttribute('aria-label'))).toEqual([
       'Play Flappy Pet', 'Play Sat Catcher', 'Play Pickleball',
     ])
-    await waitFor(() => expect(fetched).toHaveLength(3))
+    await waitFor(() => expect(fetched.filter((u) => u.startsWith('/api/leaderboard'))).toHaveLength(3))
   })
 
   it('with more than three released: one scrolling row, Coming soon for the new games', async () => {

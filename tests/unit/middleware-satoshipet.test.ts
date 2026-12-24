@@ -48,4 +48,22 @@ describe('middleware on satoshipet.com', () => {
     expect(res.status).toBe(307)
     expect(new URL(res.headers.get('location')!).pathname).toBe('/satoshi-pet/leaderboard')
   })
+
+  it('serves a referral link at /<username> (lower-cased) and lets the page reach the referral leaderboard', async () => {
+    for (const [path, user] of [['/kiddo', 'kiddo'], ['/KidDo', 'kiddo'], ['/kid_do-2/', 'kid_do-2']]) {
+      const res = await middleware(req(`https://satoshipet.com${path}`))
+      expect(res.headers.get('location')).toBeNull()
+      expect(res.headers.get('x-middleware-rewrite')).toContain(`/satoshi-pet/r/${user}`)
+    }
+    const api = await middleware(req('https://satoshipet.com/api/referrals/leaderboard'))
+    expect(api.headers.get('x-middleware-rewrite')).toBeNull()
+    expect(api.headers.get('location')).toBeNull()
+  })
+
+  it('never reads reserved paths or deeper paths as usernames', async () => {
+    for (const path of ['/wallet', '/admin', '/api', '/order', '/pet', '/ambassador', '/kiddo/extra', '/a.b']) {
+      const res = await middleware(req(`https://satoshipet.com${path}`))
+      expect(res.headers.get('x-middleware-rewrite') ?? '').not.toContain('/satoshi-pet/r/')
+    }
+  })
 })

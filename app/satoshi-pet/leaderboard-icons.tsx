@@ -151,11 +151,14 @@ export function GameIcon({
 /** A pet's kind as a small icon, or a paw when it isn't known (decorative) */
 export function PetAvatar({
   petType,
+  wearing,
   size = 16,
   className,
   style,
 }: {
   petType: string | null | undefined
+  /** The shop item the pet wears (kept on the element for styling; the icon itself is the kind only) */
+  wearing?: string | null
   size?: number
   className?: string
   style?: CSSProperties
@@ -166,6 +169,7 @@ export function PetAvatar({
       aria-hidden="true"
       className={className}
       data-pet-avatar={known ? petType : "unknown"}
+      data-wearing={wearing ?? undefined}
       style={{ display: "inline-flex", flex: "none", width: size, height: size, ...style }}
     >
       {known ? (

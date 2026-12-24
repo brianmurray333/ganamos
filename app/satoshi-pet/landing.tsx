@@ -120,9 +120,9 @@ export function SatoshiPetLanding({
   onOrder,
   orderWord,
   price,
-  listPrice,
-  savePct,
-  preorder,
+  wasPrice,
+  priceNote,
+  banner,
   usd,
   faqs,
   firmwareHref,
@@ -134,9 +134,12 @@ export function SatoshiPetLanding({
   onOrder: () => void
   orderWord: string
   price: string
-  listPrice: string
-  savePct: string
-  preorder: boolean
+  /** The list price, struck through, when `price` is a friend (referral) price */
+  wasPrice?: string
+  /** A line under the price (the friend discount) */
+  priceNote?: string
+  /** Shown above everything (the referral banner) */
+  banner?: React.ReactNode
   usd: string | null
   faqs: { q: string; a: string }[]
   firmwareHref: string
@@ -225,7 +228,7 @@ export function SatoshiPetLanding({
 
   const v: any = {
     order: (e: React.MouseEvent) => { e.preventDefault(); onOrder() },
-    orderWord, price, listPrice, savePct, preorder, usd, faqs,
+    orderWord, price, wasPrice, priceNote, usd, faqs,
     firmwareHref, stlHref, signupHref, connectHref, leaderboardHref,
     scoreBoards: shown.length <= 3 ? (
       <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: "20px"}}>
@@ -274,6 +277,7 @@ export function SatoshiPetLanding({
 
   return (
     <div className="spv">
+      {banner}
       <div style={{fontFamily: "var(--spv-nunito), Nunito, system-ui, sans-serif", color: "#1F1A3D", background: "#FFF7E8", width: "100%"}}>
 
       <header ref={headerRef} style={{position: "relative", maxWidth: "1200px", margin: "0 auto", padding: "20px 24px", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "16px"}}>
@@ -306,15 +310,16 @@ export function SatoshiPetLanding({
           <h1 className="spv-h1" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "72px", lineHeight: "0.98", margin: "0 0 18px"}}>A pocket pet that lives <span style={{color: "#f7931a"}}>on Bitcoin.</span></h1>
           <p className="spv-lede" style={{fontSize: "21px", lineHeight: "1.5", margin: "0 0 28px"}}>Earn sats to feed your pet, play games to keep it happy, and watch your savings grow.</p>
           <div style={{display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 12px", marginBottom: "24px"}}>
+            {v.wasPrice && <s data-was-price="" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "26px", color: "#6B6680"}} aria-label={`Was ${v.wasPrice} sats`}>{v.wasPrice} sats</s>}
             <span style={{display: "inline-flex", alignItems: "center", gap: "8px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px"}}><img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px"}} />{v.price} sats</span>
             {v.usd && <span style={{fontSize: "17px", fontWeight: "700", color: "#6B6680"}}>≈ ${v.usd}</span>}
-            {v.preorder && <span style={{flexBasis: "100%", fontSize: "15px", fontWeight: "700", color: "#a35400"}}>Save {v.savePct}% with pre-order pricing.</span>}
+            {v.priceNote && <span style={{flexBasis: "100%", fontSize: "15px", fontWeight: "700", color: "#15803d"}}>{v.priceNote}</span>}
           </div>
           <div className="spv-hero-ctas" style={{display: "flex", flexWrap: "wrap", gap: "12px"}}>
             <a href="#order" onClick={v.order} style={{background: "#f7931a", color: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px"}}>{v.orderWord} now</a>
             <a href="#diy" style={{background: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px", boxShadow: "inset 0 0 0 3px #1F1A3D"}}>Build your own</a>
           </div>
-          <p style={{margin: "16px 0 0", fontSize: "15px", color: "#6B6680"}}>Pay with Bitcoin Lightning · Ships within the US</p>
+          <p style={{margin: "16px 0 0", fontSize: "15px", color: "#6B6680"}}>Pay with Bitcoin Lightning · In stock, ships right away within the US</p>
         </div>
 
         <div className="spv-art" style={{flex: "1 1 520px", minWidth: "0", position: "relative", height: "470px"}} role="img" aria-label="Three SatoshiPets in a cluster, the big gold one on a keyring switching between a smile and +500 sats, with pop-up alerts: new job, sats earned, new high score and hungry">
@@ -606,7 +611,7 @@ export function SatoshiPetLanding({
       <section style={{background: "#f7931a", padding: "64px 24px 40px", textAlign: "center", color: "#fff"}}>
         <img className="sp-coin" src="/satoshi-pet/v2/coin.png" alt="" width={72} height={72} style={{width: "72px", height: "72px", display: "block", margin: "0 auto 14px"}} />
         <h2 className="spv-h2" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "52px", lineHeight: "1.02", margin: "0 0 12px"}}>Ready to make Bitcoin fun?</h2>
-        <p style={{fontSize: "19px", margin: "0 auto 26px", maxWidth: "32em"}}>Pre-order your Satoshi Pet today and start teaching the next generation about Bitcoin through play.</p>
+        <p style={{fontSize: "19px", margin: "0 auto 26px", maxWidth: "32em"}}>Order your Satoshi Pet today and start teaching the next generation about Bitcoin through play.</p>
         <a href="#order" onClick={v.order} style={{display: "inline-block", background: "#1F1A3D", color: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "20px", padding: "18px 36px", borderRadius: "999px"}}>{v.orderWord} now</a>
         <p style={{margin: "44px 0 0", fontSize: "14px"}}>© 2026 SatoshiPet · A product by Ganamos</p>
       </section>

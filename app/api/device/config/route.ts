@@ -15,6 +15,7 @@ import { PET_ECONOMY } from "@/lib/pet-economy"
 import { listOpenJobPosts, petJobText, PET_NEW_JOB_CHARS } from "@/lib/device-jobs"
 import { currentMonthlyItem } from "@/lib/pet-shop/catalog"
 import { releasedNewGames } from "@/lib/game-types"
+import { parseReferralSeen, referralStateForDevice, type ReferralNotice } from "@/lib/referrals"
 
 // Force dynamic rendering and disable caching
 export const dynamic = 'force-dynamic'
@@ -329,6 +330,8 @@ export async function GET(request: NextRequest) {
             kind = "game" // the game already showed it
           } else if (memo.startsWith("Refund for")) {
             kind = "refund"
+          } else if (memo.startsWith("Referral reward")) {
+            kind = "referral" // also announced by the `referral` notice below
           }
           return { amount: Number(t.amount) || 0, kind, title: title.slice(0, 40), at: t.created_at }
         })
@@ -590,6 +593,28 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // Referrals (lib/referrals.ts): the kid's count of friends who bought a
+    // pet through their link (drawn on the ambassador medal), and a notice
+    // for rewards the pet hasn't shown yet. The pet sends X-Referral-Seen:
+    // <count> once it has shown one; rewards up to that count then stop
+    // being sent, so each buzzes once. Shape (firmware contract):
+    //   referralCount: 3                       always (0 without referrals)
+    //   referral: { amount: 20000,             sats = pet coins, all unseen rewards
+    //               new: 2,                    how many unseen rewards that is
+    //               count: 3,                  total referrals; echo as X-Referral-Seen
+    //               at: "2026-12-24T10:00:00Z" } only while unseen, newest reward time
+    // The same rewards also appear in `credits` with kind "referral"; a pet
+    // that shows the referral notice can skip those.
+    let referralCount = 0
+    let referralNotice: ReferralNotice | null = null
+    try {
+      const r = await referralStateForDevice(supabase, device.user_id, parseReferralSeen(request.headers.get("x-referral-seen")))
+      referralCount = r.count
+      referralNotice = r.notice
+    } catch (error) {
+      console.warn("[Device Config] Could not load referrals:", error)
+    }
+
     // Build config object - only include rejection fields if there's an actual rejection
     const config: Record<string, any> = {
       deviceId: device.id,
@@ -640,6 +665,8 @@ export async function GET(request: NextRequest) {
       // from the release switch in lib/game-types.ts. The original games
       // (flappy, pickleball, satcatcher) are always on and never listed here.
       releasedGames: releasedNewGames(),
+      referralCount,
+      ...(referralNotice ? { referral: referralNotice } : {}),
     }
     
     // Always send rejection fields - empty strings when no rejection to clear Arduino's cached state

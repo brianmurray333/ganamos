@@ -1,0 +1,270 @@
+/**
+ * Satoshi Pet referrals: satoshipet.com/<username> (server-only).
+ *
+ * A referrer is a managed kid account (an @ganamos.app login, created by a
+ * parent) that is active. A friend ordering through the link pays
+ * REFERRAL_DISCOUNT_SATS less (createPetOrder decides, never the browser).
+ * When the order is paid, pet_order_referral_reward (SQL, service role only)
+ * decides once whether the kid is rewarded: see
+ * supabase/migrations/20261224010000_referrals.sql for the rules.
+ *
+ * Nothing here returns ids, emails or balances to a browser: the public shape
+ * is PublicReferral (first name and the pet) and the leaderboard entries.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js"
+import { getWornItem } from "@/lib/pet-shop/device"
+import { getShopItem } from "@/lib/pet-shop/catalog"
+import { REFERRAL_DISCOUNT_SATS } from "@/lib/pet-order-constants"
+import type { PublicReferral } from "@/lib/referral-types"
+import { petWearingArt } from "@/lib/pet-shop/pet-art"
+import { normalizeReferralUsername } from "@/lib/referral-username"
+
+export { RESERVED_REFERRAL_NAMES, normalizeReferralUsername } from "@/lib/referral-username"
+
+export type { PublicReferral } from "@/lib/referral-types"
+
+/** The referral cookie: the referrer's username, so the discount survives moving around the site */
+export const REFERRAL_COOKIE = "sp_ref"
+export const REFERRAL_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 3600
+
+/** A managed kid account: an @ganamos.app login nobody signs into with a password */
+export function isManagedKidEmail(email: unknown): boolean {
+  return typeof email === "string" && email.trim().toLowerCase().endsWith("@ganamos.app")
+}
+
+/** "Sam" from "Sam Lopez": the first word only, short and printable */
+export function referralFirstName(name: unknown): string {
+  const first = String(name ?? "")
+    .replace(/[\u0000-\u001f\u007f<>]/g, "")
+    .trim()
+    .split(/\s+/)[0] ?? ""
+  return first.slice(0, 20) || "Your friend"
+}
+
+export interface Referrer {
+  /** Server-side only: never send to a browser */
+  id: string
+  username: string
+  friendName: string
+  petName: string | null
+  petType: string | null
+  wearing: string | null
+}
+
+/**
+ * The referrer behind a username, or null when it isn't one: no such
+ * profile, not active, or not a managed kid account. All three look the same
+ * to the caller.
+ */
+export async function findReferrer(supabase: SupabaseClient, rawUsername: unknown): Promise<Referrer | null> {
+  const username = normalizeReferralUsername(rawUsername)
+  if (!username) return null
+  const { data: profile, error } = await supabase
+    .from("profiles")
+    .select("id, name, email, status, username")
+    .eq("username", username)
+    .maybeSingle()
+  if (error || !profile) return null
+  const p = profile as { id: string; name: string | null; email: string | null; status: string | null; username: string }
+  if ((p.status ?? "active") !== "active" || !isManagedKidEmail(p.email)) return null
+
+  const { data: devices } = await supabase
+    .from("devices")
+    .select("pet_name, pet_type, created_at")
+    .eq("user_id", p.id)
+    .eq("status", "paired")
+    .order("created_at", { ascending: false })
+    .limit(1)
+  const pet = (devices as Array<{ pet_name: string | null; pet_type: string | null }> | null)?.[0]
+  return {
+    id: p.id,
+    username,
+    friendName: referralFirstName(p.name),
+    petName: pet?.pet_name ? String(pet.pet_name).slice(0, 24) : null,
+    petType: pet?.pet_type ?? null,
+    wearing: pet ? await getWornItem(supabase, p.id) : null,
+  }
+}
+
+/** What a browser may see about a referrer */
+export function publicReferral(r: Referrer): PublicReferral {
+  return {
+    username: r.username,
+    friendName: r.friendName,
+    petName: r.petName,
+    petType: r.petType,
+    wearing: r.wearing,
+    petArt: r.petType ? petWearingArt(r.petType, r.wearing) : null,
+    discountSats: REFERRAL_DISCOUNT_SATS,
+  }
+}
+
+export type ReferralRewardResult = {
+  ok: boolean
+  status?: "rewarded" | "skipped" | "held"
+  reason?: string
+  repeat?: boolean
+  amount?: number
+  referral_number?: number
+}
+
+/**
+ * Decide the referral reward for a paid order (idempotent: the database keeps
+ * one decision per order). Never throws: a failure here must not undo or
+ * hide a recorded payment; the reconcile cron retries undecided orders.
+ */
+export async function payReferralReward(
+  supabase: any,
+  order: { id: string; order_number?: string; referrer_id?: string | null }
+): Promise<ReferralRewardResult | null> {
+  if (!order?.referrer_id) return null
+  try {
+    const { data, error } = await supabase.rpc("pet_order_referral_reward", { p_order_id: order.id })
+    if (error || !data) {
+      console.error(`[referrals] Reward failed for ${order.order_number}:`, error)
+      return null
+    }
+    const result = data as ReferralRewardResult
+    if (result.status === "held") {
+      // Needs a person: over the daily cap, or no recorded amount
+      console.error(`[referrals] ALERT: reward held for ${order.order_number} (${result.reason}); review referral_rewards`)
+    } else if (result.status === "rewarded" && !result.repeat) {
+      console.log(`[referrals] Rewarded the referrer of ${order.order_number} (referral #${result.referral_number})`)
+    } else if (result.status === "skipped" && !result.repeat) {
+      console.warn(`[referrals] No reward for ${order.order_number}: ${result.reason}`)
+    }
+    return result
+  } catch (e) {
+    console.error(`[referrals] Reward error for ${order.order_number}:`, e)
+    return null
+  }
+}
+
+/**
+ * Cron: paid, referred orders from the last `withinDays` days with no
+ * decision yet (the reward call failed after the payment was recorded) get
+ * one now. Cancelled orders are left alone.
+ */
+export async function sweepReferralRewards(
+  supabase: any,
+  options: { now?: Date; withinDays?: number; limit?: number } = {}
+): Promise<{ checked: number; decided: number }> {
+  const now = options.now ?? new Date()
+  const since = new Date(now.getTime() - (options.withinDays ?? 7) * 24 * 3600_000).toISOString()
+  const { data: orders, error } = await supabase
+    .from("pet_orders")
+    .select("id, order_number, referrer_id")
+    .eq("payment_status", "paid")
+    .neq("order_status", "cancelled")
+    .not("referrer_id", "is", null)
+    .gte("paid_at", since)
+    .limit(options.limit ?? 100)
+  if (error || !orders?.length) return { checked: 0, decided: 0 }
+  const ids = (orders as Array<{ id: string }>).map((o) => o.id)
+  const { data: decided } = await supabase.from("referral_rewards").select("order_id").in("order_id", ids)
+  const done = new Set(((decided as Array<{ order_id: string }> | null) ?? []).map((r) => r.order_id))
+  let count = 0
+  for (const o of orders as Array<{ id: string; order_number: string; referrer_id: string }>) {
+    if (done.has(o.id)) continue
+    const r = await payReferralReward(supabase, o)
+    if (r?.ok && r.status) count++
+  }
+  return { checked: orders.length, decided: count }
+}
+
+/* ------------------------------ device notice ------------------------------ */
+
+/** How long an unseen referral notice waits for the pet */
+export const REFERRAL_NOTICE_MAX_AGE_MS = 7 * 24 * 3600 * 1000
+
+export interface ReferralNotice {
+  /** Sats (= pet coins) from the referrals not shown yet */
+  amount: number
+  /** How many referrals that is (usually 1) */
+  new: number
+  /** The kid's total successful referrals: the pet sends it back as X-Referral-Seen once shown */
+  count: number
+  /** When the newest one was rewarded (ISO) */
+  at: string
+}
+
+/** The pet's "I showed up to referral N" header: a positive integer, or null */
+export function parseReferralSeen(header: string | null | undefined): number | null {
+  if (!header || !/^\d{1,7}$/.test(header.trim())) return null
+  const n = Number(header.trim())
+  return n > 0 ? n : null
+}
+
+/**
+ * For the config sync: the kid's referral count (drawn on the ambassador
+ * accessory) and the notice to show, if any. A pet that sends X-Referral-Seen
+ * marks every reward up to that number seen, so each one buzzes once.
+ */
+export async function referralStateForDevice(
+  supabase: any,
+  userId: string,
+  seen: number | null,
+  now: Date = new Date()
+): Promise<{ count: number; notice: ReferralNotice | null }> {
+  if (seen) {
+    await supabase
+      .from("referral_rewards")
+      .update({ notice_seen_at: now.toISOString() })
+      .eq("referrer_id", userId)
+      .eq("status", "rewarded")
+      .is("notice_seen_at", null)
+      .lte("referral_number", seen)
+  }
+  const { count } = await supabase
+    .from("referral_rewards")
+    .select("id", { count: "exact", head: true })
+    .eq("referrer_id", userId)
+    .eq("status", "rewarded")
+  const since = new Date(now.getTime() - REFERRAL_NOTICE_MAX_AGE_MS).toISOString()
+  const { data: unseen } = await supabase
+    .from("referral_rewards")
+    .select("amount_sats, referral_number, created_at")
+    .eq("referrer_id", userId)
+    .eq("status", "rewarded")
+    .is("notice_seen_at", null)
+    .gte("created_at", since)
+    .order("referral_number", { ascending: true })
+    .limit(50)
+  const rows = (unseen as Array<{ amount_sats: number; referral_number: number; created_at: string }> | null) ?? []
+  const total = Number(count) || 0
+  if (!rows.length) return { count: total, notice: null }
+  const newest = rows[rows.length - 1]
+  return {
+    count: Math.max(total, newest.referral_number),
+    notice: {
+      amount: rows.reduce((s, r) => s + (Number(r.amount_sats) || 0), 0),
+      new: rows.length,
+      count: Math.max(total, newest.referral_number),
+      at: newest.created_at,
+    },
+  }
+}
+
+/* -------------------------------- leaderboard ------------------------------- */
+
+export interface ReferralLeaderboardEntry {
+  rank: number
+  petName: string
+  petType: string | null
+  wearing: string | null
+  referrals: number
+}
+
+/** Top referrers by successful referrals: the pet and the count only */
+export async function referralLeaderboard(supabase: any, limit = 10): Promise<ReferralLeaderboardEntry[]> {
+  const { data, error } = await supabase.rpc("referral_leaderboard", { p_limit: limit })
+  if (error) throw new Error(`referral leaderboard: ${error.message}`)
+  return ((data as Array<{ pet_name: string | null; pet_type: string | null; wearing: string | null; referrals: number }> | null) ?? [])
+    .map((r, i) => ({
+      rank: i + 1,
+      petName: r.pet_name ? String(r.pet_name).slice(0, 24) : "Anonymous Pet",
+      petType: r.pet_type ?? null,
+      wearing: getShopItem(r.wearing) ? r.wearing : null,
+      referrals: Number(r.referrals) || 0,
+    }))
+}

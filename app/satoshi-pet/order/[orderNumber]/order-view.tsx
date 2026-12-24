@@ -13,7 +13,7 @@ import {
   type FullOrderView,
   type PublicOrderView,
 } from "@/app/actions/pet-order-actions"
-import { GANAMOS_SIGNUP_FOR_PET_URL, preorderShipEstimateText, SUPPORT_EMAIL } from "@/lib/pet-order-constants"
+import { GANAMOS_SIGNUP_FOR_PET_URL, SHIPS_RIGHT_AWAY_TEXT, SUPPORT_EMAIL } from "@/lib/pet-order-constants"
 
 const POLL_INTERVAL_MS = 4000
 
@@ -136,9 +136,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
           </h1>
           <p className="text-[#3d3760]">
             {isPaid
-              ? order.isPreorder
-                ? "Thank you for your pre-order! We're excited to ship your Satoshi Pet."
-                : "Thank you for your order! We're excited to ship your Satoshi Pet."
+              ? "Thank you for your order! We're shipping your Satoshi Pet right away."
               : canPay
                 ? "Pay the Lightning invoice below to confirm your order."
                 : "This order hasn't been paid yet."}
@@ -189,12 +187,16 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
                 <dt className="text-sm text-[#6B6680] mb-1">Email</dt>
                 <dd className="font-semibold break-all">{full ? full.email : order.maskedEmail}</dd>
               </div>
-              {order.isPreorder && (
-                <div className="sm:col-span-2">
-                  <dt className="text-sm text-[#6B6680] mb-1">Shipping date</dt>
-                  <dd className="font-semibold">{preorderShipEstimateText()}</dd>
+              {full && full.referralDiscountSats > 0 && (
+                <div>
+                  <dt className="text-sm text-[#6B6680] mb-1">Friend discount</dt>
+                  <dd className="font-semibold">-{full.referralDiscountSats.toLocaleString()} sats</dd>
                 </div>
               )}
+              <div className="sm:col-span-2">
+                <dt className="text-sm text-[#6B6680] mb-1">Shipping</dt>
+                <dd className="font-semibold">{SHIPS_RIGHT_AWAY_TEXT}</dd>
+              </div>
               {full?.trackingNumber && (
                 <div className="sm:col-span-2">
                   <dt className="text-sm text-[#6B6680] mb-1">Tracking number</dt>
