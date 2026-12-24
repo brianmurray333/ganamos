@@ -49,7 +49,7 @@ async function seedOrder(referrerId: string | null, o: {
        device_price_sats, shipping_price_sats, total_price_sats, payment_hash, payment_status, order_status,
        paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats)
      VALUES ($1, $2, 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', $3, 12000, $4, $5, $6, $7,
-       CASE WHEN $6 = 'paid' THEN NOW() END, FALSE, $8, $9, $10)
+       CASE WHEN $6::text = 'paid' THEN NOW() END, FALSE, $8, $9, $10)
      RETURNING id`,
     [
       orderNumber(), o.email ?? 'friend@example.com', total - 12000, total, hash.slice(0, 64),

@@ -151,25 +151,35 @@ export async function sweepReferralRewards(
 ): Promise<{ checked: number; decided: number }> {
   const now = options.now ?? new Date()
   const since = new Date(now.getTime() - (options.withinDays ?? 7) * 24 * 3600_000).toISOString()
-  const { data: orders, error } = await supabase
-    .from("pet_orders")
-    .select("id, order_number, referrer_id")
-    .eq("payment_status", "paid")
-    .neq("order_status", "cancelled")
-    .not("referrer_id", "is", null)
-    .gte("paid_at", since)
-    .limit(options.limit ?? 100)
-  if (error || !orders?.length) return { checked: 0, decided: 0 }
-  const ids = (orders as Array<{ id: string }>).map((o) => o.id)
-  const { data: decided } = await supabase.from("referral_rewards").select("order_id").in("order_id", ids)
-  const done = new Set(((decided as Array<{ order_id: string }> | null) ?? []).map((r) => r.order_id))
+  // Page through every qualifying order (decided ones are skipped), so a batch
+  // of already-decided orders can't hide an undecided one behind a limit
+  const pageSize = options.limit ?? 100
+  let checked = 0
   let count = 0
-  for (const o of orders as Array<{ id: string; order_number: string; referrer_id: string }>) {
-    if (done.has(o.id)) continue
-    const r = await payReferralReward(supabase, o)
-    if (r?.ok && r.status) count++
+  for (let page = 0; page < 50; page++) {
+    const { data: orders, error } = await supabase
+      .from("pet_orders")
+      .select("id, order_number, referrer_id")
+      .eq("payment_status", "paid")
+      .neq("order_status", "cancelled")
+      .not("referrer_id", "is", null)
+      .gte("paid_at", since)
+      .order("paid_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(page * pageSize, page * pageSize + pageSize - 1)
+    if (error || !orders?.length) break
+    checked += orders.length
+    const ids = (orders as Array<{ id: string }>).map((o) => o.id)
+    const { data: decided } = await supabase.from("referral_rewards").select("order_id").in("order_id", ids)
+    const done = new Set(((decided as Array<{ order_id: string }> | null) ?? []).map((r) => r.order_id))
+    for (const o of orders as Array<{ id: string; order_number: string; referrer_id: string }>) {
+      if (done.has(o.id)) continue
+      const r = await payReferralReward(supabase, o)
+      if (r?.ok && r.status) count++
+    }
+    if (orders.length < pageSize) break
   }
-  return { checked: orders.length, decided: count }
+  return { checked, decided: count }
 }
 
 /* ------------------------------ device notice ------------------------------ */
@@ -239,7 +249,9 @@ export async function referralStateForDevice(
     notice: {
       amount: rows.reduce((s, r) => s + (Number(r.amount_sats) || 0), 0),
       new: rows.length,
-      count: Math.max(total, newest.referral_number),
+      // What the pet acknowledges: only up to the last reward this notice
+      // includes, so rewards past the first 50 are still shown later
+      count: newest.referral_number,
       at: newest.created_at,
     },
   }
