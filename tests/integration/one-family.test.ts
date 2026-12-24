@@ -97,6 +97,37 @@ describe('one family per person', () => {
     expect(await groupExists(famA)).toBe(true)
     expect(await familiesOf(otherParent.id)).toEqual([famA])
     expect(await familiesOf(otherKid.id)).toEqual([famA])
+
+    // A's creator rights pass to the parent still there
+    const owner = await queryOne<{ created_by: string }>('SELECT created_by FROM groups WHERE id = $1', [famA])
+    expect(owner!.created_by).toBe(otherParent.id)
+    const { data: stillAdmin, error } = await getAuthenticatedClient(parentA.id).rpc('ganamos_is_group_admin', {
+      p_group_id: famA,
+    })
+    expect(error).toBeNull()
+    expect(stillAdmin).toBe(false)
+  })
+
+  it('a family with no parent left to take over is wound up when its creator moves', async () => {
+    const parentA = await seedUser()
+    const famA = await ensureFamily(parentA.id)
+    // Only someone else's kid left behind
+    const otherParent = await seedUser()
+    const otherKid = await seedUser()
+    await seedConnectedAccount(otherParent.id, otherKid.id)
+    await queryDB(`INSERT INTO group_members (group_id, user_id, role, status) VALUES ($1, $2, 'member', 'approved')`, [
+      famA,
+      otherKid.id,
+    ])
+    const parentB = await seedUser()
+    const famB = await ensureFamily(parentB.id)
+
+    await queryDB(`INSERT INTO group_members (group_id, user_id, role, status) VALUES ($1, $2, 'admin', 'approved')`, [
+      famB,
+      parentA.id,
+    ])
+    expect(await groupExists(famA)).toBe(false)
+    expect(await familiesOf(otherKid.id)).toEqual([])
   })
 
   it('a kid cannot be approved into a second family', async () => {

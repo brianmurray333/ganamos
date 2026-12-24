@@ -6,8 +6,10 @@
 --
 -- - A parent approved into a family moves there: they leave the family they
 --   were in, taking the kids they created (their direct links, via_family
---   null) with them. A family left with nobody in it is deleted, unless
---   something still points at it.
+--   null) with them. If they created the family they leave and others stay,
+--   it passes to a parent still in it (with no parent left, it's wound up).
+--   A family left with nobody in it is deleted, unless something still
+--   points at it.
 -- - A kid can't be approved into a second family; kids move only with the
 --   parent who created them.
 --
@@ -24,6 +26,7 @@ DECLARE
   v_others UUID[];
   v_other UUID;
   v_kid UUID;
+  v_heir UUID;
 BEGIN
   IF NEW.status IS DISTINCT FROM 'approved' THEN
     RETURN NEW;
@@ -71,6 +74,29 @@ BEGIN
     END LOOP;
 
     DELETE FROM group_members WHERE group_id = v_other AND user_id = NEW.user_id;
+
+    -- Leaving takes the creator's rights with them (the creator always counts
+    -- as an admin): the family passes to a parent still in it, an admin first.
+    -- With no parent left to take it over, the family is wound up.
+    IF EXISTS (SELECT 1 FROM groups WHERE id = v_other AND created_by = NEW.user_id) THEN
+      SELECT gm.user_id INTO v_heir
+      FROM group_members gm
+      WHERE gm.group_id = v_other AND gm.status = 'approved'
+        AND NOT EXISTS (SELECT 1 FROM connected_accounts c
+                        WHERE c.connected_user_id = gm.user_id AND c.via_family IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM groups o
+                        WHERE o.created_by = gm.user_id AND o.kind = 'family' AND o.id <> v_other)
+      ORDER BY (gm.role = 'admin') DESC, gm.created_at, gm.user_id
+      LIMIT 1;
+
+      IF v_heir IS NOT NULL THEN
+        UPDATE groups SET created_by = v_heir, updated_at = NOW() WHERE id = v_other;
+        UPDATE group_members SET role = 'admin', updated_at = NOW()
+        WHERE group_id = v_other AND user_id = v_heir AND role <> 'admin';
+      ELSE
+        DELETE FROM group_members WHERE group_id = v_other;
+      END IF;
+    END IF;
 
     -- A family nobody is left in goes too, unless something still points at it
     IF NOT EXISTS (SELECT 1 FROM group_members WHERE group_id = v_other)
