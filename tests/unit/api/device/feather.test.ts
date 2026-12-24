@@ -26,7 +26,7 @@ let db: FakeSupabase
 function setup(tables: Record<string, any[]> = {}) {
   db = createFakeSupabase({
     devices: [
-      { id: DEVICE, user_id: KID, status: 'paired', pet_name: 'Skippy', pet_type: 'cat', pairing_code: 'LINK-x', coins: 0, game_secret_hash: hashGameSecret(SECRET) },
+      { id: DEVICE, user_id: KID, status: 'paired', pet_name: 'Biscuit', pet_type: 'cat', pairing_code: 'LINK-x', coins: 0, game_secret_hash: hashGameSecret(SECRET) },
     ],
     profiles: [{ id: KID, name: 'Ava', balance: 1000, pet_coins: 10, updated_at: '2026-12-01T00:00:00Z', status: 'active' }],
     device_unpairs: [],
