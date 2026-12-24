@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { listOpenJobPosts, JOBS_SHOWN } from '@/lib/device-jobs'
+import { listOpenJobPosts, petJobText, JOBS_SHOWN, PET_JOB_CARD_CHARS } from '@/lib/device-jobs'
 import { createFakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
 
 const KID = 'kid-1'
@@ -28,5 +28,25 @@ describe('listOpenJobPosts (the jobs list and the menu count)', () => {
   it(`shows at most ${JOBS_SHOWN}`, async () => {
     const db = createFakeSupabase({ posts: Array.from({ length: 15 }, (_, i) => post(`p${i}`, { assigned_to: KID })), groups: [] }).install()
     expect(await listOpenJobPosts(db.adminClient as any, KID, [])).toHaveLength(JOBS_SHOWN)
+  })
+})
+
+describe('petJobText (what the pet shows for a job)', () => {
+  const description = 'Clean the kids bathroom including spraying down countertops, sinks and taking down laundry'
+
+  it('is the whole description, not the title cut at 50 characters', () => {
+    expect(petJobText({ title: description.slice(0, 50), description }, PET_JOB_CARD_CHARS)).toBe(description)
+  })
+
+  it('keeps a title of its own, and puts line breaks on one line', () => {
+    expect(petJobText({ title: 'Pothole', description: 'Big hole on Main St' }, 140)).toBe('Pothole')
+    expect(petJobText({ title: null, description: 'Rake\n\nthe leaves' }, 140)).toBe('Rake the leaves')
+  })
+
+  it('cuts one past the limit after a whole word', () => {
+    const text = petJobText({ title: null, description }, 60)
+    expect(text).toBe('Clean the kids bathroom including spraying down..')
+    for (let max = 5; max < 95; max++) expect(petJobText({ title: null, description }, max).length).toBeLessThanOrEqual(max)
+    expect(petJobText({ title: null, description: 'x'.repeat(200) }, 140)).toHaveLength(140)
   })
 })

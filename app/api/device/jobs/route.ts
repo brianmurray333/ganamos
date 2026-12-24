@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter"
-import { approvedGroupIds, listOpenJobPosts } from "@/lib/device-jobs"
+import { approvedGroupIds, listOpenJobPosts, petJobText, PET_JOB_CARD_CHARS } from "@/lib/device-jobs"
 import { getDeviceIdFromRequest, maskDeviceId } from "@/lib/device-identity"
 import { getAskParents } from "@/lib/job-asks"
 
@@ -65,7 +65,7 @@ export async function GET(request: NextRequest) {
     // Transform posts to jobs format for device
     const jobs = limitedPosts.map(post => ({
       id: post.id,
-      title: post.title,
+      title: petJobText(post, PET_JOB_CARD_CHARS),
       reward: post.reward,
       location: post.location || "",
       createdAt: post.created_at,

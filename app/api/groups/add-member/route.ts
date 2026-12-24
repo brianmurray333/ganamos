@@ -9,10 +9,11 @@ import {
   isUuid,
   json,
   ownKidIds,
-  regularGroup,
+  groupById,
   toPeople,
   type GroupRow,
 } from "@/lib/group-add"
+import { notifyGroupJoined } from "@/lib/group-joined"
 import { isActiveProfileStatus } from "@/lib/connected-account-access"
 
 export const dynamic = "force-dynamic"
@@ -25,6 +26,8 @@ export const revalidate = 0
  * GET    ?groupId=          → { suggestions, invited }: the caller's family
  *                             and own kids, and the group's open invites
  * GET    ?groupId=&q=       → { results }: people by username (at most 10)
+ *                             For a family: parents only (nobody's kids), and
+ *                             suggestions are the open invites
  * POST   { groupId, userId } → { state }: "added" for the caller's own kid,
  *                             "invited" for anyone else (they join when they
  *                             accept), or where they already stand
@@ -57,7 +60,7 @@ async function groupAdmin(
   const who = await adultCaller(request, asParam, limits)
   if (who.error) return { error: who.error }
   if (!isUuid(groupId)) return { error: json({ error: "Invalid request" }, 400) }
-  const group = await regularGroup(who.db, groupId)
+  const group = await groupById(who.db, groupId)
   // Same answer for a missing group and one the caller doesn't run
   if (!group || !(await isApprovedAdmin(who.db, groupId, who.userId))) {
     return { error: json({ error: "Not allowed" }, 403) }
@@ -82,7 +85,9 @@ export async function GET(request: Request) {
     const { db, userId, group } = admin
     if (hasQuery && !q) return json({ error: "Invalid search" }, 400)
 
-    const kids = await ownKidIds(db, userId)
+    // A family adds parents here, never kids
+    const isFamily = group.kind === "family"
+    const kids = isFamily ? new Set<string>() : await ownKidIds(db, userId)
 
     if (q) {
       // ilike wildcards in the text are literal
@@ -98,7 +103,7 @@ export async function GET(request: Request) {
     const { data: mine } = await db.from("group_members").select("group_id").eq("user_id", userId).eq("status", "approved")
     const myGroupIds = ((mine || []) as Array<{ group_id: string }>).map((r) => r.group_id)
     let familyIds: string[] = []
-    if (myGroupIds.length) {
+    if (!isFamily && myGroupIds.length) {
       const { data: fams } = await db.from("groups").select("id").in("id", myGroupIds).eq("kind", "family")
       const famIds = ((fams || []) as Array<{ id: string }>).map((f) => f.id)
       if (famIds.length) {
@@ -120,7 +125,8 @@ export async function GET(request: Request) {
     if (!people) return json({ error: "Something went wrong" }, 500)
 
     const byName = (a: { name: string | null }, b: { name: string | null }) => (a.name || "").localeCompare(b.name || "")
-    const wanted = new Set(ids)
+    // A family's own members are already on its sheet: show who's been invited
+    const wanted = new Set(isFamily ? invitedIds : ids)
     const suggestions = people
       .filter((p) => wanted.has(p.id))
       .sort((a, b) => (a.kid === b.kid ? byName(a, b) : a.kid ? 1 : -1))
@@ -154,7 +160,7 @@ export async function POST(request: Request) {
     if (linksError) return json({ error: "Something went wrong" }, 500)
     const parents = ((links || []) as Array<{ primary_user_id: string }>).map((l) => l.primary_user_id)
     const isChild = parents.length > 0
-    if (isChild && !parents.includes(callerId)) return json({ error: "Not allowed" }, 403)
+    if (isChild && (group.kind === "family" || !parents.includes(callerId))) return json({ error: "Not allowed" }, 403)
 
     const { data: existing } = await db
       .from("group_members")
@@ -179,6 +185,7 @@ export async function POST(request: Request) {
         timestamp: now,
         metadata: { group_name: group.name, status: "approved" },
       })
+      await notifyGroupJoined(db, { group, memberId: targetId, actorId: callerId, now })
       return json({ state: "added" })
     }
 
@@ -210,7 +217,7 @@ export async function POST(request: Request) {
       related_id: group.id,
       related_table: "groups",
       timestamp: now,
-      metadata: { group_name: group.name, inviter_name: inviterName },
+      metadata: { group_name: group.name, inviter_name: inviterName, family: group.kind === "family" },
     })
     if (activityError) console.error("[groups/add-member] activity failed:", activityError)
 
@@ -223,6 +230,7 @@ export async function POST(request: Request) {
           inviterName,
           groupName: group.name,
           groupId: group.id,
+          family: group.kind === "family",
         })
       } catch (e) {
         console.error("[groups/add-member] email failed:", e)

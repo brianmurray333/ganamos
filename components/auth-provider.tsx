@@ -418,8 +418,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         console.log('Bulk profile fetch results:', profiles, profilesError)
         
         if (profilesError) {
+          // Keep what's showing: this also runs on every return to the app, and
+          // a dropped connection must not empty the family
           console.error('Error fetching profiles:', profilesError)
-          setConnectedAccounts([])
           return
         }
         
@@ -437,10 +438,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           )
         
         console.log('Final extracted profiles:', accounts)
-        setConnectedAccounts(accounts)
+        // Nothing new: keep the same list, so nothing redraws
+        setConnectedAccounts((prev) => (JSON.stringify(prev) === JSON.stringify(accounts) ? prev : accounts))
       } else {
         console.log('No connected accounts found')
-        setConnectedAccounts([])
+        setConnectedAccounts((prev) => (prev.length === 0 ? prev : []))
       }
     } catch (error) {
       console.error('fetchConnectedAccounts catch:', error)

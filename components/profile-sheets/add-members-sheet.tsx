@@ -5,10 +5,13 @@
  * (one tap each), then a username search. Their own kids are added straight
  * away; anyone else gets an invite and joins when they accept. The rules live
  * on the server (app/api/groups/add-member); this only shows its answers.
+ * Also a family's Parents > Add (family): the same search, adults only.
+ * The one exception: tapping Add shows "Added" at once, and is undone if the
+ * server says no. An invite shows a spinner until it's really sent.
  */
 
 import { useEffect, useRef, useState } from "react"
-import { Search, Share2 } from "lucide-react"
+import { Check, Loader2, Search, Share2 } from "lucide-react"
 import { BottomSheet, BottomSheetContent } from "@/components/ui/bottom-sheet"
 import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/toast"
@@ -33,6 +36,7 @@ export function AddMembersSheet({
   groupId,
   onShareLink,
   onChanged,
+  family = false,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -41,12 +45,21 @@ export function AddMembersSheet({
   onShareLink: () => void
   /** Someone was added or invited: the group sheet should reload */
   onChanged: () => void
+  /** The group is a family: this finds another parent for it */
+  family?: boolean
 }) {
   const [suggestions, setSuggestions] = useState<AddPerson[] | null>(null)
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<AddPerson[] | null>(null)
   const [searching, setSearching] = useState(false)
-  const [busyId, setBusyId] = useState<string | null>(null)
+  // What changed since the lists loaded, by person: wins over a list's own state
+  const [changed, setChanged] = useState<Record<string, AddPerson["state"]>>({})
+  // Requests under way. Each row has its own, so several can be tapped in a row
+  const [sending, setSending] = useState<ReadonlySet<string>>(new Set())
+  const inFlight = useRef(new Set<string>())
+  const needsReload = useRef(false)
+  // Read out by screen readers; the button that was tapped goes away
+  const [announcement, setAnnouncement] = useState("")
   const searchSeq = useRef(0)
 
   useEffect(() => {
@@ -54,6 +67,8 @@ export function AddMembersSheet({
     setQuery("")
     setResults(null)
     setSuggestions(null)
+    setChanged({})
+    setAnnouncement("")
     let cancelled = false
     fetch(`/api/groups/add-member?groupId=${encodeURIComponent(groupId)}`)
       .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
@@ -89,14 +104,12 @@ export function AddMembersSheet({
     return () => clearTimeout(t)
   }, [q, groupId])
 
-  const setState = (id: string, state: AddPerson["state"]) => {
-    const update = (list: AddPerson[] | null) => list?.map((p) => (p.id === id ? { ...p, state } : p)) ?? null
-    setSuggestions(update)
-    setResults(update)
-  }
-
   const add = async (p: AddPerson) => {
-    setBusyId(p.id)
+    // A ref, so a double tap can't send twice before the row re-renders
+    if (inFlight.current.has(p.id)) return
+    inFlight.current.add(p.id)
+    setSending(new Set(inFlight.current))
+    const name = p.name || p.username || "them"
     try {
       const r = await fetch("/api/groups/add-member", {
         method: "POST",
@@ -105,13 +118,62 @@ export function AddMembersSheet({
       })
       const d = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(d.error)
-      setState(p.id, d.state)
-      onChanged()
+      const state = d.state as NonNullable<AddPerson["state"]>
+      setChanged((c) => ({ ...c, [p.id]: state }))
+      setAnnouncement(`${name}: ${STATE_LABEL[state]}`)
+      needsReload.current = true
     } catch (e: any) {
-      toast.error("Couldn't add", { description: e?.message })
+      toast.error(`Couldn't ${p.kid ? "add" : "invite"} ${name}`, { description: e?.message })
     } finally {
-      setBusyId(null)
+      inFlight.current.delete(p.id)
+      setSending(new Set(inFlight.current))
+      // Once for a run of taps, not once each
+      if (inFlight.current.size === 0 && needsReload.current) {
+        needsReload.current = false
+        onChanged()
+      }
     }
+  }
+
+  const trailing = (p: AddPerson) => {
+    const busy = sending.has(p.id)
+    const state = changed[p.id] ?? p.state ?? (busy && p.kid ? "added" : null)
+    if (state) {
+      return (
+        <span
+          className={cn(
+            "flex h-9 shrink-0 items-center gap-1.5 text-sm font-medium",
+            state === "added" ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {state === "added" && (
+            <Check
+              className="h-5 w-5 text-green-600 duration-200 animate-in zoom-in-50 motion-reduce:animate-none dark:text-green-500"
+              strokeWidth={3}
+              aria-hidden="true"
+            />
+          )}
+          {STATE_LABEL[state]}
+        </span>
+      )
+    }
+    return (
+      <button
+        type="button"
+        disabled={busy}
+        aria-busy={busy || undefined}
+        onClick={() => add(p)}
+        aria-label={`${p.kid ? "Add" : "Invite"} ${p.name || p.username}`}
+        className={cn(
+          "relative h-9 shrink-0 rounded-full px-4 text-sm font-semibold transition active:scale-95 motion-reduce:active:scale-100",
+          p.kid ? "bg-primary text-primary-foreground" : "bg-muted text-foreground",
+        )}
+      >
+        {/* Hidden, not removed, so the button keeps its width */}
+        <span className={cn(busy && "invisible")}>{p.kid ? "Add" : "Invite"}</span>
+        {busy && <Loader2 className="absolute inset-0 m-auto h-4 w-4 animate-spin" aria-hidden="true" />}
+      </button>
+    )
   }
 
   const row = (p: AddPerson) => (
@@ -120,24 +182,7 @@ export function AddMembersSheet({
       leading={<PersonAvatar name={p.name || p.username} url={p.avatarUrl} />}
       title={p.name || p.username}
       subtitle={p.username ? `@${p.username}` : undefined}
-      trailing={
-        p.state ? (
-          <span className="shrink-0 text-sm text-muted-foreground">{STATE_LABEL[p.state]}</span>
-        ) : (
-          <button
-            type="button"
-            disabled={busyId !== null}
-            onClick={() => add(p)}
-            aria-label={`${p.kid ? "Add" : "Invite"} ${p.name || p.username}`}
-            className={cn(
-              "h-9 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors disabled:opacity-60",
-              p.kid ? "bg-primary text-primary-foreground" : "bg-muted text-foreground",
-            )}
-          >
-            {p.kid ? "Add" : "Invite"}
-          </button>
-        )
-      }
+      trailing={trailing(p)}
     />
   )
 
@@ -148,9 +193,12 @@ export function AddMembersSheet({
       <BottomSheetContent
         onDismiss={() => onOpenChange(false)}
         className="h-[calc(var(--sheet-vh,100dvh)*0.88)]"
-        header={<SheetHeader title="Add people" />}
+        header={<SheetHeader title={family ? "Add a parent" : "Add people"} />}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-phi-3 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
+          <p role="status" className="sr-only">
+            {announcement}
+          </p>
           <div className="relative shrink-0">
             <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -166,7 +214,13 @@ export function AddMembersSheet({
             />
           </div>
 
-          {q.length < 2 && suggestions && suggestions.length > 0 && <SectionTitle title="Family" />}
+          {family && q.length < 2 && (
+            <p className="shrink-0 text-phi-sm text-muted-foreground">
+              When they accept, you&apos;ll both be parents to all the kids in the family, with full access to their accounts.
+            </p>
+          )}
+
+          {q.length < 2 && suggestions && suggestions.length > 0 && <SectionTitle title={family ? "Invited" : "Family"} />}
 
           {list === null || (q.length >= 2 && searching && !results) ? (
             <div className="flex justify-center py-phi-4">

@@ -13,6 +13,9 @@ import { CameraCapture } from "@/components/camera-capture" // CORRECTED IMPORT
 import { getCurrentLocation } from "@/lib/mock-location"
 import { formatSatsValue } from "@/lib/utils"
 import { BitcoinLogo } from "@/components/bitcoin-logo"
+import { notifyPostGone } from "@/lib/feed-events"
+import { JobTextPanel } from "@/components/job-text-panel"
+import { jobHeading } from "@/lib/job-heading"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Textarea } from "@/components/ui/textarea"
@@ -1125,6 +1128,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           // The updateBalance call above should handle the UI part.
 
           window.dispatchEvent(new Event("storage")) // To sync across tabs/components if needed
+          if (post) notifyPostGone(post.id)
           router.push("/")
           // Show toast after navigation to prevent race condition
           setTimeout(() => {
@@ -1153,6 +1157,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
             console.error("Error submitting fix for review:", result.error)
             throw new Error(result.error || "Failed to submit fix for review.")
           }
+          notifyPostGone(post.id)
 
           const nowIso = new Date().toISOString()
           setPost((prevPost) =>
@@ -1633,6 +1638,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
       const result = await closeIssueAction(post.id, effectiveUserId, selectedFixerUsername)
       
       if (result.success) {
+        notifyPostGone(post.id)
         toast.success("Issue Closed", {
           description: `Reward sent to @${selectedFixerUsername}`,
         })
@@ -1673,6 +1679,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
       const result = await deletePostAction(post.id, effectiveUserId)
       
       if (result.success) {
+        notifyPostGone(post.id)
         // Refresh profile to update balance in UI
         await refreshProfile()
         toast.success("Post Deleted", {
@@ -2190,6 +2197,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                   }
                   const result = await closeIssueAction(post.id, effectiveUserId, fixer.username)
                   if (result.success) {
+                    notifyPostGone(post.id)
                     refreshPendingReviews()
         toast.success("Fix Approved!", {
                       description: `${formatSatsValue(post.reward || 0)} sent to @${fixer.username}`,
@@ -2435,12 +2443,12 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                   <span className="sr-only">Close</span>
                 </Button>
               </div>
-              {/* Description text in place of image */}
-              <div className="p-5 bg-gray-100 dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
-                <p className="text-gray-900 dark:text-white text-lg leading-relaxed" style={{ overflowWrap: 'anywhere' }}>
-                  {renderTextWithLinks(post.title)}
-                </p>
-              </div>
+              {/* The words in place of an image, all of them (the title stops at 50 characters) */}
+              <JobTextPanel
+                full
+                text={post.description || post.title}
+                className="rounded-2xl border border-gray-100 dark:border-gray-700/50"
+              />
             </div>
           ) : (
             <div 
@@ -2488,7 +2496,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
           <div className="mb-8 flex items-start justify-between gap-4">
             <div className="flex-1 min-w-0">
               {!(post.has_image === false && !post.imageUrl && !post.image_url) && (
-                <h2 className="text-xl font-bold mb-1" style={{ overflowWrap: 'anywhere' }}>{renderTextWithLinks(post.title)}</h2>
+                <h2 className="text-xl font-bold mb-1 whitespace-pre-line" style={{ overflowWrap: 'anywhere' }}>{renderTextWithLinks(jobHeading(post))}</h2>
               )}
               <div className="flex flex-col gap-1">
               {/* First line: Status, Time ago, and Creator */}

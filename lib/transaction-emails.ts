@@ -551,17 +551,19 @@ export async function sendGroupInviteEmail(params: {
   inviterName: string
   groupName: string
   groupId: string
+  /** A family: they'd join as a parent */
+  family?: boolean
 }) {
-  const { toEmail, inviteeName, inviterName, groupName, groupId } = params
+  const { toEmail, inviteeName, inviterName, groupName, groupId, family } = params
   const inviter = (inviterName || 'Someone').trim().split(' ')[0] || 'Someone'
   const line = `${inviter} invited you to ${groupName}`
 
   const html = renderEmail({
-    title: 'Group invite',
+    title: family ? 'Family invite' : 'Group invite',
     preheader: line,
     greeting: escapeHtml((inviteeName || '').trim().split(' ')[0] || 'there'),
-    paragraphs: [`<strong>${escapeHtml(inviter)}</strong> invited you to <strong>${escapeHtml(groupName)}</strong>.`],
-    button: { label: 'Join', href: `${EMAIL_BASE_URL}/profile?sheet=groups` },
+    paragraphs: [`<strong>${escapeHtml(inviter)}</strong> invited you to <strong>${escapeHtml(groupName)}</strong>${family ? ' as a parent' : ''}.`],
+    button: { label: 'Join', href: `${EMAIL_BASE_URL}/profile?sheet=${family ? 'family' : 'groups'}` },
   })
 
   return await sendEmail(toEmail, line, html, {

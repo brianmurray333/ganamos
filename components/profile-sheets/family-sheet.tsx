@@ -29,6 +29,8 @@ import { QUIET_DEFAULT, hourLabel } from "@/lib/quiet-hours"
 import { ActivityIcon } from "@/components/activity-feed"
 import { cn, formatSatsValue, formatShortAgo } from "@/lib/utils"
 import { kidRemovalBlocker, kidRemovalLines, kidRemovedToast, type KidRemovalPreviewView } from "@/lib/remove-kid-text"
+import { AddMembersSheet } from "./add-members-sheet"
+import { InvitesSection } from "./invites-section"
 import { SheetHeader } from "./sheet-header"
 import { ActionRow, BalanceSats, ListBlock, ListRow, PersonAvatar, SectionTitle, SheetTabs } from "./sheet-list"
 
@@ -113,6 +115,7 @@ export function FamilySheet({
   const [removalError, setRemovalError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
+  const [addParentOpen, setAddParentOpen] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -137,7 +140,8 @@ export function FamilySheet({
   const parentRows = useAnimatedList(parents, (m) => m.id)
   const kidRows = useAnimatedList(kids, (m) => m.id)
 
-  const addParent = async () => {
+  // For someone not on Ganamos yet: they ask to join, and a parent approves
+  const shareLink = async () => {
     if (!family?.inviteCode) return
     const url = `https://www.ganamos.earth/groups/join/${family.inviteCode}`
     try {
@@ -332,7 +336,7 @@ export function FamilySheet({
   const membersTab = family && (
     <>
       <section className="space-y-phi-2">
-        <SectionTitle title="Parents" addLabel="Add a parent" onAdd={family.isAdmin ? addParent : undefined} />
+        <SectionTitle title="Parents" addLabel="Add a parent" onAdd={family.isAdmin ? () => setAddParentOpen(true) : undefined} />
         <ListBlock>
           {parentRows.map((r) => row(r.item, r.state))}
           {family.pending.map((p) => (
@@ -525,7 +529,7 @@ export function FamilySheet({
 
       {family.isAdmin && (
         <ListBlock>
-          <ActionRow icon={<Share2 className="h-5 w-5" />} label="Share invite link" onClick={addParent} />
+          <ActionRow icon={<Share2 className="h-5 w-5" />} label="Share invite link" onClick={shareLink} />
         </ListBlock>
       )}
     </>
@@ -581,6 +585,18 @@ export function FamilySheet({
             </div>
           )}
           <div className="flex min-h-0 flex-1 flex-col gap-phi-5 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
+            {/* Another parent invited you (kids don't answer invites) */}
+            {!viewingAs && (
+              <InvitesSection
+                open={open}
+                familyOnly
+                onJoined={() => {
+                  setReloadKey((k) => k + 1)
+                  void fetchConnectedAccounts?.()
+                }}
+              />
+            )}
+
             {state === "loading" && (
               <div className="space-y-phi-3">
                 <Skeleton className="h-11 w-full rounded-full" />
@@ -601,6 +617,17 @@ export function FamilySheet({
           </div>
         </BottomSheetContent>
       </BottomSheet>
+
+      {family?.isAdmin && (
+        <AddMembersSheet
+          family
+          open={open && addParentOpen}
+          onOpenChange={setAddParentOpen}
+          groupId={family.id}
+          onShareLink={shareLink}
+          onChanged={() => setReloadKey((k) => k + 1)}
+        />
+      )}
 
       {/* One person's card */}
       <BottomSheet open={!!selected} onOpenChange={(o) => !busy && !o && setSelected(null)}>

@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from "@/lib/uuid"
-import { adultCaller, approveMembership, isApprovedAdmin, isUuid, json, regularGroup } from "@/lib/group-add"
+import { notifyGroupJoined } from "@/lib/group-joined"
+import { adultCaller, approveMembership, isApprovedAdmin, groupById as findGroup, isUuid, joinRole, json } from "@/lib/group-add"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -7,8 +8,8 @@ export const revalidate = 0
 /**
  * The signed-in user's group invites (sent from Members > Add).
  *
- * GET                           → { invites: [{ groupId, groupName, inviterName, inviterAvatarUrl, createdAt }] }
- * POST { groupId, action }      → action "accept" makes them a member,
+ * GET                           → { invites: [{ groupId, groupName, family, inviterName, inviterAvatarUrl, createdAt }] }
+ * POST { groupId, action }      → action "accept" makes them a member (of a family: a parent),
  *                                 "decline" drops the invite
  *
  * SECURITY: only the invitee, as themselves, answers their own invite; the
@@ -69,7 +70,7 @@ export async function GET(request: Request) {
     // can't crowd out live ones
     const isLive = (i: InviteRow) => {
       const g = groupById.get(i.group_id)
-      return !!g && g.kind !== "family" && adminKeys.has(`${i.group_id}:${i.invited_by}`) && !memberOf.has(i.group_id)
+      return !!g && adminKeys.has(`${i.group_id}:${i.invited_by}`) && !memberOf.has(i.group_id)
     }
     const live = invites.filter(isLive).slice(0, MAX_SHOWN)
     const obsolete = invites.filter((i) => !isLive(i)).map((i) => i.id)
@@ -81,6 +82,7 @@ export async function GET(request: Request) {
       invites: live.map((i) => ({
         groupId: i.group_id,
         groupName: groupById.get(i.group_id)!.name,
+        family: groupById.get(i.group_id)!.kind === "family",
         inviterName: inviterById.get(i.invited_by)?.name ?? null,
         inviterAvatarUrl: inviterById.get(i.invited_by)?.avatar_url ?? null,
         createdAt: i.created_at,
@@ -118,14 +120,14 @@ export async function POST(request: Request) {
       return json({ state: "declined" })
     }
 
-    const group = await regularGroup(db, groupId)
+    const group = await findGroup(db, groupId)
     if (!group || !(await isApprovedAdmin(db, groupId, (invite as InviteRow).invited_by))) {
       await dropInvite()
       return json({ error: "This invite has expired" }, 410)
     }
 
     const now = new Date().toISOString()
-    if (!(await approveMembership(db, groupId, userId, now))) return json({ error: "Something went wrong" }, 500)
+    if (!(await approveMembership(db, groupId, userId, now, joinRole(group)))) return json({ error: "Something went wrong" }, 500)
     await dropInvite()
     await db.from("activities").insert({
       id: uuidv4(),
@@ -134,8 +136,9 @@ export async function POST(request: Request) {
       related_id: groupId,
       related_table: "groups",
       timestamp: now,
-      metadata: { group_name: group.name, status: "approved" },
+      metadata: { group_name: group.name, status: "approved", family: group.kind === "family" },
     })
+    await notifyGroupJoined(db, { group, memberId: userId, actorId: userId, now })
     return json({ state: "added", groupId, groupName: group.name })
   } catch (error) {
     console.error("[groups/invites] POST error:", error)

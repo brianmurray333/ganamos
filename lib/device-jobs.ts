@@ -6,8 +6,23 @@
  * number on the menu always matches the list.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { jobHeading } from "@/lib/job-heading"
 
 export const JOBS_SHOWN = 10
+
+/** A job card on the pet scrolls, up to 12 lines; anything past those would vanish. 120 characters always fit */
+export const PET_JOB_CARD_CHARS = 120
+/** "New job" on the pet: up to 4 lines; the pet ends it with ".." itself if it's still too long */
+export const PET_NEW_JOB_CHARS = 90
+
+/** A job's whole text for the pet, on one line. Only one past `max` is cut, after a whole word. */
+export function petJobText(post: { title?: string | null; description?: string | null }, max: number): string {
+  const text = jobHeading(post).replace(/\s+/g, " ")
+  if (text.length <= max) return text
+  const cut = text.slice(0, max - 1)   // room for the ".." after dropping the last space
+  const space = cut.lastIndexOf(" ")
+  return (space > 0 ? cut.slice(0, space) : cut.slice(0, max - 2)).replace(/[\s,.;:]+$/, "") + ".."
+}
 
 const JOB_COLUMNS = `
   id,

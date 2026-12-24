@@ -161,6 +161,11 @@ export async function POST(request: Request) {
       }
     }
 
+    // Put the kid in the family now, which links them to the other parent too.
+    // Otherwise that waits until this parent next opens their profile.
+    const { error: familyError } = await supabase.rpc("ganamos_ensure_family")
+    if (familyError) console.error("Couldn't add the child to the family yet:", familyError)
+
     // Get the full profile to return
     const { data: childProfile } = await supabase.from("profiles").select("*").eq("id", childUserId).single()
 

@@ -13,6 +13,9 @@ import { useEffect, useRef } from "react"
 
 export const OPEN_JOIN_REQUESTS_EVENT = "ganamos:open-join-requests"
 
+/** Someone joined or asked to join: open group lists reload their counts */
+export const GROUP_MEMBERS_CHANGED_EVENT = "ganamos:group-members-changed"
+
 export type JoinRequestTarget = { groupId: string; family: boolean }
 
 export function joinRequestHref(t: JoinRequestTarget) {

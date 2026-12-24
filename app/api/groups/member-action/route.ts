@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
 import { createServerSupabaseClient } from "@/lib/supabase"
+import { notifyGroupJoined } from "@/lib/group-joined"
 import { v4 as uuidv4 } from "@/lib/uuid"
 
 /**
@@ -164,6 +165,15 @@ export async function POST(request: Request) {
         status: newStatus,
       },
     })
+
+    if (action === "approve") {
+      await notifyGroupJoined(adminSupabase as any, {
+        group: group as any,
+        memberId: memberRecord.user_id,
+        actorId: user.id,
+        now: nowIso,
+      })
+    }
 
     return NextResponse.json({ 
       success: true, 

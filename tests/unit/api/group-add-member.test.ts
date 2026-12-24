@@ -118,9 +118,15 @@ describe('POST /api/groups/add-member: who may add', () => {
     expect(db.tables.group_invites).toHaveLength(0)
   })
 
-  it('does not work on a family group', async () => {
-    setup()
+  it('in a family: only a parent of it may invite, and never a child account', async () => {
+    setup(() => STRANGER)
+    expect((await add({ groupId: FAMILY, userId: MEMBER })).status).toBe(403)
+    setup(() => OTHER_PARENT)
     expect((await add({ groupId: FAMILY, userId: STRANGER })).status).toBe(403)
+    expect((await add({ groupId: OTHER_FAMILY, userId: KID })).status).toBe(403)
+    // Not even the caller's own kid
+    expect((await add({ groupId: OTHER_FAMILY, userId: OTHER_KID })).status).toBe(403)
+    expect(db.tables.group_invites).toHaveLength(0)
   })
 
   it('400 on bad input', async () => {
@@ -287,6 +293,31 @@ describe('DELETE /api/groups/add-member', () => {
     db.user = { id: ADMIN }
     expect((await call(DELETE, `/api/groups/add-member?groupId=${GROUP}&userId=${STRANGER}`, { method: 'DELETE' })).status).toBe(200)
     expect(db.tables.group_invites).toHaveLength(0)
+  })
+})
+
+describe('inviting a parent to a family', () => {
+  it('search finds adults only; the invited person shows as invited, and is no parent yet', async () => {
+    setup(() => OTHER_PARENT)
+    const search = await call(GET, `/api/groups/add-member?groupId=${OTHER_FAMILY}&q=sam`)
+    expect(search.body.results.map((p: any) => p.id)).toEqual([STRANGER])
+    expect((await add({ groupId: OTHER_FAMILY, userId: STRANGER })).body.state).toBe('invited')
+    expect(membership(STRANGER, OTHER_FAMILY)).toEqual([])
+    expect(sendInvite).toHaveBeenCalledWith(expect.objectContaining({ family: true }))
+    const list = await call(GET, `/api/groups/add-member?groupId=${OTHER_FAMILY}`)
+    expect(list.body.suggestions).toEqual([expect.objectContaining({ id: STRANGER, state: 'invited', kid: false })])
+  })
+
+  it('accepting makes them a parent; only they can accept', async () => {
+    setup(() => OTHER_PARENT)
+    await add({ groupId: OTHER_FAMILY, userId: STRANGER })
+    db.user = { id: MEMBER }
+    expect((await answer({ groupId: OTHER_FAMILY, action: 'accept' })).status).toBe(404)
+    db.user = { id: STRANGER }
+    const list = await call(GET_INVITES, '/api/groups/invites')
+    expect(list.body.invites).toEqual([expect.objectContaining({ groupId: OTHER_FAMILY, family: true })])
+    expect((await answer({ groupId: OTHER_FAMILY, action: 'accept' })).body.state).toBe('added')
+    expect(membership(STRANGER, OTHER_FAMILY)).toEqual([expect.objectContaining({ role: 'admin', status: 'approved' })])
   })
 })
 

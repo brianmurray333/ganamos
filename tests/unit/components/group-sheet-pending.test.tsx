@@ -4,7 +4,7 @@
 /**
  * components/profile-sheets/group-sheet.tsx: while an admin has the Members
  * tab open, requests to join show up by themselves (every PENDING_POLL_MS,
- * and on focus), only the pending query runs again, and it all stops when
+ * and on focus), and so do new members; only that query runs again, and it all stops when
  * the sheet closes. Review on a join-request toast reloads it in place.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -21,6 +21,7 @@ type Query = { table: string; filters: Record<string, unknown> }
 const queries: Query[] = []
 let role = 'admin'
 let pendingRows: any[] = []
+let moreMembers: any[] = []
 
 function builder(table: string) {
   const q: Query = { table, filters: {} }
@@ -31,15 +32,21 @@ function builder(table: string) {
     }
     if (table === 'posts') return { data: [], error: null }
     if (q.filters.user_id === 'brian') return { data: { role, status: 'approved' }, error: null }
-    if (q.filters.status === 'approved') {
-      return { data: [{ id: 'm1', user_id: 'brian', role: 'admin', profile: { name: 'Brian Murray', username: 'brian', avatar_url: null } }], error: null }
+    const statuses = [q.filters.status].flat()
+    if (table === 'group_members' && statuses[0]) {
+      const me = { id: 'm1', user_id: 'brian', role: 'admin', profile: { name: 'Brian Murray', username: 'brian', avatar_url: null } }
+      const rows = [
+        ...[me, ...moreMembers].map((r) => ({ ...r, status: 'approved' })),
+        ...pendingRows.map((r) => ({ ...r, status: 'pending' })),
+      ]
+      return { data: rows.filter((r) => statuses.includes(r.status)), error: null }
     }
-    if (q.filters.status === 'pending') return { data: pendingRows, error: null }
     return { data: null, error: null }
   }
   const b: any = {
     select: () => b,
     eq: (k: string, v: unknown) => ((q.filters[k] = v), b),
+    in: (k: string, v: unknown) => ((q.filters[k] = v), b),
     is: () => b,
     order: () => b,
     limit: () => b,
@@ -54,7 +61,7 @@ import { GroupSheet, PENDING_POLL_MS } from '@/components/profile-sheets/group-s
 import { OPEN_JOIN_REQUESTS_EVENT } from '@/lib/join-request-link'
 
 const ben = { id: 'p1', user_id: 'ben', role: 'member', profile: { name: 'Ben Hejna', username: 'ben', avatar_url: null } }
-const pendingQueries = () => queries.filter((q) => q.table === 'group_members' && q.filters.status === 'pending').length
+const pendingQueries = () => queries.filter((q) => q.table === 'group_members' && [q.filters.status].flat().includes('pending')).length
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
 
 beforeEach(() => {
@@ -62,6 +69,7 @@ beforeEach(() => {
   queries.length = 0
   role = 'admin'
   pendingRows = []
+  moreMembers = []
   window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as any
 })
 afterEach(() => {
@@ -80,8 +88,17 @@ describe('GroupSheet: requests to join stay current', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(PENDING_POLL_MS) })
     expect(screen.getByText('Ben Hejna')).toBeTruthy()
     expect(screen.getByText('Wants to join')).toBeTruthy()
-    // Only the pending query ran again
-    expect(queries.slice(before).every((q) => q.table === 'group_members' && q.filters.status === 'pending')).toBe(true)
+    // One query, not the whole sheet again
+    expect(queries.slice(before).map((q) => q.table)).toEqual(['group_members'])
+  })
+
+  it.each(['admin', 'member'])('someone added while it’s open shows up within a poll (viewer: %s)', async (r) => {
+    role = r
+    render(<GroupSheet open onOpenChange={vi.fn()} groupId="g1" />)
+    await flush()
+    moreMembers = [{ id: 'm2', user_id: 'jo', role: 'member', profile: { name: 'Alex', username: 'jo', avatar_url: null } }]
+    await act(async () => { await vi.advanceTimersByTimeAsync(PENDING_POLL_MS) })
+    expect(screen.getByText('Alex')).toBeTruthy()
   })
 
   it('checks when the window comes back into focus', async () => {

@@ -14,6 +14,7 @@ vi.mock('@supabase/auth-helpers-nextjs', () => ({
 vi.mock('next/headers', () => ({ cookies: vi.fn(() => ({})) }))
 
 import { GET, POST } from '@/app/api/group-join-requests/route'
+import { notifyGroupJoined } from '@/lib/group-joined'
 import { createFakeSupabase, type FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
 
 let n = 0
@@ -251,5 +252,53 @@ describe('POST /api/group-join-requests', () => {
   it('401 when signed out', async () => {
     setup(() => null)
     expect((await post({ ids: [REQ_BEN] })).status).toBe(401)
+  })
+})
+
+describe('someone joined', () => {
+  const joinAct = (k: number, user: string, group: string, name: string, at = ago(60_000), extra = {}) => ({
+    id: id(n * 100 + k), user_id: user, type: 'group_member_joined', related_id: group, related_table: 'groups', timestamp: at,
+    metadata: { group_name: 'Cedar Street', family: false, member_name: name, member_id: BEN, ...extra },
+  })
+
+  it('lists the caller’s own unseen joins from the last 24 h, in groups they still run', async () => {
+    setup()
+    db.tables.activities.push(
+      joinAct(41, OWNER, GROUP, 'Alex'),
+      joinAct(42, COADMIN, GROUP, 'Alex'),
+      joinAct(43, OWNER, OTHER_GROUP, 'Elsewhere'),
+      joinAct(44, OWNER, GROUP, 'Old', ago(25 * H)),
+      joinAct(45, OWNER, GROUP, 'Seen', ago(60_000), { toast_seen_at: ago(1000) }),
+    )
+    const { body } = await get()
+    expect(body.joined).toEqual([{ id: id(n * 100 + 41), groupId: GROUP, groupName: 'Cedar Street', family: false, memberName: 'Alex' }])
+  })
+
+  it('marks only the caller’s own seen', async () => {
+    setup()
+    db.tables.activities.push(joinAct(41, OWNER, GROUP, 'Alex'), joinAct(42, COADMIN, GROUP, 'Alex'))
+    const res = await post({ ids: [id(n * 100 + 41), id(n * 100 + 42)] })
+    expect(res.body).toEqual({ success: true, marked: 1 })
+    expect((await get()).body.joined).toEqual([])
+    expect(db.rows('activities', (a) => a.user_id === COADMIN)[0].metadata.toast_seen_at).toBeUndefined()
+  })
+})
+
+describe('notifyGroupJoined', () => {
+  const run = (memberId: string, actorId: string) =>
+    notifyGroupJoined(db.adminClient as any, { group: { id: GROUP, name: 'Cedar Street' }, memberId, actorId, now: ago(0) })
+  const told = () => db.rows('activities', (a) => a.type === 'group_member_joined').map((a) => a.user_id).sort()
+
+  it('tells the other admins, not whoever added them, members or child accounts', async () => {
+    setup()
+    db.tables.group_members.push({ id: id(n * 100 + 50), group_id: GROUP, user_id: KID, role: 'admin', status: 'approved' })
+    await run(BEN, COADMIN)
+    expect(told()).toEqual([OWNER])
+  })
+
+  it('tells every admin when someone accepts an invite', async () => {
+    setup()
+    await run(BEN, BEN)
+    expect(told()).toEqual([OWNER, COADMIN].sort())
   })
 })

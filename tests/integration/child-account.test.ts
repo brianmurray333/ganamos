@@ -85,6 +85,15 @@ describe('POST /api/child-account', () => {
       const pool = getPool()
       const client = await pool.connect()
       try {
+        // Delete the family each child was put in (ganamos_ensure_family)
+        const { rows } = await client.query(
+          `SELECT DISTINCT gm.group_id FROM group_members gm JOIN groups g ON g.id = gm.group_id
+           WHERE g.kind = 'family' AND gm.user_id = ANY($1::uuid[])`,
+          [createdChildUsers]
+        )
+        const familyIds = rows.map((r: { group_id: string }) => r.group_id)
+        await client.query(`DELETE FROM group_members WHERE group_id = ANY($1::uuid[])`, [familyIds])
+        await client.query(`DELETE FROM groups WHERE id = ANY($1::uuid[])`, [familyIds])
         // Delete connections
         await client.query(
           `DELETE FROM connected_accounts WHERE connected_user_id = ANY($1::uuid[])`,
@@ -227,6 +236,14 @@ describe('POST /api/child-account', () => {
       expect(connection).toBeDefined()
       expect(connection?.primary_user_id).toBe(parentId)
       expect(connection?.connected_user_id).toBe(childId)
+
+      // In the parent's family right away, not when they next open their profile
+      const { data: inFamily } = await serviceClient
+        .from('group_members')
+        .select('status, role, groups!inner(kind)')
+        .eq('user_id', childId)
+        .eq('groups.kind', 'family')
+      expect(inFamily).toEqual([expect.objectContaining({ status: 'approved', role: 'member' })])
     })
 
     it('should allow creating multiple children for same parent', async () => {

@@ -37,10 +37,10 @@ type GroupInfo = { id: string; name: string; description: string | null; invite_
 
 const firstName = (name: string | null) => (name || "").split(" ")[0] || "Someone"
 
-/** How often an admin's open Members tab checks for new requests to join */
+/** How often an open Members tab checks for new members (and, for admins, requests) */
 export const PENDING_POLL_MS = 10_000
 
-const toPendingMember = (r: any): Member => ({
+const toMember = (r: any): Member => ({
   rowId: r.id,
   userId: r.user_id,
   role: r.role,
@@ -48,6 +48,12 @@ const toPendingMember = (r: any): Member => ({
   username: r.profile?.username ?? null,
   avatarUrl: r.profile?.avatar_url ?? null,
 })
+
+/** Admins first, then by name */
+const toMembers = (rows: any[] | null): Member[] =>
+  (rows || [])
+    .map(toMember)
+    .sort((a, b) => (a.role === b.role ? (a.name || "").localeCompare(b.name || "") : a.role === "admin" ? -1 : 1))
 
 export function GroupSheet({
   open,
@@ -119,22 +125,10 @@ export function GroupSheet({
         setState("error")
         return
       }
-      const toMember = (r: any): Member => ({
-        rowId: r.id,
-        userId: r.user_id,
-        role: r.role,
-        name: r.profile?.name ?? null,
-        username: r.profile?.username ?? null,
-        avatarUrl: r.profile?.avatar_url ?? null,
-      })
       setGroup(g.data as GroupInfo)
       setDescription((g.data as GroupInfo).description ?? "")
       setMyRole(mine.data.role)
-      setMembers(
-        ((approved.data as any[]) || [])
-          .map(toMember)
-          .sort((a, b) => (a.role === b.role ? (a.name || "").localeCompare(b.name || "") : a.role === "admin" ? -1 : 1)),
-      )
+      setMembers(toMembers(approved.data))
       setPosts((postRows.data as Post[]) || [])
       if (mine.data.role === "admin") {
         const { data } = await supabase
@@ -170,24 +164,28 @@ export function GroupSheet({
   // Kids don't add people: never while viewing as one
   const canAdd = isAdmin && !isConnectedAccount && (!activeUserId || activeUserId === user?.id)
 
-  // Requests to join stay current while an admin has Members open
-  const pendingFor = useRef<string | null>(null)
-  pendingFor.current = open && isAdmin && state === "ready" ? groupId : null
-  const refreshPending = async () => {
+  // Members, and an admin's requests to join, stay current while Members is open
+  const watchedGroup = useRef<string | null>(null)
+  watchedGroup.current = open && state === "ready" ? groupId : null
+  const refreshSeq = useRef(0)
+  const refreshMembers = async () => {
     if (!groupId) return
+    const seq = ++refreshSeq.current
     const { data, error } = await supabase
       .from("group_members")
-      .select("id, user_id, role, profile:user_id(name, username, avatar_url)")
+      .select("id, user_id, role, status, profile:user_id(name, username, avatar_url)")
       .eq("group_id", groupId)
-      .eq("status", "pending")
-    if (error || pendingFor.current !== groupId) return
-    setPending(((data as any[]) || []).map(toPendingMember))
+      .in("status", isAdmin ? ["approved", "pending"] : ["approved"])
+    if (error || !data || watchedGroup.current !== groupId || seq !== refreshSeq.current) return
+    const rows = data as any[]
+    setMembers(toMembers(rows.filter((r) => r.status === "approved")))
+    if (isAdmin) setPending(rows.filter((r) => r.status === "pending").map(toMember))
   }
-  const watchPending = open && isAdmin && state === "ready" && tab === "members"
+  const watchMembers = open && state === "ready" && tab === "members"
   useEffect(() => {
-    if (!watchPending) return
+    if (!watchMembers) return
     const refresh = () => {
-      if (document.visibilityState !== "hidden") refreshPending()
+      if (document.visibilityState !== "hidden") refreshMembers()
     }
     const timer = setInterval(refresh, PENDING_POLL_MS)
     window.addEventListener("focus", refresh)
@@ -198,7 +196,7 @@ export function GroupSheet({
       document.removeEventListener("visibilitychange", refresh)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watchPending, groupId])
+  }, [watchMembers, isAdmin, groupId])
   // Review on a join-request toast for this group: Members, fresh
   useJoinRequestOpens((t) => {
     if (t.family || t.groupId !== groupId) return
@@ -207,7 +205,10 @@ export function GroupSheet({
   })
   const isCreator = !!group && group.created_by === me
   const inviteUrl = group ? `https://www.ganamos.earth/groups/join/${group.invite_code}` : ""
-  const reload = () => setReloadKey((k) => k + 1)
+  const reload = () => {
+    refreshSeq.current++ // a check already under way would bring back the old list
+    setReloadKey((k) => k + 1)
+  }
 
   const share = async () => {
     if (!group) return

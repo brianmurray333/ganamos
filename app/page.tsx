@@ -6,7 +6,7 @@ import Image from "next/image"
 import { useAuth } from "@/components/auth-provider"
 import { useDashboardCache } from "@/components/dashboard-cache-provider"
 import { PullToRefresh } from "@/components/pull-to-refresh"
-import { POSTS_CHANGED_EVENT } from "@/lib/feed-events"
+import { POSTS_CHANGED_EVENT, type PostsChangedDetail } from "@/lib/feed-events"
 import { Button } from "@/components/ui/button"
 import { PendingReviewsButton, usePendingReviews, type PendingReview } from "@/components/pending-reviews"
 import { PostCard } from "@/components/post-card"
@@ -658,7 +658,9 @@ export default function DashboardPage() {
   // A post was just created (here or on another screen): show it without
   // waiting out the cache
   useEffect(() => {
-    const onPostsChanged = () => {
+    const onPostsChanged = (e: Event) => {
+      const goneId = (e as CustomEvent<PostsChangedDetail | null>).detail?.goneId
+      if (goneId) setPosts((prev) => prev.filter((p) => p.id !== goneId))
       if (!viewerReady || !initialDataLoaded.current) return
       lastFetchedPage.current = 1
       fetchPosts(1, activeFilters, true)
