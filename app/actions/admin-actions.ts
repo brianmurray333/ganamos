@@ -2,6 +2,7 @@
 
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { cookies } from "next/headers"
+import { getReferralAdminData, notifyPetOrderRefund, resolveHeldReferralReward } from "@/lib/referral-admin"
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL
 
@@ -20,7 +21,7 @@ async function verifyAdmin() {
 
   // Admin-only tables (e.g. pet_orders) are service-role only at the DB.
   const adminClient = createServerSupabaseClient({ supabaseKey: process.env.SUPABASE_SECRET_API_KEY })
-  return { authorized: true, supabase: adminClient }
+  return { authorized: true, supabase: adminClient, adminEmail: user.email }
 }
 
 // ==================== ORDERS ====================
@@ -98,11 +99,65 @@ export async function updateOrderStatus(orderId: string, status: string, trackin
       }
     }
 
+    // Cancelling a paid order is the refund path: email the admin once per
+    // order (no-op for unpaid orders). A refund never claws back a referral reward.
+    if (status === "cancelled") {
+      await notifyPetOrderRefund(supabase, orderId)
+    }
+
     return { success: true }
   } catch (error) {
     console.error("Error in updateOrderStatus:", error)
     return { success: false, error: "Failed to update order" }
   }
+}
+
+// ==================== REFERRALS ====================
+
+/** The admin Referrals section: summary, rewards (held first, then newest), referrals per referrer per day */
+export async function getAdminReferrals() {
+  const { authorized, supabase } = await verifyAdmin()
+  if (!authorized || !supabase) {
+    return { success: false, error: "Unauthorized" }
+  }
+  try {
+    return { success: true, data: await getReferralAdminData(supabase) }
+  } catch (error) {
+    console.error("Error in getAdminReferrals:", error)
+    return { success: false, error: "Failed to load referrals" }
+  }
+}
+
+const RESOLVE_ERRORS: Record<string, string> = {
+  bad_request: "Invalid request",
+  not_found: "Reward not found",
+  not_held: "This reward isn't held any more",
+  order_not_paid: "The order isn't paid (or was cancelled). Decline this reward instead.",
+  inactive: "The referrer's account isn't active. Decline this reward instead.",
+}
+
+async function resolveReferral(rewardId: string, action: "release" | "decline") {
+  const { authorized, supabase, adminEmail } = await verifyAdmin()
+  if (!authorized || !supabase || !adminEmail) {
+    return { success: false, error: "Unauthorized" }
+  }
+  // Pays (release) in one database transaction under row locks; a reward
+  // that isn't held any more is never paid again
+  const result = await resolveHeldReferralReward(supabase, rewardId, action, adminEmail)
+  if (!result.ok) {
+    return { success: false, error: RESOLVE_ERRORS[result.reason ?? ""] ?? `Failed to ${action} reward`, status: result.status }
+  }
+  return { success: true, status: result.status, repeat: Boolean(result.repeat) }
+}
+
+/** Pay a held referral reward (rewards held before holds were removed) */
+export async function releaseReferralReward(rewardId: string) {
+  return resolveReferral(rewardId, "release")
+}
+
+/** Decline a held referral reward: nothing is paid */
+export async function declineReferralReward(rewardId: string) {
+  return resolveReferral(rewardId, "decline")
 }
 
 // ==================== NODE HEALTH ====================

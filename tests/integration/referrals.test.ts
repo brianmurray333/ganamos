@@ -6,9 +6,10 @@
  * gets 10,000 sats and 10,000 pet coins (a completed 'internal' transaction
  * the wallet's balance reconciliation counts, plus an activity), the
  * ambassador rosette and a notice; or nothing, for the buyer's own family, an
- * inactive referrer, an underpaid order, a cancelled or unpaid order, or a
- * referrer over the daily cap. Only the service role may call it or read the
- * rewards table.
+ * inactive referrer, an underpaid order, or a cancelled or unpaid order.
+ * Nothing is held (20261224040000_referral_notify): a referrer over the daily
+ * threshold, or an order with no recorded amount, is paid and the admin is
+ * emailed. Only the service role may call it or read the rewards table.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import {
@@ -184,13 +185,14 @@ describe('pet_order_referral_reward', () => {
     expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
   })
 
-  it('no reward when the amount paid is less than the total; held when unknown', async () => {
+  it('no reward when the amount paid is less than the total; paid (and flagged) when unknown', async () => {
     const kid = await seedKid()
     const under = await seedOrder(kid.id, { amountPaid: 121999 })
     expect((await reward(under.id)).data).toMatchObject({ status: 'skipped', reason: 'underpaid' })
-    const unknown = await seedOrder(kid.id, { amountPaid: null })
-    expect((await reward(unknown.id)).data).toMatchObject({ status: 'held', reason: 'amount_unknown' })
     expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
+    const unknown = await seedOrder(kid.id, { amountPaid: null })
+    expect((await reward(unknown.id)).data).toMatchObject({ status: 'rewarded', amount_unknown: true, referral_number: 1 })
+    expect(await money(kid.id)).toEqual({ balance: 10000, pet_coins: 10000 })
   })
 
   it("no reward when the buyer is in the referrer's family (parents, co-parents, siblings; email variants too)", async () => {
@@ -237,7 +239,7 @@ describe('pet_order_referral_reward', () => {
     expect((await reward((await seedOrder(adult.id)).id)).data).toMatchObject({ status: 'skipped', reason: 'not_kid' })
   })
 
-  it('holds rewards past 20 a day for review, paying nothing more', async () => {
+  it('pays rewards past 20 a day too (no holding), reporting the 24-hour count for the alert', async () => {
     const kid = await seedKid()
     // 20 rewards already today
     for (let i = 0; i < 20; i++) {
@@ -248,11 +250,11 @@ describe('pet_order_referral_reward', () => {
       )
     }
     const order = await seedOrder(kid.id, { email: 'b21@example.com' })
-    expect((await reward(order.id)).data).toMatchObject({ status: 'held', reason: 'daily_cap' })
-    expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
-    // Yesterday's don't count
+    expect((await reward(order.id)).data).toMatchObject({ status: 'rewarded', referral_number: 21, today: 21 })
+    expect(await money(kid.id)).toEqual({ balance: 10000, pet_coins: 10000 })
+    // Yesterday's don't count toward the 24-hour count
     await queryDB(`UPDATE referral_rewards SET created_at = NOW() - INTERVAL '25 hours' WHERE referrer_id = $1 AND status = 'rewarded'`, [kid.id])
-    expect((await reward((await seedOrder(kid.id, { email: 'b22@example.com' })).id)).data).toMatchObject({ status: 'rewarded', referral_number: 21 })
+    expect((await reward((await seedOrder(kid.id, { email: 'b22@example.com' })).id)).data).toMatchObject({ status: 'rewarded', referral_number: 22, today: 1 })
   })
 
   it('only the service role can call it or read rewards', async () => {

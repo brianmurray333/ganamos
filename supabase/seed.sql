@@ -697,6 +697,10 @@ REVOKE ALL ON FUNCTION public.referral_leaderboard(INTEGER) FROM PUBLIC, anon, a
 REVOKE ALL ON FUNCTION public.referral_normalize_email(TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.pet_orders FROM anon, authenticated;
 
+-- Referral alerts and held-reward review are server-only (see 20261224040000_referral_notify).
+REVOKE ALL ON public.referral_alerts FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.admin_resolve_referral_reward(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+
 -- The weekly digest and feather tables are server-only (see 20261224030000_weekly_digest_feather).
 REVOKE ALL ON public.feather_awards FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.weekly_digests FROM PUBLIC, anon, authenticated;

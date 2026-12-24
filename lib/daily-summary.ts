@@ -673,6 +673,11 @@ export interface DailySummaryData {
     }
     activeUsers: number
   }
+  /** Referral alerts sent (a referrer over the daily threshold) and paid pet orders refunded, last 24 hours */
+  notices?: {
+    referralAlerts: number
+    refunds: number
+  }
   mergedPRs: {
     count: number
     prs: Array<{
@@ -756,6 +761,9 @@ export async function getDailySummaryData(): Promise<DailySummaryData> {
 
   const activeUsers = activeUserIds?.length || 0
 
+  // Referral alerts and pet order refunds (lib/referral-admin.ts), last 24 hours
+  const notices = await getNoticeCounts(supabaseClient as SupabaseClient<any>, yesterdayIso)
+
   // Perform balance audit
   const balanceAudit = await performBalanceAudit()
 
@@ -805,8 +813,25 @@ export async function getDailySummaryData(): Promise<DailySummaryData> {
       },
       activeUsers
     },
+    notices,
     mergedPRs: mergedPRsData
   }
+}
+
+async function getNoticeCounts(db: SupabaseClient<any>, sinceIso: string): Promise<{ referralAlerts: number; refunds: number }> {
+  const count = async (table: string, column: string) => {
+    const { count, error } = await db.from(table).select('*', { count: 'exact', head: true }).gte(column, sinceIso)
+    if (error) {
+      console.error(`[DAILY SUMMARY] ${table} count failed:`, error.message)
+      return 0
+    }
+    return count || 0
+  }
+  const [referralAlerts, refunds] = await Promise.all([
+    count('referral_alerts', 'created_at'),
+    count('pet_orders', 'refund_alerted_at'),
+  ])
+  return { referralAlerts, refunds }
 }
 
 /** Differences at or under this many sats count as in sync (in-flight payments, rounding). */
@@ -848,6 +873,8 @@ export function generateEmailHTML(data: DailySummaryData, date: Date = new Date(
   if (b.paidOrdersBalance) details.push(['Pet orders', sats(b.paidOrdersBalance)])
   if (b.gamePotsHeld) details.push(['Game bets held', sats(b.gamePotsHeld)])
   if (b.adjustments) details.push(['Operator credit', signedSats(b.adjustments)])
+  if (data.notices?.referralAlerts) details.push(['Referral alerts today', `<a href="${EMAIL_BASE_URL}/admin/referrals">${data.notices.referralAlerts}</a>`])
+  if (data.notices?.refunds) details.push(['Refunds today', `<a href="${EMAIL_BASE_URL}/admin/orders">${data.notices.refunds}</a>`])
 
   // Node-side movement that the app ledger doesn't see
   const t = data.nodeTelemetry
