@@ -74,6 +74,24 @@ describe('POST /api/groups/request-join', () => {
     expect(await memberRow(familyId, kid.id)).toMatchObject({ status: 'approved', role: 'admin' })
   })
 
+  it("a parent's request for their own child account into another family is approved as a member, never a parent", async () => {
+    const { parent: otherParent, familyId: otherFamily } = await familyWithKid()
+    const parent = await seedUser()
+    const kid = await seedUser()
+    await seedConnectedAccount(parent.id, kid.id)
+
+    authState.userId = parent.id
+    expect((await post(requestJoin, { groupId: otherFamily, userId: kid.id })).status).toBe(200)
+    const pending = (await memberRow(otherFamily, kid.id))!
+    expect(pending).toMatchObject({ status: 'pending', role: 'member' })
+
+    authState.userId = otherParent.id
+    expect((await post(memberAction, { groupMemberId: pending.id, action: 'approve', groupId: otherFamily })).status).toBe(200)
+    expect(await memberRow(otherFamily, kid.id)).toMatchObject({ status: 'approved', role: 'member' })
+    // Not linked to the family's kids as a parent
+    expect(await queryDB('SELECT 1 FROM connected_accounts WHERE primary_user_id = $1', [kid.id])).toHaveLength(0)
+  })
+
   it('a new request is pending, and asking again changes nothing', async () => {
     const owner = await seedUser()
     const joiner = await seedUser()

@@ -130,9 +130,24 @@ export async function POST(request: Request) {
 
     // Update the member status
     const newStatus = action === "approve" ? "approved" : "rejected"
-    // Kids join a family as accounts, not by link, so someone approved into a
-    // family with its link is a parent: a family admin
-    const familyParent = action === "approve" && (group as any).kind === "family"
+    // Someone approved into a family with its link is a parent, so a family
+    // admin. A child account (anyone who is a connected account, as in
+    // adultCaller) never is: as an admin the family would link them to its
+    // kids as a parent (ganamos_sync_family_links). They join as a member.
+    // The database enforces the same (group_members_family_admin_adults).
+    let familyParent = action === "approve" && (group as any).kind === "family"
+    if (familyParent) {
+      const { data: parentLinks, error: linkError } = await adminSupabase
+        .from("connected_accounts")
+        .select("id")
+        .eq("connected_user_id", memberRecord.user_id)
+        .limit(1)
+      if (linkError) {
+        console.error("Error checking requester links:", linkError)
+        return NextResponse.json({ success: false, error: "Something went wrong" }, { status: 500 })
+      }
+      if (parentLinks && parentLinks.length > 0) familyParent = false
+    }
     const { error: updateError } = await adminSupabase
       .from("group_members")
       .update({
