@@ -696,6 +696,12 @@ REVOKE ALL ON FUNCTION public.pet_order_referral_reward(UUID) FROM PUBLIC, anon,
 REVOKE ALL ON FUNCTION public.referral_leaderboard(INTEGER) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.referral_normalize_email(TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.pet_orders FROM anon, authenticated;
+
+-- The weekly digest and feather tables are server-only (see 20261224030000_weekly_digest_feather).
+REVOKE ALL ON public.feather_awards FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.weekly_digests FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.email_preferences FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.weekly_digest_game_bests(UUID[], TIMESTAMPTZ, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
 -- Text or email a chore (20261224020000_inbound_chores.sql): server-only
 REVOKE ALL ON public.parent_phones FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.phone_verifications FROM PUBLIC, anon, authenticated;

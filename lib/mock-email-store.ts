@@ -22,6 +22,7 @@ export type EmailType =
   | "system_threshold_breach"
   | "fix_review_reminder"
   | "job_ask"
+  | "weekly_digest"
   | "inbound_chore"
 
 export interface SentEmail {

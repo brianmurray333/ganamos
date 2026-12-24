@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { getShopItem } from "@/lib/pet-shop/catalog"
 import { authenticateShopDevice, loadShopState, shopError } from "@/lib/pet-shop/device"
+import { FEATHER_ITEM_ID } from "@/lib/feather"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
 
 /**
  * POST /api/device/shop/wear { itemId }: puts on an item the kid owns, or
- * takes everything off with itemId null. One item at a time.
+ * takes everything off with itemId null. One item at a time. The feather
+ * isn't worn here: it goes on top of the item (POST /api/device/shop/feather).
  */
 export async function POST(request: NextRequest) {
   try {
@@ -19,6 +21,7 @@ export async function POST(request: NextRequest) {
     const userId = auth.device.user_id
 
     let itemId: string | null = null
+    if (body.itemId === FEATHER_ITEM_ID) return shopError(400, "Use the feather switch")
     if (body.itemId !== null && body.itemId !== undefined) {
       const item = getShopItem(body.itemId)
       if (!item) return shopError(404, "Unknown item")

@@ -16,6 +16,7 @@ import { listOpenJobPosts, petJobText, PET_NEW_JOB_CHARS } from "@/lib/device-jo
 import { currentWeeklyItem } from "@/lib/pet-shop/catalog"
 import { releasedNewGames } from "@/lib/game-types"
 import { parseReferralSeen, referralStateForDevice, type ReferralNotice } from "@/lib/referrals"
+import { featherStateForDevice, parseFeatherSeen, type FeatherAwardNotice, type FeatherState } from "@/lib/feather"
 
 // Force dynamic rendering and disable caching
 export const dynamic = 'force-dynamic'
@@ -615,6 +616,25 @@ export async function GET(request: NextRequest) {
       console.warn("[Device Config] Could not load referrals:", error)
     }
 
+    // The feather (lib/feather.ts): the weekly top earner's award, worn on
+    // top of the pet's head item and switched by the kid
+    // (POST /api/device/shop/feather). Shape (firmware contract):
+    //   feather: { owned: true, on: true }       always (both false without one)
+    //   featherAward: { week: "2026-12-20",      only while unseen (up to 7 days):
+    //                   sats: 33000 }            the week won (the Sunday whose noon ended
+    //                                            it, YYYY-MM-DD) and the sats earned
+    // Once the pet has celebrated it sends X-Feather-Seen: <week>; that award
+    // (and any earlier one) then stops being sent.
+    let feather: FeatherState = { owned: false, on: false }
+    let featherAward: FeatherAwardNotice | null = null
+    try {
+      const f = await featherStateForDevice(supabase, device.user_id, parseFeatherSeen(request.headers.get("x-feather-seen")))
+      feather = f.feather
+      featherAward = f.featherAward
+    } catch (error) {
+      console.warn("[Device Config] Could not load the feather:", error)
+    }
+
     // Build config object - only include rejection fields if there's an actual rejection
     const config: Record<string, any> = {
       deviceId: device.id,
@@ -667,6 +687,8 @@ export async function GET(request: NextRequest) {
       releasedGames: releasedNewGames(),
       referralCount,
       ...(referralNotice ? { referral: referralNotice } : {}),
+      feather,
+      ...(featherAward ? { featherAward } : {}),
     }
     
     // Always send rejection fields - empty strings when no rejection to clear Arduino's cached state

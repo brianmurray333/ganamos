@@ -218,14 +218,24 @@ describe.each(['ambassador', 'feather'])('the %s (granted, never sold)', (id) =>
     expect(db.tables.profiles[0].pet_coins).toBe(1_000_000)
   })
 
-  it('is wearable once granted, and is what the pet reports wearing', async () => {
+  it(id === 'feather'
+    ? 'is never worn as the item: it is an overlay, switched on and off by /shop/feather'
+    : 'is wearable once granted, and is what the pet reports wearing', async () => {
     setup()
-    expect((await wear({ itemId: id })).status).toBe(403) // not owned yet
     db.tables.pet_shop_purchases.push({ id: 'g1', user_id: KID, item_id: id, client_purchase_id: uuid(9), price: 0 })
     const { status, body } = await wear({ itemId: id })
+    if (id === 'feather') {
+      expect(status).toBe(400)
+      return
+    }
     expect(status).toBe(200)
     expect(body).toMatchObject({ wearing: id })
     expect(body.owned).toContain(id)
+  })
+
+  it('cannot be worn before it is granted', async () => {
+    setup()
+    expect((await wear({ itemId: id })).status).toBeGreaterThanOrEqual(400)
   })
 })
 
