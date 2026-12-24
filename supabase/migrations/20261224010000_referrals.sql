@@ -298,3 +298,9 @@ REVOKE ALL ON FUNCTION public.referral_leaderboard(INTEGER) FROM PUBLIC, anon, a
 GRANT EXECUTE ON FUNCTION public.referral_normalize_email(TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.pet_order_referral_reward(UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION public.referral_leaderboard(INTEGER) TO service_role;
+
+-- --------------------------------------------------------------------------
+-- 7. Orders are written by the server only (RLS already allows only the
+--    service role); drop the browser roles' write grants as well
+-- --------------------------------------------------------------------------
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.pet_orders FROM anon, authenticated;
