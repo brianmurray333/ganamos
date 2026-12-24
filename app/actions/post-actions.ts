@@ -10,6 +10,7 @@ import { checkPostRewardCap, checkLivePostsCap, checkBalanceCap } from "@/lib/sa
 import { authorizePostReview, isSelfDealingReview, logParentReview } from "@/lib/post-review-auth"
 import { isActiveChildOf } from "@/lib/connected-account-access"
 import { cancelPostAndRefund } from "@/lib/post-cancel"
+import { createFundedPost } from "@/lib/post-create"
 import { AUTO_APPROVE_CONFIDENCE, createAdminClient, notifyRewardOnHold, generateClaimToken, isPostFundingInvoiceMemo, isPostRewardFunded, payAnonymousRewardViaLightning, payFixReward, resolvePayoutInvoice, verifyClaimToken, verifyFixForPost } from "@/lib/payouts"
 
 /**
@@ -1731,46 +1732,29 @@ export async function createPostWithRewardAction(params: {
       return { success: false, error: 'Invalid parameters' }
     }
 
-    const { data, error } = await supabase.rpc('create_post_atomic', {
-      p_post_id: postId,
-      p_user_id: userId,
-      p_title: params.title,
-      p_description: params.description,
-      p_image_url: params.imageUrl ?? null,
-      p_has_image: params.hasImage ?? Boolean(params.imageUrl),
-      p_location: params.location ?? null,
-      p_latitude: params.latitude ?? null,
-      p_longitude: params.longitude ?? null,
-      p_reward: reward,
-      p_group_id: params.groupId ?? null,
-      p_assigned_to: params.assignedTo ?? null,
-      p_city: params.city ?? null,
-      p_created_by: params.createdBy ?? null,
-      p_created_by_avatar: params.createdByAvatar ?? null,
-      p_expires_at: params.expiresAt ?? null,
-      p_memo: memo ?? null,
+    // Same money path as every other way a job is posted (lib/post-create.ts)
+    const result = await createFundedPost(supabase, {
+      postId,
+      userId,
+      title: params.title,
+      description: params.description,
+      imageUrl: params.imageUrl,
+      hasImage: params.hasImage,
+      location: params.location,
+      latitude: params.latitude,
+      longitude: params.longitude,
+      reward,
+      groupId: params.groupId,
+      assignedTo: params.assignedTo,
+      city: params.city,
+      createdBy: params.createdBy,
+      createdByAvatar: params.createdByAvatar,
+      expiresAt: params.expiresAt,
+      memo: memo ?? null,
     })
 
-    if (error) {
-      console.error('Atomic post creation failed:', error)
-      return { success: false, error: error.message || 'Failed to create post' }
-    }
-
-    const result = data as unknown as {
-      success: boolean
-      transaction_id?: string | null
-      new_balance?: number
-    }
-    
-    // SECURITY: Send SMS alert for large post bounties
-    if (reward > 0) alertLargePostBounty(userId, reward, memo)
-      .catch(err => console.error("[Security Alert] SMS for large bounty failed:", err))
-    
-    return {
-      success: result.success,
-      transactionId: result.transaction_id ?? undefined,
-      newBalance: result.new_balance,
-    }
+    if (!result.success) return { success: false, error: result.error }
+    return { success: true, transactionId: result.transactionId, newBalance: result.newBalance }
   } catch (error) {
     console.error('Error in createPostWithRewardAction:', error)
     return {
