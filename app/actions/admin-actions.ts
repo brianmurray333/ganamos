@@ -136,6 +136,13 @@ const RESOLVE_ERRORS: Record<string, string> = {
   inactive: "The referrer's account isn't active. Decline this reward instead.",
 }
 
+const SKIP_LABELS: Record<string, string> = {
+  family: "the buyer is in the referrer's family",
+  inactive: "the referrer's account isn't active",
+  not_kid: "the referrer isn't a kid account",
+  underpaid: "the order was underpaid",
+}
+
 async function resolveReferral(rewardId: string, action: "release" | "decline") {
   const { authorized, supabase, adminEmail } = await verifyAdmin()
   if (!authorized || !supabase || !adminEmail) {
@@ -145,6 +152,11 @@ async function resolveReferral(rewardId: string, action: "release" | "decline") 
   // that isn't held any more is never paid again
   const result = await resolveHeldReferralReward(supabase, rewardId, action, adminEmail)
   if (!result.ok) {
+    if (result.reason === "ineligible") {
+      // The automatic payout's rules, applied at release: marked "no reward", nothing paid
+      const why = SKIP_LABELS[result.skip_reason ?? ""] ?? result.skip_reason ?? "it no longer qualifies"
+      return { success: false, error: `Not eligible: ${why}. Marked as no reward; nothing was paid.`, status: result.status }
+    }
     return { success: false, error: RESOLVE_ERRORS[result.reason ?? ""] ?? `Failed to ${action} reward`, status: result.status }
   }
   return { success: true, status: result.status, repeat: Boolean(result.repeat) }

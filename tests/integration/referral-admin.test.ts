@@ -9,7 +9,7 @@
  * once; only a reward that is still held is paid; service role only.
  */
 import { describe, it, expect, afterEach } from 'vitest'
-import { getServiceClient, getAnonClient, getAuthenticatedClient, seedUser, queryDB, queryOne } from './helpers'
+import { getServiceClient, getAnonClient, getAuthenticatedClient, seedUser, seedConnectedAccount, queryDB, queryOne } from './helpers'
 
 const createdOrders: string[] = []
 
@@ -26,24 +26,24 @@ async function seedKid() {
   return seedUser({ id, email: `kid-${id.slice(0, 8)}@ganamos.app`, balance: 0, petCoins: 0 })
 }
 
-async function seedOrder(referrerId: string, orderStatus = 'confirmed') {
+async function seedOrder(referrerId: string, orderStatus = 'confirmed', email = 'friend@example.com') {
   const hash = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 64)
   const row = await queryOne<{ id: string }>(
     `INSERT INTO pet_orders (order_number, email, full_name, address_line1, city, state, postal_code,
        device_price_sats, shipping_price_sats, total_price_sats, payment_hash, payment_status, order_status,
        paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats)
-     VALUES ($1, 'friend@example.com', 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', 110000, 12000, 122000,
+     VALUES ($1, $5, 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', 110000, 12000, 122000,
        $2, 'paid', $3, NOW(), FALSE, $4, 10000, 122000)
      RETURNING id`,
-    [`SP-T${crypto.randomUUID().slice(0, 8).toUpperCase()}`, hash, orderStatus, referrerId]
+    [`SP-T${crypto.randomUUID().slice(0, 8).toUpperCase()}`, hash, orderStatus, referrerId, email]
   )
   createdOrders.push(row.id)
   return row
 }
 
 /** A reward held under the old daily cap */
-async function seedHeld(referrerId: string, orderStatus = 'confirmed') {
-  const order = await seedOrder(referrerId, orderStatus)
+async function seedHeld(referrerId: string, orderStatus = 'confirmed', email?: string) {
+  const order = await seedOrder(referrerId, orderStatus, email)
   const r = await queryOne<{ id: string }>(
     `INSERT INTO referral_rewards (order_id, referrer_id, status, reason) VALUES ($1, $2, 'held', 'daily_cap') RETURNING id`,
     [order.id, referrerId]
@@ -83,6 +83,35 @@ describe('admin_resolve_referral_reward', () => {
     expect((await resolve(rewardId, 'decline')).data).toMatchObject({ ok: false, reason: 'not_held' })
     expect(await money(kid.id)).toEqual({ balance: 10000, pet_coins: 10000 })
     expect(await txCount(kid.id)).toBe(1)
+  })
+
+  it("applies the automatic payout's rules first: an ineligible hold (family purchase, not a kid, inactive) pays nothing", async () => {
+    const tag = crypto.randomUUID().slice(0, 6)
+    const parent = await seedUser({ email: `pat.parent${tag}@example.com`, balance: 0 })
+    const kid = await seedKid()
+    await seedConnectedAccount(parent.id, kid.id)
+    const family = await seedHeld(kid.id, 'confirmed', ` Pat.Parent${tag.toUpperCase()}@Example.com `)
+    expect((await resolve(family.rewardId, 'release')).data).toMatchObject({ ok: false, reason: 'ineligible', skip_reason: 'family', status: 'skipped' })
+    expect((await resolve(family.rewardId, 'release')).data).toMatchObject({ ok: false, reason: 'not_held' })
+    expect(await queryOne('SELECT status, reason, resolved_by FROM referral_rewards WHERE id = $1', [family.rewardId]))
+      .toEqual({ status: 'skipped', reason: 'family', resolved_by: 'admin@example.com' })
+
+    const adult = await seedUser({ balance: 0 })
+    const notKid = await seedHeld(adult.id)
+    expect((await resolve(notKid.rewardId, 'release')).data).toMatchObject({ ok: false, reason: 'ineligible', skip_reason: 'not_kid' })
+
+    expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
+    expect(await money(adult.id)).toEqual({ balance: 0, pet_coins: 0 })
+    expect(await txCount(kid.id)).toBe(0)
+  })
+
+  it('records when a released reward was paid, so the pet notice window starts then', async () => {
+    const kid = await seedKid()
+    const { rewardId } = await seedHeld(kid.id)
+    await queryDB(`UPDATE referral_rewards SET created_at = NOW() - INTERVAL '10 days' WHERE id = $1`, [rewardId])
+    await resolve(rewardId, 'release')
+    const row = await queryOne<{ fresh: boolean }>(`SELECT rewarded_at > NOW() - INTERVAL '1 minute' AS fresh FROM referral_rewards WHERE id = $1`, [rewardId])
+    expect(row.fresh).toBe(true)
   })
 
   it('concurrent releases (double click, two admins) pay once', async () => {

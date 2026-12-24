@@ -245,14 +245,17 @@ export async function referralStateForDevice(
   const since = new Date(now.getTime() - REFERRAL_NOTICE_MAX_AGE_MS).toISOString()
   const { data: unseen } = await supabase
     .from("referral_rewards")
-    .select("amount_sats, referral_number, created_at")
+    .select("amount_sats, referral_number, created_at, rewarded_at")
     .eq("referrer_id", userId)
     .eq("status", "rewarded")
     .is("notice_seen_at", null)
-    .gte("created_at", since)
+    // From when it was paid, not decided: a held reward released late still
+    // buzzes the pet (rewarded_at is set for every paid reward, backfilled
+    // from created_at in 20261224050000_referral_notify)
+    .gte("rewarded_at", since)
     .order("referral_number", { ascending: true })
     .limit(50)
-  const rows = (unseen as Array<{ amount_sats: number; referral_number: number; created_at: string }> | null) ?? []
+  const rows = (unseen as Array<{ amount_sats: number; referral_number: number; created_at: string; rewarded_at: string | null }> | null) ?? []
   const total = Number(count) || 0
   if (!rows.length) return { count: total, notice: null }
   const newest = rows[rows.length - 1]
@@ -264,7 +267,7 @@ export async function referralStateForDevice(
       // What the pet acknowledges: only up to the last reward this notice
       // includes, so rewards past the first 50 are still shown later
       count: newest.referral_number,
-      at: newest.created_at,
+      at: newest.rewarded_at ?? newest.created_at,
     },
   }
 }

@@ -395,13 +395,15 @@ export async function getReferralAdminData(supabase: any, now: Date = new Date()
   }
 }
 
-export type ResolveHeldResult = { ok: boolean; status?: string; reason?: string; repeat?: boolean; referral_number?: number }
+export type ResolveHeldResult = { ok: boolean; status?: string; reason?: string; skip_reason?: string; repeat?: boolean; referral_number?: number }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * Release (pay) or decline a reward held before rewards stopped being held.
- * All of it, including the re-check that it is still held and the payment,
+ * Release applies every rule of the automatic payout first; an ineligible
+ * hold is marked skipped and nothing is paid. All of it, including the
+ * re-check that it is still held and the payment,
  * happens in one SQL transaction under row locks (admin_resolve_referral_reward).
  */
 export async function resolveHeldReferralReward(

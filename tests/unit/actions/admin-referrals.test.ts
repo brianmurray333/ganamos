@@ -76,6 +76,12 @@ beforeEach(() => {
       Object.assign(r, { status: 'declined', resolved_at: new Date().toISOString(), resolved_by: args.p_admin })
       return { data: { ok: true, status: 'declined' }, error: null }
     }
+    // The automatic payout's rules, applied under the lock (stand-in: a flag on the order)
+    const order = fake.row('pet_orders', r.order_id)!
+    if (order.ineligible) {
+      Object.assign(r, { status: 'skipped', reason: order.ineligible, resolved_at: new Date().toISOString(), resolved_by: args.p_admin })
+      return { data: { ok: false, reason: 'ineligible', skip_reason: order.ineligible, status: 'skipped' }, error: null }
+    }
     const kid = fake.row('profiles', r.referrer_id)!
     kid.balance += 10000
     kid.pet_coins += 10000
@@ -129,6 +135,17 @@ describe('admin Referrals: release and decline', () => {
     expect(release.success).toBe(false)
     expect(release.error).toMatch(/isn't held/)
     expect(kidMoney()).toEqual({ balance: 0, pet_coins: 0 })
+  })
+
+  it("an ineligible legacy hold (e.g. a family purchase) is refused with the reason, marked no reward, and pays nothing", async () => {
+    fake.row('pet_orders', 'o-held')!.ineligible = 'family'
+    const result = await releaseReferralReward(HELD)
+    expect(result.success).toBe(false)
+    expect(result.error).toBe("Not eligible: the buyer is in the referrer's family. Marked as no reward; nothing was paid.")
+    expect(fake.row('referral_rewards', HELD)).toMatchObject({ status: 'skipped', reason: 'family' })
+    expect((await releaseReferralReward(HELD)).error).toMatch(/isn't held/)
+    expect(kidMoney()).toEqual({ balance: 0, pet_coins: 0 })
+    expect(fake.rows('transactions')).toHaveLength(0)
   })
 
   it("a reward that isn't held can't be released or declined", async () => {
