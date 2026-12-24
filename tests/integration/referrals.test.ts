@@ -8,8 +8,9 @@
  * ambassador rosette and a notice; or nothing, for the buyer's own family, an
  * inactive referrer, an underpaid order, or a cancelled or unpaid order.
  * Nothing is held (20261224050000_referral_notify): a referrer over the daily
- * threshold, or an order with no recorded amount, is paid and the admin is
- * emailed. Only the service role may call it or read the rewards table.
+ * threshold is paid and the admin is emailed; an order with no recorded
+ * amount paid is skipped (never paid). Only the service role may call it or
+ * read the rewards table.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import {
@@ -185,14 +186,15 @@ describe('pet_order_referral_reward', () => {
     expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
   })
 
-  it('no reward when the amount paid is less than the total; paid (and flagged) when unknown', async () => {
+  it('no reward when the amount paid is less than the total, or when no payment amount is recorded', async () => {
     const kid = await seedKid()
     const under = await seedOrder(kid.id, { amountPaid: 121999 })
     expect((await reward(under.id)).data).toMatchObject({ status: 'skipped', reason: 'underpaid' })
-    expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
     const unknown = await seedOrder(kid.id, { amountPaid: null })
-    expect((await reward(unknown.id)).data).toMatchObject({ status: 'rewarded', amount_unknown: true, referral_number: 1 })
-    expect(await money(kid.id)).toEqual({ balance: 10000, pet_coins: 10000 })
+    expect((await reward(unknown.id)).data).toMatchObject({ status: 'skipped', reason: 'amount_unknown' })
+    expect(await rewardRow(unknown.id)).toMatchObject({ status: 'skipped', reason: 'amount_unknown', amount_sats: 0, referral_number: null })
+    expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
+    expect(await referralTxCount(kid.id)).toBe(0)
   })
 
   it("no reward when the buyer is in the referrer's family (parents, co-parents, siblings; email variants too)", async () => {

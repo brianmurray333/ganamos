@@ -3,9 +3,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 /**
  * Notify, don't block: every referral reward is paid, and the admin is
  * emailed when a referrer passes REFERRAL_DAILY_CAP rewards in 24 hours (at
- * most once per referrer per day, retries included) or when a reward is paid
- * without a recorded amount. The database function is a stand-in that pays
- * (its rules are covered by tests/integration/referrals.test.ts).
+ * most once per referrer per day, retries included). A referral order with no
+ * recorded payment is never rewarded: it is skipped and the admin is emailed
+ * once. The database function is a stand-in with those outcomes (its rules
+ * are covered by tests/integration/referrals.test.ts).
  */
 
 vi.hoisted(() => {
@@ -36,13 +37,17 @@ beforeEach(() => {
   // Stand-in: pays every new order (nothing is held), one decision per order
   fake.rpcHandlers.pet_order_referral_reward = (args: any) => {
     const existing = fake.rows('referral_rewards', (r) => r.order_id === args.p_order_id)[0]
-    if (existing) return { data: { ok: true, repeat: true, status: existing.status }, error: null }
+    if (existing) return { data: { ok: true, repeat: true, status: existing.status, reason: existing.reason ?? null }, error: null }
+    if (args.p_order_id.endsWith('-nopay')) {
+      fake.tables.referral_rewards.push({ id: `rr-${++n}`, order_id: args.p_order_id, referrer_id: KID, status: 'skipped', reason: 'amount_unknown', amount_sats: 0, created_at: new Date().toISOString() })
+      return { data: { ok: true, status: 'skipped', reason: 'amount_unknown' }, error: null }
+    }
     const number = fake.rows('referral_rewards', (r) => r.referrer_id === KID).length + 1
     fake.tables.referral_rewards.push({
       id: `rr-${++n}`, order_id: args.p_order_id, referrer_id: KID, status: 'rewarded', amount_sats: 10000,
       referral_number: number, created_at: new Date().toISOString(),
     })
-    return { data: { ok: true, status: 'rewarded', amount: 10000, referral_number: number, today: number, amount_unknown: args.p_order_id.endsWith('-nopay') }, error: null }
+    return { data: { ok: true, status: 'rewarded', amount: 10000, referral_number: number, today: number }, error: null }
   }
 })
 
@@ -107,12 +112,18 @@ describe('referral daily alert', () => {
   })
 })
 
-describe('reward paid without a recorded amount', () => {
-  it('emails the admin once, on the deciding call only', async () => {
-    await pay('o-nopay')
-    await pay('o-nopay')
-    const calls = vi.mocked(sendEmail).mock.calls.filter(([, s]) => String(s).includes('without a recorded amount'))
+describe('referral order with no recorded payment', () => {
+  it('pays nothing, is marked skipped, and emails the admin once (retries included)', async () => {
+    expect(await pay('o-nopay')).toMatchObject({ status: 'skipped', reason: 'amount_unknown' })
+    expect(await pay('o-nopay')).toMatchObject({ repeat: true, status: 'skipped' })
+    expect(fake.rows('referral_rewards')).toEqual([expect.objectContaining({ order_id: 'o-nopay', status: 'skipped', reason: 'amount_unknown', amount_sats: 0 })])
+    const calls = vi.mocked(sendEmail).mock.calls
     expect(calls).toHaveLength(1)
-    expect(calls[0][2]).toContain('SP-o-nopay')
+    const [to, subject, html] = calls[0]
+    expect(to).toBe('admin@example.com')
+    expect(subject).toBe('Referral order with no recorded payment: no reward paid (SP-o-nopay)')
+    expect(html).toContain('SP-o-nopay')
+    expect(html).toContain('no referral reward was paid')
+    expect(html).toContain('Robin Smith (@robin)')
   })
 })

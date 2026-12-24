@@ -2,12 +2,15 @@
 --
 -- Owner decision: a referral reward is never held. Every referred, paid order
 -- that passes the rules in 20261224010000_referrals.sql (not the buyer's own
--- family, an active kid referrer, not underpaid) is paid as before. Instead:
+-- family, an active kid referrer, a recorded payment covering the total) is
+-- paid as before. Instead:
 --
 --   * when a referrer passes REFERRAL_DAILY_CAP (20) rewards in 24 hours the
 --     admin is emailed, at most once per referrer per day (referral_alerts,
 --     claimed by the server before it sends);
---   * an order with no recorded amount paid is paid and the admin is told;
+--   * an order with no recorded amount paid is NOT paid: it is skipped
+--     ('amount_unknown') and the admin is told (no reward without a recorded
+--     payment);
 --   * any refund of a pet order (a paid order cancelled by the admin) emails
 --     the admin once (pet_orders.refund_alerted_at, claimed before sending).
 --     A refund never claws back a referral reward.
@@ -18,7 +21,8 @@
 --
 -- Eligibility and the credit live in two internal helpers that both the
 -- automatic payout and the admin release call, so they can't drift:
---   _referral_ineligible_reason(order)  underpaid / inactive / not_kid / family
+--   _referral_ineligible_reason(order)  amount_unknown / underpaid / inactive /
+--                                       not_kid / family
 --   _referral_credit(referrer)          sats + coins, ledger, activity,
 --                                       referral number, ambassador rosette
 -- A legacy hold that turns out ineligible is marked 'skipped' with the reason
@@ -28,8 +32,9 @@
 -- from created_at); the pet's notice window counts from it, so a reward
 -- released late still buzzes the pet.
 --
--- Replaces pet_order_referral_reward: the two holds are removed and it returns
--- the referrer's 24-hour count; the rules are otherwise unchanged.
+-- Replaces pet_order_referral_reward: the daily-cap hold is removed, a missing
+-- amount paid is skipped ('amount_unknown') instead of held, and it returns the
+-- referrer's 24-hour count; the rules are otherwise unchanged.
 
 -- --------------------------------------------------------------------------
 -- 1. referral_rewards: payout time, who resolved an old hold, 'declined'
@@ -88,9 +93,12 @@ DECLARE
   v_email TEXT;
   v_buyer TEXT;
 BEGIN
-  -- A recorded amount short of the total. (No recorded amount is paid and
-  -- reported to the admin: notify, don't block.)
-  IF p_order.amount_paid_sats IS NOT NULL AND p_order.amount_paid_sats < p_order.total_price_sats THEN
+  -- No reward without a recorded payment that covers the order total. (The
+  -- app emails the admin about an order with no recorded payment.)
+  IF p_order.amount_paid_sats IS NULL THEN
+    RETURN 'amount_unknown';
+  END IF;
+  IF p_order.amount_paid_sats < p_order.total_price_sats THEN
     RETURN 'underpaid';
   END IF;
 
@@ -246,10 +254,6 @@ BEGIN
     RETURN jsonb_build_object('ok', TRUE, 'status', 'skipped', 'reason', v_skip);
   END IF;
 
-  IF v_order.amount_paid_sats IS NULL THEN
-    RAISE WARNING 'referral reward: order % has no recorded amount paid; paying', v_order.order_number;
-  END IF;
-
   -- Rewards in the last 24 hours, this one included: the app emails the admin
   -- once a referrer passes the alert threshold. Nothing is held.
   SELECT COUNT(*) + 1 INTO v_today FROM referral_rewards
@@ -262,7 +266,7 @@ BEGIN
   VALUES (p_order_id, v_order.referrer_id, 'rewarded', c_reward, v_number, v_tx_id, NOW());
 
   RETURN jsonb_build_object('ok', TRUE, 'status', 'rewarded', 'amount', c_reward, 'referral_number', v_number,
-                            'today', v_today, 'amount_unknown', v_order.amount_paid_sats IS NULL);
+                            'today', v_today);
 END;
 $$;
 

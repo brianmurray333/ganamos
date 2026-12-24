@@ -29,7 +29,7 @@ const reasonLabels: Record<string, string> = {
   not_kid: "Not a kid account",
   underpaid: "Underpaid",
   daily_cap: "Over daily threshold",
-  amount_unknown: "No recorded amount",
+  amount_unknown: "No recorded payment",
 }
 
 function person(r: { name: string | null; username: string | null }) {
@@ -156,7 +156,7 @@ export default function AdminReferralsPage() {
       </div>
 
       <p className="text-sm text-gray-400">
-        Every reward is paid as normal. You get an email when a referrer passes {data?.threshold ?? 20} referrals in a day, and for every refund. Refunds don&apos;t take back a paid reward.
+        Nothing is held: a referral is rewarded when the order&apos;s payment is recorded and covers the total. You get an email when a referrer passes {data?.threshold ?? 20} referrals in a day, when a referral order has no recorded payment (no reward is paid), and for every refund. Refunds don&apos;t take back a paid reward.
       </p>
 
       {/* Per referrer per day */}

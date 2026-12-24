@@ -108,8 +108,6 @@ export type ReferralRewardResult = {
   referral_number?: number
   /** Rewards in the last 24 hours, this one included (new decisions only) */
   today?: number
-  /** Paid although the order has no recorded amount paid (new decisions only) */
-  amount_unknown?: boolean
 }
 
 /**
@@ -137,13 +135,15 @@ export async function payReferralReward(
     } else if (result.status === "skipped" && !result.repeat) {
       console.warn(`[referrals] No reward for ${order.order_number}: ${result.reason}`)
     }
+    // Notify, don't block: tell the admin about a busy referrer (once per
+    // referrer per day, retries included), or about a referral order with no
+    // recorded payment, which is never rewarded (only the deciding call reports it)
     if (result.status === "rewarded") {
-      // Notify, don't block: tell the admin about a busy referrer (once per
-      // referrer per day, retries included) or a reward paid without a
-      // recorded amount (only the deciding call reports it)
       const notices = await import("@/lib/referral-admin")
       await notices.maybeSendReferralDailyAlert(supabase, order.referrer_id, { orderNumber: order.order_number })
-      if (result.amount_unknown && !result.repeat) await notices.sendReferralAmountUnknownAlert(supabase, order)
+    } else if (result.status === "skipped" && result.reason === "amount_unknown" && !result.repeat) {
+      const notices = await import("@/lib/referral-admin")
+      await notices.sendReferralAmountUnknownAlert(supabase, order)
     }
     return result
   } catch (e) {

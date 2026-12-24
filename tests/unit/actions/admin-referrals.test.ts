@@ -148,6 +148,15 @@ describe('admin Referrals: release and decline', () => {
     expect(fake.rows('transactions')).toHaveLength(0)
   })
 
+  it('a legacy hold with no recorded payment cannot be released', async () => {
+    fake.row('pet_orders', 'o-held')!.ineligible = 'amount_unknown'
+    const result = await releaseReferralReward(HELD)
+    expect(result.error).toBe('Not eligible: the order has no recorded payment. Marked as no reward; nothing was paid.')
+    expect(fake.row('referral_rewards', HELD)).toMatchObject({ status: 'skipped', reason: 'amount_unknown' })
+    expect(kidMoney()).toEqual({ balance: 0, pet_coins: 0 })
+    expect(fake.rows('transactions')).toHaveLength(0)
+  })
+
   it("a reward that isn't held can't be released or declined", async () => {
     for (const id of [PAID, SKIPPED]) {
       const r = await releaseReferralReward(id)

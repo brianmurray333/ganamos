@@ -26,24 +26,24 @@ async function seedKid() {
   return seedUser({ id, email: `kid-${id.slice(0, 8)}@ganamos.app`, balance: 0, petCoins: 0 })
 }
 
-async function seedOrder(referrerId: string, orderStatus = 'confirmed', email = 'friend@example.com') {
+async function seedOrder(referrerId: string, orderStatus = 'confirmed', email = 'friend@example.com', amountPaid: number | null = 122000) {
   const hash = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 64)
   const row = await queryOne<{ id: string }>(
     `INSERT INTO pet_orders (order_number, email, full_name, address_line1, city, state, postal_code,
        device_price_sats, shipping_price_sats, total_price_sats, payment_hash, payment_status, order_status,
        paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats)
      VALUES ($1, $5, 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', 110000, 12000, 122000,
-       $2, 'paid', $3, NOW(), FALSE, $4, 10000, 122000)
+       $2, 'paid', $3, NOW(), FALSE, $4, 10000, $6)
      RETURNING id`,
-    [`SP-T${crypto.randomUUID().slice(0, 8).toUpperCase()}`, hash, orderStatus, referrerId, email]
+    [`SP-T${crypto.randomUUID().slice(0, 8).toUpperCase()}`, hash, orderStatus, referrerId, email, amountPaid]
   )
   createdOrders.push(row.id)
   return row
 }
 
 /** A reward held under the old daily cap */
-async function seedHeld(referrerId: string, orderStatus = 'confirmed', email?: string) {
-  const order = await seedOrder(referrerId, orderStatus, email)
+async function seedHeld(referrerId: string, orderStatus = 'confirmed', email?: string, amountPaid?: number | null) {
+  const order = await seedOrder(referrerId, orderStatus, email, amountPaid)
   const r = await queryOne<{ id: string }>(
     `INSERT INTO referral_rewards (order_id, referrer_id, status, reason) VALUES ($1, $2, 'held', 'daily_cap') RETURNING id`,
     [order.id, referrerId]
@@ -102,6 +102,14 @@ describe('admin_resolve_referral_reward', () => {
 
     expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
     expect(await money(adult.id)).toEqual({ balance: 0, pet_coins: 0 })
+    expect(await txCount(kid.id)).toBe(0)
+  })
+
+  it('a legacy hold with no recorded payment cannot be released', async () => {
+    const kid = await seedKid()
+    const { rewardId } = await seedHeld(kid.id, 'confirmed', undefined, null)
+    expect((await resolve(rewardId, 'release')).data).toMatchObject({ ok: false, reason: 'ineligible', skip_reason: 'amount_unknown', status: 'skipped' })
+    expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
     expect(await txCount(kid.id)).toBe(0)
   })
 

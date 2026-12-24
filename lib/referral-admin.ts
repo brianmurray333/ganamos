@@ -7,7 +7,8 @@
  * the admin is emailed instead when:
  *   - a referrer passes REFERRAL_DAILY_CAP rewards in 24 hours (once per
  *     referrer per day: referral_alerts is claimed before sending);
- *   - an order is rewarded without a recorded amount paid;
+ *   - a referral order has no recorded payment (no reward is paid: it is
+ *     skipped as 'amount_unknown');
  *   - any paid pet order is cancelled, i.e. refunded (once per order:
  *     pet_orders.refund_alerted_at is claimed before sending). A refund never
  *     claws back a referral reward.
@@ -129,9 +130,14 @@ export async function maybeSendReferralDailyAlert(
   }
 }
 
-/* ----------------------------- no recorded amount ------------------------------ */
+/* ----------------------------- no recorded payment ----------------------------- */
 
-/** A reward was paid on an order with no recorded amount paid. Sent once: only the deciding call reports it. */
+export const AMOUNT_UNKNOWN_SUBJECT = "Referral order with no recorded payment: no reward paid"
+
+/**
+ * A referral order has no recorded amount paid, so no reward was paid (it is
+ * skipped). Sent once: only the call that decides the order reports it.
+ */
 export async function sendReferralAmountUnknownAlert(
   supabase: any,
   order: { order_number?: string | null; referrer_id?: string | null }
@@ -142,16 +148,18 @@ export async function sendReferralAmountUnknownAlert(
     const referrer = await loadPerson(supabase, order.referrer_id)
     const html = renderEmail({
       theme: "amber",
-      title: "Referral Paid: Amount Unknown",
-      preheader: `Order ${order.order_number ?? ""} has no recorded amount paid`,
-      paragraphs: ["A referral reward was paid for an order that has no recorded amount paid. It was paid as normal; please check the order."],
+      title: "No Recorded Payment",
+      preheader: `Referral order ${order.order_number ?? ""}: no reward paid`,
+      paragraphs: [
+        "A referral order is marked paid but has no recorded payment amount, so no referral reward was paid. Please look into the order.",
+      ],
       details: [
         ["Order", escapeHtml(order.order_number ?? "Unknown")],
         ["Referrer", personHtml(referrer)],
       ],
       button: { label: "Open Referrals", href: ADMIN_REFERRALS_URL },
     })
-    const result = await sendEmail(to, `Referral paid without a recorded amount: ${order.order_number ?? ""}`, html)
+    const result = await sendEmail(to, `${AMOUNT_UNKNOWN_SUBJECT} (${order.order_number ?? "unknown order"})`, html)
     return Boolean(result?.success)
   } catch (e) {
     console.error("[referrals] Amount-unknown alert failed:", e)

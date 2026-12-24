@@ -141,6 +141,7 @@ const SKIP_LABELS: Record<string, string> = {
   inactive: "the referrer's account isn't active",
   not_kid: "the referrer isn't a kid account",
   underpaid: "the order was underpaid",
+  amount_unknown: "the order has no recorded payment",
 }
 
 async function resolveReferral(rewardId: string, action: "release" | "decline") {
