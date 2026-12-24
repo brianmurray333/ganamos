@@ -10,7 +10,7 @@ import { reverseGeocode, getTravelTimes, getCurrentLocationWithName, type Travel
 import { Car, Footprints, CheckCircle, Clock, Circle, Timer, PawPrint, User } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
-import { JobTextPanel } from "@/components/job-text-panel"
+import { BigWordsPanel, isPhotoless, type BigWordsColorName } from "@/components/big-words-panel"
 
 // State abbreviation mapping
 const stateAbbreviations: { [key: string]: string } = {
@@ -112,9 +112,12 @@ export function PostCard({
   post,
   showStatusBadge = false,
   reviewable = false,
+  bigWordsColorName,
 }: {
   post: Post
   showStatusBadge?: boolean
+  /** Colour for a photo-less card, when the feed picked one to avoid matching its neighbour */
+  bigWordsColorName?: BigWordsColorName
   /** The viewer can approve this post's pending fix (it's their post) */
   reviewable?: boolean
 }) {
@@ -354,7 +357,7 @@ export function PostCard({
     return `expires ${Math.floor(diff / 604800)}w`
   }
 
-  const isImageless = !post.imageUrl && !post.image_url && post.has_image === false
+  const isImageless = isPhotoless(post)
 
   // Get the image URL, handling both imageUrl and image_url properties
   const getImageUrl = () => {
@@ -395,7 +398,13 @@ export function PostCard({
       >
         <div className="image-frame relative w-full aspect-golden bg-gray-100 dark:bg-gray-800">
           {isImageless ? (
-            <JobTextPanel text={post.description} className="rounded-t-2xl" />
+            <BigWordsPanel
+              id={String(post.id)}
+              color={bigWordsColorName}
+              text={post.description || post.title || ""}
+              inset={awaitingMyReview || showStatusBadge}
+              className="rounded-t-2xl"
+            />
           ) : imageError ? (
             <div className="w-full h-full flex items-center justify-center bg-gray-100 dark:bg-gray-800">
               <svg
@@ -444,10 +453,11 @@ export function PostCard({
           })()}
         </div>
 
-        <CardFooter className="px-phi-4 pt-phi-3 pb-phi-3 h-[104px] relative">
+        {/* With no photo the words are already up top, so the footer drops the title line and is a little shorter */}
+        <CardFooter className={`px-phi-4 pt-phi-3 pb-phi-3 relative ${isImageless ? "h-[94px]" : "h-[104px]"}`}>
           <div className="flex items-start justify-between w-full h-full">
             {/* Left side: Fixed positioned content to prevent shifting */}
-            <div className="flex-1 relative h-full">
+            <div className={isImageless ? "flex-1 min-w-0 h-full flex flex-col justify-center gap-2 pb-phi-3" : "flex-1 relative h-full"}>
               {/* Description - fixed position (hidden for imageless posts since text is in image area) */}
               {!isImageless && (
                 <div className="absolute top-0 left-0 right-0 pr-4">
@@ -456,7 +466,7 @@ export function PostCard({
               )}
 
               {/* Location and Travel Times row - fixed position */}
-              <div className="absolute top-9 left-0 right-0 flex items-center overflow-hidden">
+              <div className={`${isImageless ? "empty:hidden" : "absolute top-9 left-0 right-0"} flex items-center overflow-hidden`}>
                 {locationName && (
                   <div className="flex items-center min-w-0 max-w-[60%] flex-shrink">
                     <svg
@@ -528,7 +538,7 @@ export function PostCard({
               </div>
 
               {/* Poster info and timestamp row - fixed position */}
-              <div className="absolute bottom-0 left-0 right-0 flex items-center space-x-2">
+              <div className={`${isImageless ? "" : "absolute bottom-0 left-0 right-0 "}flex items-center space-x-2`}>
                 <div className="flex items-center">
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
