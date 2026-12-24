@@ -7,10 +7,10 @@ import type { Post } from "@/lib/types"
 import { formatTimeAgo } from "@/lib/utils"
 import { renderTextWithLinks } from "@/lib/linkify"
 import { reverseGeocode, getTravelTimes, getCurrentLocationWithName, type TravelTimes } from "@/lib/geocoding"
-import { Car, Footprints, CheckCircle, Clock, Circle, Timer, PawPrint, User } from "lucide-react"
+import { Car, Footprints, CheckCircle, Clock, Circle, Timer, PawPrint, User, Lock } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
-import { JobTextPanel } from "@/components/job-text-panel"
+import { BigWordsPanel } from "@/components/big-words-panel"
 
 // State abbreviation mapping
 const stateAbbreviations: { [key: string]: string } = {
@@ -383,20 +383,137 @@ export function PostCard({
   const submittedFromDevice =
     !post.submitted_fix_image_url && !post.submitted_fix_proof_text && post.submitted_fix_note === "Submitted via device"
 
+  const posterLabel = (() => {
+    const name = post.created_by || "Anonymous"
+    if (name === "Anonymous") return name
+    const parts = name.split(" ")
+    if (parts.length === 1) return parts[0]
+    const firstName = parts[0]
+    const lastInitial = parts[parts.length - 1].charAt(0)
+    return `${firstName} ${lastInitial}.`
+  })()
+
+  const rewardLabel = (() => {
+    const sats = post.reward
+    if (sats === 0) return "0"
+    if (sats < 1000) return sats.toString()
+    const inK = sats / 1000
+    if (inK === Math.floor(inK)) {
+      return `${Math.floor(inK)}k`
+    }
+    return `${inK.toFixed(1)}k`.replace(".0k", "k")
+  })()
+
+  const cardClassName = `overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.08),0_4px_12px_rgba(0,0,0,0.05)] dark:shadow-[0_4px_12px_rgba(255,255,255,0.03),0_1px_3px_rgba(255,255,255,0.06)] rounded-2xl border bg-white dark:bg-card cursor-pointer active:scale-[0.98] active:opacity-90 transition-[transform,opacity] touch-manipulation ${
+    awaitingMyReview ? "border-amber-300 ring-2 ring-amber-200 dark:border-amber-700/70 dark:ring-amber-900/60" : "border-gray-100 dark:border-gray-700/50"
+  }`
+
+  const reviewPanel = awaitingMyReview && (
+    <div className="mx-4 mb-4 -mt-1 flex items-center gap-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 p-2.5">
+      <Avatar className="h-8 w-8 shrink-0">
+        {post.submitted_fix_by_avatar && (
+          <AvatarImage src={post.submitted_fix_by_avatar} alt={post.submitted_fix_by_name || "Fixer"} />
+        )}
+        <AvatarFallback><User className="h-4 w-4" /></AvatarFallback>
+      </Avatar>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold">
+          {(post.submitted_fix_by_name || "Someone").split(" ")[0]} marked this done
+        </p>
+        <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
+          {submittedFromDevice && <PawPrint className="h-3 w-3 shrink-0" aria-hidden="true" />}
+          {submittedFromDevice ? "From their SatoshiPet" : "With proof"}
+          {submittedAt && ` · ${formatTimeAgo(submittedAt)}`}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          router.push(`/post/${post.id}`)
+        }}
+        className="h-9 shrink-0 rounded-lg bg-green-600 px-3.5 text-sm font-bold text-white hover:bg-green-700 active:scale-[0.97] transition-transform"
+      >
+        Review
+      </button>
+    </div>
+  )
+
+  // A job with no photo: its words, big, on a block of colour
+  if (isImageless) {
+    const status = getPostStatus(post)
+    const config = statusConfig[status]
+    const StatusIcon = config.icon
+    const badge = awaitingMyReview ? (
+      <span className="flex items-center gap-1 h-7 px-2.5 rounded-full bg-amber-500 text-amber-950 text-xs font-bold shadow-sm">
+        <Clock size={13} strokeWidth={2.5} aria-hidden="true" />
+        Fix submitted
+      </span>
+    ) : showStatusBadge ? (
+      <Badge className={`${config.className} flex items-center gap-1 text-xs font-medium`}>
+        <StatusIcon size={12} />
+        {config.label}
+      </Badge>
+    ) : null
+    const metaItem = "flex items-center gap-1 whitespace-nowrap"
+    return (
+      <Card
+        ref={cardRef}
+        className={awaitingMyReview ? cardClassName : `${cardClassName} !border-transparent`}
+        onClick={handleClick}
+        onMouseEnter={handleMouseEnter}
+      >
+        <BigWordsPanel
+          id={String(post.id)}
+          text={post.description || post.title || ""}
+          badge={badge}
+          reward={rewardLabel}
+          meta={
+            <>
+              <span className={metaItem}>
+                <User size={14} aria-hidden="true" className="flex-none" />
+                {posterLabel}
+              </span>
+              <span className={metaItem}>
+                <Clock size={14} aria-hidden="true" className="flex-none" />
+                {formatAbbreviatedTimeAgo()}
+              </span>
+              {post.expires_at && (
+                <span className={metaItem}>
+                  <Timer size={14} aria-hidden="true" className="flex-none" />
+                  {formatExpiresIn(post.expires_at)}
+                </span>
+              )}
+              {post.group && (
+                <span className={`${metaItem} min-w-0`}>
+                  <Lock size={14} aria-hidden="true" className="flex-none" />
+                  <span className="truncate max-w-24">{post.group.name}</span>
+                </span>
+              )}
+              {post.assigned_to_user && (
+                <span className={`${metaItem} min-w-0`}>
+                  <Lock size={14} aria-hidden="true" className="flex-none" />
+                  <span className="truncate max-w-20">{post.assigned_to_user.name?.split(" ")[0] || "Assigned"}</span>
+                </span>
+              )}
+            </>
+          }
+        />
+        {reviewPanel && <div className="pt-5">{reviewPanel}</div>}
+      </Card>
+    )
+  }
+
   return (
     <>
-      <Card 
+      <Card
         ref={cardRef}
-        className={`overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.08),0_4px_12px_rgba(0,0,0,0.05)] dark:shadow-[0_4px_12px_rgba(255,255,255,0.03),0_1px_3px_rgba(255,255,255,0.06)] rounded-2xl border bg-white dark:bg-card cursor-pointer active:scale-[0.98] active:opacity-90 transition-[transform,opacity] touch-manipulation ${
-          awaitingMyReview ? "border-amber-300 ring-2 ring-amber-200 dark:border-amber-700/70 dark:ring-amber-900/60" : "border-gray-100 dark:border-gray-700/50"
-        }`} 
-        onClick={handleClick} 
+        className={cardClassName}
+        onClick={handleClick}
         onMouseEnter={handleMouseEnter}
       >
         <div className="image-frame relative w-full aspect-golden bg-gray-100 dark:bg-gray-800">
-          {isImageless ? (
-            <JobTextPanel text={post.description} className="rounded-t-2xl" />
-          ) : imageError ? (
+          {imageError ? (
             <div className="w-full h-full flex items-center justify-center bg-gray-100 dark:bg-gray-800">
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -448,12 +565,10 @@ export function PostCard({
           <div className="flex items-start justify-between w-full h-full">
             {/* Left side: Fixed positioned content to prevent shifting */}
             <div className="flex-1 relative h-full">
-              {/* Description - fixed position (hidden for imageless posts since text is in image area) */}
-              {!isImageless && (
-                <div className="absolute top-0 left-0 right-0 pr-4">
-                  <p className="text-phi-base font-medium truncate">{renderTextWithLinks(post.description)}</p>
-                </div>
-              )}
+              {/* Description - fixed position */}
+              <div className="absolute top-0 left-0 right-0 pr-4">
+                <p className="text-phi-base font-medium truncate">{renderTextWithLinks(post.description)}</p>
+              </div>
 
               {/* Location and Travel Times row - fixed position */}
               <div className="absolute top-9 left-0 right-0 flex items-center overflow-hidden">
@@ -546,15 +661,7 @@ export function PostCard({
                     <circle cx="12" cy="7" r="4" />
                   </svg>
                   <span className="text-phi-sm text-muted-foreground">
-                    {(() => {
-                      const name = post.created_by || "Anonymous"
-                      if (name === "Anonymous") return name
-                      const parts = name.split(" ")
-                      if (parts.length === 1) return parts[0]
-                      const firstName = parts[0]
-                      const lastInitial = parts[parts.length - 1].charAt(0)
-                      return `${firstName} ${lastInitial}.`
-                    })()}
+                    {posterLabel}
                   </span>
                 </div>
                 {/* Timestamp immediately after poster name */}
@@ -683,50 +790,12 @@ export function PostCard({
                   width: "max-content",
                 }}
               >
-                {(() => {
-                  const sats = post.reward
-                  if (sats === 0) return "0"
-                  if (sats < 1000) return sats.toString()
-                  const inK = sats / 1000
-                  if (inK === Math.floor(inK)) {
-                    return `${Math.floor(inK)}k`
-                  }
-                  return `${inK.toFixed(1)}k`.replace(".0k", "k")
-                })()}
+                {rewardLabel}
               </div>
             </div>
           </div>
         </CardFooter>
-        {awaitingMyReview && (
-          <div className="mx-4 mb-4 -mt-1 flex items-center gap-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 p-2.5">
-            <Avatar className="h-8 w-8 shrink-0">
-              {post.submitted_fix_by_avatar && (
-                <AvatarImage src={post.submitted_fix_by_avatar} alt={post.submitted_fix_by_name || "Fixer"} />
-              )}
-              <AvatarFallback><User className="h-4 w-4" /></AvatarFallback>
-            </Avatar>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">
-                {(post.submitted_fix_by_name || "Someone").split(" ")[0]} marked this done
-              </p>
-              <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
-                {submittedFromDevice && <PawPrint className="h-3 w-3 shrink-0" aria-hidden="true" />}
-                {submittedFromDevice ? "From their SatoshiPet" : "With proof"}
-                {submittedAt && ` · ${formatTimeAgo(submittedAt)}`}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                router.push(`/post/${post.id}`)
-              }}
-              className="h-9 shrink-0 rounded-lg bg-green-600 px-3.5 text-sm font-bold text-white hover:bg-green-700 active:scale-[0.97] transition-transform"
-            >
-              Review
-            </button>
-          </div>
-        )}
+        {reviewPanel}
       </Card>
 
       <style>{`
