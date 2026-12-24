@@ -88,8 +88,15 @@ describe('posting', () => {
     expect(sent()).toHaveLength(1)
     const [to, subject, html, options] = sent()[0] as any[]
     expect(to).toBe(PARENT_EMAIL)
-    expect(subject).toBe('Chore posted')
-    expect(html).toContain('Posted &#39;Clean your room&#39; for the family, 5,000 sats.')
+    // A reply in the same thread (Gmail needs the same subject as well as the headers)
+    expect(subject).toBe('Re: Clean your room')
+    expect(html).toContain('Your chore was posted')
+    expect(html).toContain('Clean your room')
+    expect(html).toContain('5,000 sats (~$2.00)')
+    expect(html).toContain('The whole family')
+    expect(html).toContain(`href="https://www.ganamos.earth/post/${posts()[0].id}"`)
+    expect(html).toContain('View job')
+    expect(html).toContain('email-btn-table') // full width on phones
     expect(options.headers['In-Reply-To']).toBe('<abc@mail.example.com>')
     expect(options.headers['Auto-Submitted']).toBe('auto-replied')
   })
@@ -133,8 +140,19 @@ describe('rejections', () => {
     expect(sent()).toHaveLength(1)
     const [to, subject, html] = sent()[0] as any[]
     expect(to).toBe(PARENT_EMAIL)
-    expect(subject).toBe('Chore not posted')
-    expect(html).toContain('5,000 sats')
+    expect(subject).toBe('Re: Clean your room')
+    expect(html).toContain('Chore not posted')
+    expect(html).toContain('5,000 sats (~$2.00)')
+    expect(html).toContain('href="https://www.ganamos.earth/wallet/deposit"')
+    expect(html).toContain('Add sats')
+  })
+
+  it('without the inbound Message-ID the subject says what happened', async () => {
+    await email({ message_id: undefined, subject: 'Rake the leaves for Ben' })
+    const [, subject, html, options] = sent()[0] as any[]
+    expect(subject).toBe('Posted: Rake the leaves')
+    expect(options.headers['In-Reply-To']).toBeUndefined()
+    expect(html).toContain('Ben')
   })
 
   it('a From that failed (or lacks trustworthy) authentication: not posted, no reply', async () => {

@@ -25,6 +25,7 @@
 import { randomUUID } from "crypto"
 import { defaultJobRewardSats } from "@/lib/job-reward"
 import { createFundedPost } from "@/lib/post-create"
+import { postShareUrl, SHARE_BASE_URL } from "@/lib/post-share-link"
 import { isManagedKidEmail } from "@/lib/remove-kid"
 import { isActiveProfileStatus } from "@/lib/connected-account-access"
 
@@ -84,6 +85,17 @@ export type InboundOutcome = {
   /** Set once the sender is known: the verified address to reply to (email channel) */
   parentEmail?: string
   postId?: string
+  /** The job, for a rich reply (posted, or refused for balance) */
+  job?: {
+    title: string
+    reward: number
+    /** USD value at the cached price, or null when there's no usable price */
+    rewardUsd: number | null
+    /** "the family" or the kid's first name */
+    forWho: string
+    /** Share link with a preview token (posted only) */
+    url?: string
+  }
 }
 
 export const formatSats = (n: number) => n.toLocaleString("en-US")
@@ -444,7 +456,10 @@ export async function handleInboundChore(input: HandleInboundChoreInput): Promis
     const kids = await familyKids(db, parent.familyId, parent.id)
     const { text: choreText, kid } = parseAssignment(text, kids)
     const title = choreTitle(choreText)
-    const reward = defaultJobRewardSats(await latestBtcPrice(db, now))
+    const btcPrice = await latestBtcPrice(db, now)
+    const reward = defaultJobRewardSats(btcPrice)
+    const rewardUsd = btcPrice ? (reward / 100_000_000) * btcPrice : null
+    const forWho = kid ? firstName(kid.name) || kid.username || "your kid" : "the family"
     const postId = randomUUID()
 
     posting = true
@@ -470,6 +485,7 @@ export async function handleInboundChore(input: HandleInboundChoreInput): Promis
         return {
           status: "insufficient_balance",
           reply: `Not posted: '${title}' needs ${formatSats(reward)} sats and your Ganamos balance is too low. Add sats in the app, then send it again.`,
+          job: { title, reward, rewardUsd, forWho },
           ...base,
         }
       }
@@ -478,8 +494,15 @@ export async function handleInboundChore(input: HandleInboundChoreInput): Promis
     }
 
     await mark(db, rowId, { status: "posted", post_id: postId })
-    const who = kid ? firstName(kid.name) || kid.username || "your kid" : "the family"
-    return { status: "posted", reply: `Posted '${title}' for ${who}, ${formatSats(reward)} sats.`, postId, ...base }
+    // The link goes last, so iMessage / Android show its preview card
+    const url = await postShareUrl(postId).catch(() => `${SHARE_BASE_URL}/post/${postId}`)
+    return {
+      status: "posted",
+      reply: `Posted! ${title}, ${formatSats(reward)} sats for ${forWho}: ${url}`,
+      postId,
+      job: { title, reward, rewardUsd, forWho, url },
+      ...base,
+    }
   } catch (error) {
     if (!posting) {
       await db.from("inbound_chore_messages").delete().eq("id", rowId)

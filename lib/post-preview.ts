@@ -56,6 +56,41 @@ export async function getPublicPostPreview(
   }
 }
 
+/**
+ * Title and reward of any live post, for a token-holder's preview. Read with
+ * the service role (private posts aren't visible to anon); nothing else is
+ * returned. Call only after verifyPostPreviewToken (lib/post-share-link.ts).
+ */
+export async function getSharedPostPreview(postId: string, { timeoutMs = 2500 } = {}): Promise<PostPreview | null> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.SUPABASE_SECRET_API_KEY
+  if (!url || !key || !UUID.test(postId)) return null
+  try {
+    const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+    const { data, error } = await db
+      .from("posts")
+      .select("title, reward, fixed, under_review")
+      .eq("id", postId)
+      .is("deleted_at", null)
+      .abortSignal(AbortSignal.timeout(timeoutMs))
+      .maybeSingle()
+    if (error || !data) return null
+    const p = data as Record<string, unknown>
+    const title = typeof p.title === "string" && p.title.trim() ? p.title.trim() : "A job"
+    return {
+      title,
+      reward: typeof p.reward === "number" ? p.reward : Number(p.reward) || 0,
+      fixed: p.fixed === true,
+      underReview: p.under_review === true,
+      place: null,
+      imageUrl: null,
+      fixedImageUrl: null,
+    }
+  } catch {
+    return null
+  }
+}
+
 /** Link-preview crawlers (they get post details; people navigating don't wait on the lookup) */
 export const PREVIEW_BOT_UA =
   /facebookexternalhit|facebot|twitterbot|slackbot|slack-imgproxy|discordbot|telegrambot|whatsapp|linkedinbot|skypeuripreview|pinterest|redditbot|embedly|iframely|applebot|googlebot|bingbot|signal|mastodon|bluesky|vkshare|w3c_validator|quora link preview|nuzzel|outbrain|tumblr|bitlybot|ia_archiver|petalbot|yandex|duckduckbot/i

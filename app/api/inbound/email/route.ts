@@ -13,7 +13,7 @@ import {
   senderAuthVerdict,
 } from "@/lib/inbound/resend-inbound"
 import { sendEmail } from "@/lib/email"
-import { renderEmail, escapeHtml } from "@/lib/email-layout"
+import { choreReplyEmail } from "@/lib/inbound/chore-emails"
 
 export const dynamic = "force-dynamic"
 
@@ -52,22 +52,10 @@ async function getAuthUser(id: string) {
   return { email: data.user.email ?? null, email_confirmed_at: data.user.email_confirmed_at ?? null }
 }
 
-async function sendReply(outcome: InboundOutcome, messageId: string | null) {
-  if (!outcome.reply || !outcome.parentEmail) return
-  const posted = outcome.status === "posted"
-  const subject = posted ? "Chore posted" : "Chore not posted"
-  const html = renderEmail({
-    title: subject,
-    preheader: outcome.reply,
-    paragraphs: [escapeHtml(outcome.reply)],
-    footer: "You emailed a chore to Ganamos. Only your account's email address can post chores this way.",
-  })
-  const headers: Record<string, string> = { "Auto-Submitted": "auto-replied" }
-  if (messageId && /^<[^<>\s]{1,300}>$/.test(messageId)) {
-    headers["In-Reply-To"] = messageId
-    headers["References"] = messageId
-  }
-  const result = await sendEmail(outcome.parentEmail, subject, html, { type: "inbound_chore", headers })
+async function sendReply(outcome: InboundOutcome, inbound: { messageId: string | null; subject: string | null }) {
+  const reply = choreReplyEmail(outcome, inbound)
+  if (!reply || !outcome.parentEmail) return
+  const result = await sendEmail(outcome.parentEmail, reply.subject, reply.html, { type: "inbound_chore", headers: reply.headers })
   if (!result.success) console.error("[Inbound Email] Reply failed:", (result as { error?: string }).error)
 }
 
@@ -131,7 +119,7 @@ export async function POST(request: Request) {
       findUserId: () => (from ? userIdForEmail(db, from, getAuthUser) : Promise.resolve(null)),
     })
     console.log(`[Inbound Email] ${email.id}: ${outcome.status}`)
-    await sendReply(outcome, email.messageId)
+    await sendReply(outcome, { messageId: email.messageId, subject: email.subject })
     return json({ ok: true })
   } catch (error) {
     console.error("[Inbound Email] Error:", error)

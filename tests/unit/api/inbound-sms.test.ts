@@ -9,6 +9,7 @@ vi.mock('@/lib/sms-alerts', () => ({ alertLargePostBounty: vi.fn(async () => {})
 import { POST } from '@/app/api/inbound/sms/route'
 import { twilioSignature } from '@/lib/inbound/signatures'
 import { CHORES_PER_HOUR } from '@/lib/inbound/chores'
+import { verifyPostPreviewToken } from '@/lib/post-share-link'
 import type { FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
 import {
   setupFamily, PARENT, FAMILY, KID_AVA, PARENT_PHONE, KID_PHONE, LONER, OTHER_PARENT,
@@ -86,7 +87,13 @@ describe('posting', () => {
     const res = await sms('Clean your room')
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('text/xml')
-    expect(await reply(res)).toBe("Posted 'Clean your room' for the family, 5,000 sats.")
+    const text = await reply(res)
+    const id = posts()[0]?.id
+    expect(text).toMatch(new RegExp(`^Posted! Clean your room, 5,000 sats for the family: https://www\\.ganamos\\.earth/post/${id}\\?p=[A-Za-z0-9_-]{22}$`))
+    // The link's token opens the title-and-reward preview for this post only
+    const token = text!.split('?p=')[1]
+    expect(await verifyPostPreviewToken(id, token)).toBe(true)
+    expect(await verifyPostPreviewToken(KID_AVA, token)).toBe(false)
     expect(posts()).toHaveLength(1)
     expect(posts()[0]).toMatchObject({ user_id: PARENT, group_id: FAMILY, assigned_to: null, reward: 5000, title: 'Clean your room', description: 'Clean your room' })
     expect(db.row('profiles', PARENT)!.balance).toBe(45_000)
@@ -116,7 +123,7 @@ describe('posting', () => {
 
   it('"Ava: ..." assigns it to Ava (as the app does: to her, not the whole group)', async () => {
     const res = await sms('Ava: feed the dog')
-    expect(await reply(res)).toBe("Posted 'Feed the dog' for Ava, 5,000 sats.")
+    expect(await reply(res)).toMatch(/^Posted! Feed the dog, 5,000 sats for Ava: https:\/\/www\.ganamos\.earth\/post\/[0-9a-f-]{36}\?p=/)
     expect(posts()[0]).toMatchObject({ assigned_to: KID_AVA, group_id: null, title: 'Feed the dog' })
   })
 
