@@ -10,6 +10,7 @@ import { POSTS_CHANGED_EVENT, type PostsChangedDetail } from "@/lib/feed-events"
 import { Button } from "@/components/ui/button"
 import { PendingReviewsButton, usePendingReviews, type PendingReview } from "@/components/pending-reviews"
 import { PostCard } from "@/components/post-card"
+import { assignBigWordsColors } from "@/components/big-words-panel"
 import { BreathingLoader } from "@/components/breathing-loader"
 import { getCurrentLocation, saveSelectedLocation } from "@/lib/mock-location"
 import { formatSatsValue } from "@/lib/utils"
@@ -973,21 +974,25 @@ export default function DashboardPage() {
             <div className="space-y-phi-4">
               {posts.length > 0 ? (
                 <>
-                  {posts.map((post: any) => {
-                    const shown = withLiveReviewState(post, pendingReviewById, resolvedReviews, pendingReviewsLoaded)
-                    if (!shown) return null
-                    return (
+                  {(() => {
+                    const shownPosts = posts
+                      .map((post: any) => withLiveReviewState(post, pendingReviewById, resolvedReviews, pendingReviewsLoaded))
+                      .filter(Boolean) as any[]
+                    // Photo-less cards are colour blocks; keep neighbours different colours
+                    const blockColors = assignBigWordsColors(shownPosts)
+                    return shownPosts.map((shown: any) => (
                       <div
-                        key={post.id}
-                        className={arrivedIds.has(post.id) ? "animate-in fade-in slide-in-from-top-2 duration-300" : undefined}
+                        key={shown.id}
+                        className={arrivedIds.has(shown.id) ? "animate-in fade-in slide-in-from-top-2 duration-300" : undefined}
                       >
                         <PostCard
                           post={shown}
-                          reviewable={!!(activeUserId || user?.id) && (post.user_id || post.userId) === (activeUserId || user?.id)}
+                          bigWordsColorName={blockColors.get(String(shown.id))}
+                          reviewable={!!(activeUserId || user?.id) && (shown.user_id || shown.userId) === (activeUserId || user?.id)}
                         />
                       </div>
-                    )
-                  })}
+                    ))
+                  })()}
                   {/* Infinite scroll sentinel */}
                   {hasMore && (
                     <div ref={sentinelRef} className="flex justify-center mt-6" style={{ minHeight: 40 }}>
