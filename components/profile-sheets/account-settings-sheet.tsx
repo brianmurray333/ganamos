@@ -1,8 +1,8 @@
 "use client"
 
 /**
- * Account settings as a bottom sheet on the profile: name, username, theme
- * and feed sort. Same fields and rules as the old /profile/settings page.
+ * Account settings as a bottom sheet on the profile: name, username, the
+ * phone for texting in chores, theme and feed sort. Same fields and rules as the old /profile/settings page.
  */
 
 import { useEffect, useState } from "react"
@@ -16,6 +16,7 @@ import { useAuth } from "@/components/auth-provider"
 import { toast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
 import { SheetHeader } from "./sheet-header"
+import { ChoresByTextSection } from "./chores-by-text-section"
 
 type Sort = "Recent" | "Nearby" | "Reward"
 const SORTS: Sort[] = ["Recent", "Nearby", "Reward"]
@@ -117,6 +118,8 @@ export function AccountSettingsSheet({ open, onOpenChange }: { open: boolean; on
               </Button>
             )}
           </section>
+
+          <ChoresByTextSection open={open} />
 
           <section className="space-y-phi-2">
             <Label>Theme</Label>

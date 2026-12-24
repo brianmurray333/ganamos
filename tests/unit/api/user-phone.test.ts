@@ -1,0 +1,158 @@
+/**
+ * Verifying a parent's phone for texted chores: lib/phone-verification.ts and
+ * GET/POST/DELETE /api/user/phone.
+ */
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+
+const routeClient = vi.hoisted(() => ({ current: null as any }))
+vi.mock('@supabase/auth-helpers-nextjs', () => ({ createRouteHandlerClient: vi.fn(() => routeClient.current) }))
+vi.mock('next/headers', () => ({ cookies: vi.fn(() => ({})) }))
+vi.mock('@/lib/sms-alerts', () => ({ sendSms: vi.fn(async () => ({ success: true })), alertLargePostBounty: vi.fn() }))
+
+import { GET, POST, DELETE } from '@/app/api/user/phone/route'
+import { sendSms } from '@/lib/sms-alerts'
+import { confirmPhoneVerification, startPhoneVerification, MAX_CODE_ATTEMPTS } from '@/lib/phone-verification'
+import { createFakeSupabase, type FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
+
+let k = 0
+const uid = () => `00000000-0000-4000-9000-${String(++k).padStart(12, '0')}`
+let PARENT: string, OTHER: string, KID: string
+let db: FakeSupabase
+
+function setup() {
+  ;[PARENT, OTHER, KID] = [uid(), uid(), uid()]
+  db = createFakeSupabase({
+    profiles: [
+      { id: PARENT, email: 'parent@example.com', status: 'active' },
+      { id: OTHER, email: 'other@example.com', status: 'active' },
+      { id: KID, email: 'child-9@ganamos.app', status: 'active' },
+    ],
+    connected_accounts: [{ id: 'c1', primary_user_id: PARENT, connected_user_id: KID, via_family: null }],
+    parent_phones: [],
+    phone_verifications: [],
+  }).install()
+  routeClient.current = db.sessionClient
+  db.user = { id: PARENT }
+}
+
+const req = (method: string, body?: unknown) =>
+  new Request('https://www.ganamos.earth/api/user/phone', {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+
+/** The code from the last SMS sent */
+const lastCode = () => {
+  const calls = vi.mocked(sendSms).mock.calls
+  return String(calls[calls.length - 1][1]).match(/\b(\d{6})\b/)![1]
+}
+
+beforeEach(setup)
+
+describe('/api/user/phone', () => {
+  it('requires a signed-in user', async () => {
+    db.user = null
+    expect((await GET(req('GET'))).status).toBe(401)
+    expect((await POST(req('POST', { action: 'start', phone: '5551230001' }))).status).toBe(401)
+  })
+
+  it('start -> code by SMS -> confirm saves the verified number (hashed code stored, never the code)', async () => {
+    const start = await POST(req('POST', { action: 'start', phone: '(555) 123-0001' }))
+    expect(start.status).toBe(200)
+    expect(vi.mocked(sendSms)).toHaveBeenCalledWith('+15551230001', expect.stringContaining('Ganamos code'))
+    const code = lastCode()
+    const row = db.rows('phone_verifications')[0]
+    expect(row.code_hash).not.toContain(code)
+    expect(JSON.stringify(row)).not.toContain(`"${code}"`)
+    expect(db.rows('parent_phones')).toHaveLength(0) // not before the code
+
+    const confirm = await POST(req('POST', { action: 'confirm', code }))
+    expect(confirm.status).toBe(200)
+    expect(db.rows('parent_phones')).toEqual([expect.objectContaining({ user_id: PARENT, phone_e164: '+15551230001' })])
+    const status = await (await GET(req('GET'))).json()
+    expect(status).toMatchObject({ eligible: true, phone: '+15551230001' })
+  })
+
+  it('the user is always the session user; a user id in the body is ignored', async () => {
+    await POST(req('POST', { action: 'start', phone: '5551230001', userId: OTHER }))
+    await POST(req('POST', { action: 'confirm', code: lastCode(), userId: OTHER }))
+    expect(db.rows('parent_phones')[0].user_id).toBe(PARENT)
+  })
+
+  it('a kid account cannot add a number', async () => {
+    db.user = { id: KID }
+    expect((await POST(req('POST', { action: 'start', phone: '5551230009' }))).status).toBe(403)
+    expect(vi.mocked(sendSms)).not.toHaveBeenCalled()
+    expect((await (await GET(req('GET'))).json()).eligible).toBe(false)
+  })
+
+  it('DELETE removes the number', async () => {
+    db.tables.parent_phones.push({ user_id: PARENT, phone_e164: '+15551230001', verified_at: 'x' })
+    expect((await DELETE(req('DELETE'))).status).toBe(200)
+    expect(db.rows('parent_phones')).toHaveLength(0)
+  })
+})
+
+describe('verification rules', () => {
+  const send = vi.fn(async () => ({ success: true }))
+  const codeFrom = () => String((send.mock.calls as any[])[send.mock.calls.length - 1][1]).match(/\b(\d{6})\b/)![1]
+
+  it('rejects bad and international numbers (SMS pumping)', async () => {
+    expect(await startPhoneVerification(db.adminClient, PARENT, '123', { send })).toMatchObject({ ok: false, status: 400 })
+    expect(await startPhoneVerification(db.adminClient, PARENT, '+447700900123', { send })).toMatchObject({ ok: false, status: 400 })
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('limits sends per user (3 an hour) and per number (5 a day, across users)', async () => {
+    for (let i = 0; i < 3; i++) expect((await startPhoneVerification(db.adminClient, PARENT, '5551230001', { send })).ok).toBe(true)
+    expect(await startPhoneVerification(db.adminClient, PARENT, '5551230001', { send })).toMatchObject({ ok: false, status: 429 })
+
+    // Someone else hammering a victim's number
+    const others = [uid(), uid()]
+    for (const o of others) db.tables.profiles.push({ id: o, email: `${o}@example.com`, status: 'active' })
+    expect((await startPhoneVerification(db.adminClient, OTHER, '5551230001', { send })).ok).toBe(true)
+    expect((await startPhoneVerification(db.adminClient, others[0], '5551230001', { send })).ok).toBe(true)
+    expect(await startPhoneVerification(db.adminClient, others[1], '5551230001', { send })).toMatchObject({ ok: false, status: 429 })
+  })
+
+  it('wrong codes count; after 5 tries even the right code is refused', async () => {
+    await startPhoneVerification(db.adminClient, PARENT, '5551230001', { send })
+    const code = codeFrom()
+    const wrong = code === '000000' ? '111111' : '000000'
+    for (let i = 0; i < MAX_CODE_ATTEMPTS; i++) {
+      expect((await confirmPhoneVerification(db.adminClient, PARENT, wrong)).ok).toBe(false)
+    }
+    expect(await confirmPhoneVerification(db.adminClient, PARENT, code)).toMatchObject({ ok: false, status: 429 })
+    expect(db.rows('parent_phones')).toHaveLength(0)
+  })
+
+  it('an expired code is refused', async () => {
+    const now = Date.now()
+    await startPhoneVerification(db.adminClient, PARENT, '5551230001', { send, now: now - 11 * 60_000 })
+    expect(await confirmPhoneVerification(db.adminClient, PARENT, codeFrom(), { now })).toMatchObject({ ok: false, status: 400 })
+  })
+
+  it("a code works once, and only for the user it was sent to", async () => {
+    await startPhoneVerification(db.adminClient, PARENT, '5551230001', { send })
+    const code = codeFrom()
+    expect((await confirmPhoneVerification(db.adminClient, OTHER, code)).ok).toBe(false)
+    expect((await confirmPhoneVerification(db.adminClient, PARENT, code)).ok).toBe(true)
+    expect((await confirmPhoneVerification(db.adminClient, PARENT, code)).ok).toBe(false)
+  })
+
+  it('proving a number moves it from whoever had it', async () => {
+    db.tables.parent_phones.push({ user_id: OTHER, phone_e164: '+15551230001', verified_at: '2026-01-01' })
+    await startPhoneVerification(db.adminClient, PARENT, '5551230001', { send })
+    expect((await confirmPhoneVerification(db.adminClient, PARENT, codeFrom())).ok).toBe(true)
+    expect(db.rows('parent_phones')).toEqual([expect.objectContaining({ user_id: PARENT, phone_e164: '+15551230001' })])
+  })
+
+  it('concurrent guesses cannot exceed the try limit', async () => {
+    await startPhoneVerification(db.adminClient, PARENT, '5551230001', { send })
+    const code = codeFrom()
+    const wrong = Array.from({ length: 20 }, (_, i) => String((Number(code) + i + 1) % 1_000_000).padStart(6, '0'))
+    await Promise.all(wrong.map((c) => confirmPhoneVerification(db.adminClient, PARENT, c)))
+    expect(db.rows('phone_verifications')[0].attempts).toBeLessThanOrEqual(MAX_CODE_ATTEMPTS)
+  })
+})
