@@ -148,4 +148,14 @@ describe('generateEmailHTML', () => {
     expect(html).not.toContain('App owes more')
     expect(html).not.toContain('−765,230')
   })
+
+  it('adds "Referral alerts today" and "Refunds today" lines only when non-zero, and no held line', () => {
+    const quiet = generateEmailHTML({ ...summary(breakdown, 0), notices: { referralAlerts: 0, refunds: 0 } } as any)
+    expect(quiet).not.toContain('Referral alerts today')
+    expect(quiet).not.toContain('Refunds today')
+    const busy = generateEmailHTML({ ...summary(breakdown, 0), notices: { referralAlerts: 2, refunds: 1 } } as any)
+    expect(busy).toMatch(/Referral alerts today<\/td>[\s\S]*?>2<\/a>/)
+    expect(busy).toMatch(/Refunds today<\/td>[\s\S]*?>1<\/a>/)
+    expect(busy).not.toMatch(/held/i)
+  })
 })

@@ -19,7 +19,8 @@ import {
   X,
   Wallet,
   UserPlus,
-  Loader2
+  Loader2,
+  Gift
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -31,6 +32,7 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMA
 const navItems = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/orders", label: "Pet Orders", icon: Package },
+  { href: "/admin/referrals", label: "Referrals", icon: Gift },
   { href: "/admin/node", label: "Node Health", icon: Server },
   { href: "/admin/audit", label: "Balance Audit", icon: Activity },
   { href: "/admin/users", label: "Users", icon: Users },

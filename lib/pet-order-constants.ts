@@ -4,11 +4,13 @@ export const PET_DEVICE_LIST_PRICE_SATS = 120000
 // Referrals (satoshipet.com/<username>). A friend ordering through a kid's
 // link pays REFERRAL_DISCOUNT_SATS less; when that order is paid the kid gets
 // REFERRAL_REWARD_SATS (and as many pet coins) and the ambassador accessory.
-// The reward and the daily cap are also fixed in the SQL function
-// pet_order_referral_reward (supabase/migrations/20261224010000_referrals.sql):
-// change both together.
+// The reward is also fixed in the SQL functions pet_order_referral_reward and
+// admin_resolve_referral_reward (supabase/migrations/20261224050000_referral_notify.sql):
+// change them together.
 export const REFERRAL_DISCOUNT_SATS = 10000
 export const REFERRAL_REWARD_SATS = 10000
+// Alert threshold, not a cap: nothing is held. When a referrer passes this
+// many rewards in 24 hours the admin is emailed (lib/referral-admin.ts).
 export const REFERRAL_DAILY_CAP = 20
 
 /** Device price for a new order: the list price, less the referral discount for a referred order. Server-decided. */

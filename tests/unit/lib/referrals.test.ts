@@ -102,11 +102,11 @@ describe('the referral notice for the pet', () => {
     const at = (minAgo: number) => new Date(now.getTime() - minAgo * 60_000).toISOString()
     const db = createFakeSupabase({
       referral_rewards: [
-        { id: 'r1', referrer_id: KID, status: 'rewarded', amount_sats: 10000, referral_number: 1, created_at: at(60), notice_seen_at: at(50) },
-        { id: 'r2', referrer_id: KID, status: 'rewarded', amount_sats: 10000, referral_number: 2, created_at: at(20), notice_seen_at: null },
-        { id: 'r3', referrer_id: KID, status: 'rewarded', amount_sats: 10000, referral_number: 3, created_at: at(10), notice_seen_at: null },
+        { id: 'r1', referrer_id: KID, status: 'rewarded', amount_sats: 10000, referral_number: 1, created_at: at(60), rewarded_at: at(60), notice_seen_at: at(50) },
+        { id: 'r2', referrer_id: KID, status: 'rewarded', amount_sats: 10000, referral_number: 2, created_at: at(20), rewarded_at: at(20), notice_seen_at: null },
+        { id: 'r3', referrer_id: KID, status: 'rewarded', amount_sats: 10000, referral_number: 3, created_at: at(10), rewarded_at: at(10), notice_seen_at: null },
         { id: 'h1', referrer_id: KID, status: 'held', amount_sats: 0, referral_number: null, created_at: at(5), notice_seen_at: null },
-        { id: 'o1', referrer_id: 'other', status: 'rewarded', amount_sats: 10000, referral_number: 1, created_at: at(5), notice_seen_at: null },
+        { id: 'o1', referrer_id: 'other', status: 'rewarded', amount_sats: 10000, referral_number: 1, created_at: at(5), rewarded_at: at(5), notice_seen_at: null },
       ],
     })
     const first = await referralStateForDevice(db.adminClient, KID, null, now)
@@ -116,6 +116,22 @@ describe('the referral notice for the pet', () => {
     const after = await referralStateForDevice(db.adminClient, KID, 3, now)
     expect(after.notice).toBeNull()
     expect(db.tables.referral_rewards.find((r) => r.id === 'o1')!.notice_seen_at).toBeNull()
+  })
+
+  it('counts the notice window from when a reward was paid, so a hold released late still buzzes the pet', async () => {
+    const now = new Date()
+    const daysAgo = (d: number) => new Date(now.getTime() - d * 24 * 3600_000).toISOString()
+    const db = createFakeSupabase({
+      referral_rewards: [
+        // Held 10 days ago, released by the admin an hour ago
+        { id: 'late', referrer_id: KID, status: 'rewarded', amount_sats: 10000, referral_number: 1, created_at: daysAgo(10), rewarded_at: daysAgo(1 / 24), notice_seen_at: null },
+        // Paid 8 days ago and never shown: too old for a notice
+        { id: 'stale', referrer_id: 'other', status: 'rewarded', amount_sats: 10000, referral_number: 1, created_at: daysAgo(8), rewarded_at: daysAgo(8), notice_seen_at: null },
+      ],
+    })
+    const state = await referralStateForDevice(db.adminClient, KID, null, now)
+    expect(state.notice).toEqual({ amount: 10000, new: 1, count: 1, at: daysAgo(1 / 24) })
+    expect((await referralStateForDevice(db.adminClient, 'other', null, now)).notice).toBeNull()
   })
 })
 
