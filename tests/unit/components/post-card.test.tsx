@@ -5,7 +5,7 @@ import React from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render } from '@testing-library/react'
 import { PostCard, abbreviateLocation } from '@/components/post-card'
-import { BIG_WORDS_PALETTE, bigWordsColor, bigWordsSize } from '@/components/big-words-panel'
+import { BIG_WORDS_PALETTE, assignBigWordsColors, bigWordsColor, bigWordsSize } from '@/components/big-words-panel'
 import type { Post } from '@/lib/types'
 
 // Mock IntersectionObserver
@@ -145,22 +145,34 @@ describe('PostCard image handling', () => {
 describe('PostCard big-words style (no photo)', () => {
   const photoless: Post = { ...mockPost, id: 'chore-abc-123', image_url: undefined, has_image: false }
 
-  it('renders the job as a big-words colour block with its meta and reward', () => {
-    const { container, getByLabelText } = render(
+  it('puts only the words in the colour block, in the photo frame', () => {
+    const { container } = render(<PostCard post={{ ...photoless, reward: 1500, created_by: 'Sam Parent' }} />)
+    const frame = container.querySelector('.image-frame')
+    const panel = frame?.querySelector('[data-testid="big-words-panel"]')
+    expect(panel).toBeTruthy()
+    expect(panel?.querySelector('p')?.className).toContain('font-extrabold')
+    expect(panel?.textContent).toBe('Test description')
+    // No meta or reward inside the colour
+    expect(panel?.textContent).not.toContain('Sam P.')
+    expect(panel?.textContent).not.toContain('1.5k')
+    expect(frame?.querySelector('img')).toBeNull()
+  })
+
+  it("keeps the photo card's bottom section, without the title", async () => {
+    const { container, findByText } = render(
       <PostCard
         post={{ ...photoless, reward: 1500, created_by: 'Sam Parent', group: { id: 'g1', name: 'Household' } as any }}
       />,
     )
-    const panel = container.querySelector('[data-testid="big-words-panel"]')
-    expect(panel).toBeTruthy()
-    expect(panel?.querySelector('p')?.className).toContain('font-extrabold')
-    expect(panel?.textContent).toContain('Test description')
-    expect(panel?.textContent).toContain('Sam P.')
-    expect(panel?.textContent).toContain('Household')
-    expect(getByLabelText('1.5k sats reward')).toBeTruthy()
-    // No photo, no map-style coin marker
-    expect(container.querySelector('.image-frame')).toBeNull()
-    expect(container.querySelector('.marker-container')).toBeNull()
+    const footer = container.querySelector('.image-frame')!.nextElementSibling as HTMLElement
+    expect(footer.textContent).not.toContain('Test description')
+    expect(footer.textContent).toContain('Sam P.')
+    expect(footer.textContent).toContain('Household')
+    expect(footer.querySelector('.marker-container')).toBeTruthy()
+    expect(footer.textContent).toContain('1.5k')
+    // Location comes back, in the same place as on photo cards
+    expect(await findByText('Austin')).toBeTruthy()
+    expect(footer.className).toContain('h-[94px]')
   })
 
   it('gives a post the same colour on every render', () => {
@@ -177,15 +189,43 @@ describe('PostCard big-words style (no photo)', () => {
     expect(colorA).toBe(bigWordsColor('chore-abc-123').name)
   })
 
-  it('picks colours from the fixed palette, varied across posts', () => {
+  it("uses the feed's colour when it passes one", () => {
+    const other = BIG_WORDS_PALETTE.find((c) => c.name !== bigWordsColor('chore-abc-123').name)!
+    const { container } = render(<PostCard post={photoless} bigWordsColorName={other.name} />)
+    expect(container.querySelector('[data-testid="big-words-panel"]')?.getAttribute('data-color')).toBe(other.name)
+  })
+
+  it('picks from the three brand colours, all of them across posts', () => {
+    expect(BIG_WORDS_PALETTE.map((c) => c.name)).toEqual(['green', 'purple', 'orange'])
     const names = new Set<string>()
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 30; i++) {
       const c = bigWordsColor(`post-${i}`)
-      expect(BIG_WORDS_PALETTE).toContain(c)
       expect(bigWordsColor(`post-${i}`)).toBe(c)
       names.add(c.name)
     }
-    expect(names.size).toBe(BIG_WORDS_PALETTE.length)
+    expect(names.size).toBe(3)
+  })
+
+  it('never puts the same colour on two neighbouring photo-less cards', () => {
+    const photo = (id: string) => ({ id, image_url: 'https://example.com/p.jpg', has_image: true })
+    const none = (id: string) => ({ id, image_url: null, has_image: false })
+    const feed = [
+      ...Array.from({ length: 40 }, (_, i) => none(`n-${i}`)),
+      photo('p-1'),
+      none('after-photo'),
+      ...Array.from({ length: 20 }, (_, i) => (i % 3 === 0 ? photo(`p-x${i}`) : none(`m-${i}`))),
+    ]
+    const colors = assignBigWordsColors(feed)
+    for (let i = 1; i < feed.length; i++) {
+      const above = colors.get(feed[i - 1].id)
+      const here = colors.get(feed[i].id)
+      if (above && here) expect(here).not.toBe(above)
+    }
+    expect(colors.has('p-1')).toBe(false)
+    // A photo card breaks the run, so the card after it keeps its own colour
+    expect(colors.get('after-photo')).toBe(bigWordsColor('after-photo').name)
+    // Same feed, same colours
+    expect(assignBigWordsColors(feed)).toEqual(colors)
   })
 
   it('sizes short jobs bigger and clamps long ones', () => {
@@ -199,23 +239,24 @@ describe('PostCard big-words style (no photo)', () => {
     expect(p?.className).toContain('text-[26px]')
   })
 
-  it('keeps the status badge and the review prompt', () => {
+  it('keeps the status badge and the review prompt where photo cards have them', () => {
     const { container, getByText } = render(
       <PostCard post={{ ...photoless, under_review: true, user_id: 'me' }} reviewable />,
     )
-    expect(getByText('Fix submitted')).toBeTruthy()
+    expect(container.querySelector('.image-frame')?.textContent).toContain('Fix submitted')
     expect(getByText('Review')).toBeTruthy()
     const badged = render(<PostCard post={{ ...photoless, fixed: true }} showStatusBadge />)
-    expect(badged.getByText('Fixed')).toBeTruthy()
-    expect(container.querySelector('[data-testid="big-words-panel"]')).toBeTruthy()
+    expect(badged.container.querySelector('.image-frame')?.textContent).toContain('Fixed')
   })
 
   it('leaves a post with a photo as it was', () => {
     const { container } = render(<PostCard post={mockPost} />)
     expect(container.querySelector('[data-testid="big-words-panel"]')).toBeNull()
     expect(container.querySelector('.image-frame img')?.getAttribute('src')).toBe('https://example.com/image.jpg')
-    expect(container.querySelector('.marker-container')).toBeTruthy()
-    expect(container.textContent).toContain('Test description')
+    const footer = container.querySelector('.image-frame')!.nextElementSibling as HTMLElement
+    expect(footer.className).toContain('h-[104px]')
+    expect(footer.textContent).toContain('Test description')
+    expect(footer.querySelector('.marker-container')).toBeTruthy()
   })
 })
 

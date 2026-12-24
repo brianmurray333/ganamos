@@ -1,23 +1,27 @@
-import type { CSSProperties, ReactNode } from "react"
+import type { CSSProperties } from "react"
 import { cn } from "@/lib/utils"
 import { renderTextWithLinks } from "@/lib/linkify"
 
 /**
- * Block colours for a feed card with no photo. Each pair is the light-theme
- * tone, then the dark-theme one; both keep white text readable. A post always
- * gets the same colour (see bigWordsColor), so cards don't shuffle colours as
- * the feed re-renders.
+ * Block colours for a feed card with no photo: the app's three brand colours
+ * (green Earn, purple Play, orange Care). Light theme uses the brand shades,
+ * dark theme a step deeper; white text is at least 5:1 on every one.
  */
 export const BIG_WORDS_PALETTE = [
-  { name: "teal", light: "#0E6574", dark: "#0B5563" },
-  { name: "plum", light: "#7A3369", dark: "#6B2D5C" },
-  { name: "rust", light: "#9A4415", dark: "#8A3B12" },
-  { name: "green", light: "#236B41", dark: "#1F5F3A" },
+  { name: "green", light: "#15803D", dark: "#166534" },
+  { name: "purple", light: "#6D28D9", dark: "#5B21B6" },
+  { name: "orange", light: "#A35400", dark: "#8A4500" },
 ] as const
 
 export type BigWordsColor = (typeof BIG_WORDS_PALETTE)[number]
+export type BigWordsColorName = BigWordsColor["name"]
 
-/** A stable colour for a post: FNV-1a hash of its id, into the palette */
+/** A post with no photo, which the feed shows as big words on colour */
+export function isPhotoless(post: { imageUrl?: string | null; image_url?: string | null; has_image?: boolean | null }): boolean {
+  return !post.imageUrl && !post.image_url && post.has_image === false
+}
+
+/** A post's own colour, the same every render: FNV-1a hash of its id, into the palette */
 export function bigWordsColor(id: string | number | null | undefined): BigWordsColor {
   const s = String(id ?? "")
   let h = 0x811c9dc5
@@ -29,8 +33,32 @@ export function bigWordsColor(id: string | number | null | undefined): BigWordsC
 }
 
 /**
- * Short jobs get bigger words. Each size caps the lines, so a long job ends
- * in an ellipsis instead of stretching the card.
+ * Colours for a list of cards, top to bottom, so two photo-less cards next to
+ * each other never match: a card that would match the one above it moves to
+ * the next colour. A photo card in between breaks the run. Returns a colour
+ * for each photo-less post, by id.
+ */
+export function assignBigWordsColors(
+  posts: Array<{ id: string | number; imageUrl?: string | null; image_url?: string | null; has_image?: boolean | null }>,
+): Map<string, BigWordsColorName> {
+  const out = new Map<string, BigWordsColorName>()
+  let above: number | null = null
+  for (const post of posts) {
+    if (!isPhotoless(post)) {
+      above = null
+      continue
+    }
+    let i = BIG_WORDS_PALETTE.indexOf(bigWordsColor(post.id))
+    if (i === above) i = (i + 1) % BIG_WORDS_PALETTE.length
+    out.set(String(post.id), BIG_WORDS_PALETTE[i].name)
+    above = i
+  }
+  return out
+}
+
+/**
+ * Short jobs get bigger words. Each size caps the lines so the words fit the
+ * photo-sized frame, and a long job ends in an ellipsis.
  */
 export function bigWordsSize(text: string): "xl" | "lg" | "md" {
   const n = text.trim().length
@@ -40,34 +68,38 @@ export function bigWordsSize(text: string): "xl" | "lg" | "md" {
 }
 
 const sizeClass = {
-  xl: "text-[44px] leading-[48px] line-clamp-3",
-  lg: "text-[32px] leading-[38px] line-clamp-4",
-  md: "text-[26px] leading-[32px] line-clamp-5",
+  xl: "text-[44px] leading-[48px]",
+  lg: "text-[32px] leading-[38px]",
+  md: "text-[26px] leading-[32px]",
+} as const
+
+// A badge laid over the top of the frame takes about a line's worth of room
+const clampClass = {
+  xl: ["line-clamp-3", "line-clamp-2"],
+  lg: ["line-clamp-4", "line-clamp-3"],
+  md: ["line-clamp-5", "line-clamp-4"],
 } as const
 
 /**
- * A job with no photo, as a solid colour block: the job in big, bold words,
- * then the meta row and the reward along the bottom.
+ * A job with no photo: its words, big and bold, on a block of colour that
+ * fills the frame a photo would.
  */
 export function BigWordsPanel({
   id,
+  color: colorName,
   text,
-  badge,
-  meta,
-  reward,
+  inset = false,
   className,
 }: {
   id: string
+  /** Overrides the post's own colour (the feed's pick, so neighbours differ) */
+  color?: BigWordsColorName
   text: string
-  /** Status badge, shown above the words */
-  badge?: ReactNode
-  /** Poster, time, group and the like */
-  meta: ReactNode
-  /** Reward label, e.g. "1.5k" */
-  reward: string
+  /** Leave room at the top for a badge laid over the frame */
+  inset?: boolean
   className?: string
 }) {
-  const color = bigWordsColor(id)
+  const color = BIG_WORDS_PALETTE.find((c) => c.name === colorName) ?? bigWordsColor(id)
   const size = bigWordsSize(text)
   return (
     <div
@@ -75,39 +107,21 @@ export function BigWordsPanel({
       data-color={color.name}
       style={{ "--bw-light": color.light, "--bw-dark": color.dark } as CSSProperties}
       className={cn(
-        "flex min-h-[222px] w-full flex-col justify-between gap-[18px] p-5 text-white",
+        "h-full w-full overflow-hidden p-5 text-white",
+        inset && "pt-11",
         "bg-[var(--bw-light)] dark:bg-[var(--bw-dark)]",
         className,
       )}
     >
-      <div className="flex flex-col items-start gap-3">
-        {badge}
-        <p
-          className={cn(
-            "m-0 font-extrabold tracking-[-0.02em] [text-wrap:balance] [overflow-wrap:anywhere]",
-            sizeClass[size],
-          )}
-        >
-          {renderTextWithLinks(text)}
-        </p>
-      </div>
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-3 overflow-hidden text-[13px] leading-[18px] text-slate-100">
-          {meta}
-        </div>
-        <span
-          aria-label={`${reward} sats reward`}
-          className="flex flex-none items-center gap-[7px] rounded-full bg-white py-1 pl-1 pr-[13px] text-base font-bold leading-6 text-gray-900"
-        >
-          <span
-            aria-hidden="true"
-            className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-full border border-[#C5792D] bg-[#FED56B]"
-          >
-            <img src="/images/bitcoin-logo.png" alt="" width={23} height={23} loading="lazy" />
-          </span>
-          {reward}
-        </span>
-      </div>
+      <p
+        className={cn(
+          "m-0 font-extrabold tracking-[-0.02em] [text-wrap:balance] [overflow-wrap:anywhere]",
+          sizeClass[size],
+          clampClass[size][inset ? 1 : 0],
+        )}
+      >
+        {renderTextWithLinks(text)}
+      </p>
     </div>
   )
 }
