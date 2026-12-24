@@ -3,7 +3,7 @@
  * section's data (server-only).
  *
  * Owner decision: notify, don't block. Every referral reward that passes the
- * rules is paid (supabase/migrations/20261224040000_referral_notify.sql), and
+ * rules is paid (supabase/migrations/20261224050000_referral_notify.sql), and
  * the admin is emailed instead when:
  *   - a referrer passes REFERRAL_DAILY_CAP rewards in 24 hours (once per
  *     referrer per day: referral_alerts is claimed before sending);

@@ -5,7 +5,7 @@ export const PET_DEVICE_LIST_PRICE_SATS = 120000
 // link pays REFERRAL_DISCOUNT_SATS less; when that order is paid the kid gets
 // REFERRAL_REWARD_SATS (and as many pet coins) and the ambassador accessory.
 // The reward is also fixed in the SQL functions pet_order_referral_reward and
-// admin_resolve_referral_reward (supabase/migrations/20261224040000_referral_notify.sql):
+// admin_resolve_referral_reward (supabase/migrations/20261224050000_referral_notify.sql):
 // change them together.
 export const REFERRAL_DISCOUNT_SATS = 10000
 export const REFERRAL_REWARD_SATS = 10000

@@ -7,7 +7,7 @@
  * the wallet's balance reconciliation counts, plus an activity), the
  * ambassador rosette and a notice; or nothing, for the buyer's own family, an
  * inactive referrer, an underpaid order, or a cancelled or unpaid order.
- * Nothing is held (20261224040000_referral_notify): a referrer over the daily
+ * Nothing is held (20261224050000_referral_notify): a referrer over the daily
  * threshold, or an order with no recorded amount, is paid and the admin is
  * emailed. Only the service role may call it or read the rewards table.
  */

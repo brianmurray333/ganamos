@@ -1,5 +1,5 @@
 /**
- * Integration: admin_resolve_referral_reward (20261224040000_referral_notify.sql)
+ * Integration: admin_resolve_referral_reward (20261224050000_referral_notify.sql)
  * against the real database.
  *
  * Rewards held before holds were removed can be released (paid exactly like

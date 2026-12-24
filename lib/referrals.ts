@@ -130,7 +130,7 @@ export async function payReferralReward(
     }
     const result = data as ReferralRewardResult
     if (result.status === "held") {
-      // Only rewards held before holds were removed (20261224040000_referral_notify)
+      // Only rewards held before holds were removed (20261224050000_referral_notify)
       console.error(`[referrals] Reward for ${order.order_number} is held (${result.reason}); review it in admin Referrals`)
     } else if (result.status === "rewarded" && !result.repeat) {
       console.log(`[referrals] Rewarded the referrer of ${order.order_number} (referral #${result.referral_number})`)
