@@ -613,6 +613,17 @@ export function SatoshiPetLanding({
         </div>
       </section>
 
+      <section id="kids" style={{background: "#EDE6FF", padding: "72px 24px"}}>
+        <figure className="spv-quote" style={{maxWidth: "1000px", margin: "0 auto", background: "#fff", borderRadius: "48px", padding: "28px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "36px"}}>
+          <img src="/satoshi-pet/v2/tom.jpg" alt="Tom smiling and holding up his red Satoshi Pet" width={900} height={900} loading="lazy" style={{flex: "1 1 280px", maxWidth: "380px", width: "100%", height: "auto", aspectRatio: "1 / 1", objectFit: "cover", borderRadius: "36px"}} />
+          <div style={{flex: "1 1 340px", minWidth: "0"}}>
+            <span style={{fontWeight: "800", color: "#6d28d9"}}>What kids say</span>
+            <blockquote style={{margin: "8px 0 18px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "34px", lineHeight: "1.15", color: "#1F1A3D"}}>&ldquo;Satoshi Pets are amazing! I love how you can play games on them, and they kind of teach you how to do good deeds.&rdquo;</blockquote>
+            <figcaption style={{display: "flex", alignItems: "center", gap: "10px", fontSize: "18px", fontWeight: "800"}}><img src="/satoshi-pet/v2/coin.png" alt="" width={28} height={28} style={{width: "28px", height: "28px"}} />Tom, Satoshi Pet owner</figcaption>
+          </div>
+        </figure>
+      </section>
+
       <section id="faq" style={{background: "#FFF7E8", padding: "72px 24px"}}>
         <div style={{maxWidth: "860px", margin: "0 auto"}}>
           <h2 className="spv-h2" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "44px", textAlign: "center", margin: "0 0 24px"}}>Frequently asked questions</h2>
