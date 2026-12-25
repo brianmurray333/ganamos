@@ -335,7 +335,7 @@ export function SatoshiPetLanding({
             <a href="#order" onClick={v.order} style={{background: "#f7931a", color: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px"}}>{v.orderWord} now</a>
             <a href="#diy" style={{background: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px", boxShadow: "inset 0 0 0 3px #1F1A3D"}}>Build your own</a>
           </div>
-          <p style={{margin: "16px 0 0", fontSize: "15px", color: "#6B6680"}}>Pay with Bitcoin Lightning · In stock, ships right away within the US</p>
+          <p style={{margin: "16px 0 0", fontSize: "15px", color: "#6B6680"}}>Pay with Bitcoin Lightning · In stock and ready to ship within the US</p>
         </div>
 
         <div className="spv-art" style={{flex: "1 1 520px", minWidth: "0", position: "relative", height: "470px"}} role="img" aria-label="Three SatoshiPets in a cluster, the big gold one on a keyring switching between a smile and +500 sats, with pop-up alerts: new job, sats earned, new high score and hungry">

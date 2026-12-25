@@ -40,7 +40,7 @@ export default function ContactPage() {
             </div>
 
             <p className="text-gray-700 mb-6">
-              Satoshi Pet and Ganamos are run by Ganamos LLC. Questions about an order, a return, your pet or your account? Get in touch.
+              Satoshi Pet and Ganamos are run by Ganamos LLC. Questions about an order, your pet or your account? Get in touch.
             </p>
 
             <h2 className={h2}>Email</h2>

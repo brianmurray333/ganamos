@@ -50,11 +50,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.2,
     },
     {
-      url: `${baseUrl}/refunds`,
-      changeFrequency: 'yearly',
-      priority: 0.2,
-    },
-    {
       url: `${baseUrl}/shipping`,
       changeFrequency: 'yearly',
       priority: 0.2,

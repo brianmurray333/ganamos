@@ -5,8 +5,8 @@ import { STORE_POLICIES_UPDATED } from "@/lib/store-policies"
 import { SUPPORT_EMAIL } from "@/lib/pet-order-constants"
 
 export const metadata: Metadata = {
-  title: "Shipping Policy - Satoshi Pet",
-  description: "Shipping policy for Satoshi Pet orders: where we ship, how fast, and what to do if a package is lost or damaged",
+  title: "Shipping & Returns - Satoshi Pet",
+  description: "Shipping and returns for Satoshi Pet orders: where we ship, how fast, and what happens if an order is cancelled, lost, damaged or not working",
 }
 
 const link = "text-emerald-600 hover:text-emerald-700 underline"
@@ -26,7 +26,7 @@ export default function ShippingPage() {
         <div className="absolute inset-0 bg-black/40" />
         <div className="relative z-10 flex items-center justify-center h-full">
           <div className="text-center text-white px-4">
-            <h1 className="text-4xl font-bold mb-2">Shipping Policy</h1>
+            <h1 className="text-4xl font-bold mb-2">Shipping &amp; Returns</h1>
             <p className="text-lg opacity-90">Getting your Satoshi Pet to you</p>
           </div>
         </div>
@@ -55,22 +55,38 @@ export default function ShippingPage() {
 
             <h2 className={h2}>3. When it ships</h2>
             <ul className={list}>
-              <li>Satoshi Pets are in stock. We ship within 2 business days of your payment.</li>
-              <li>Once shipped, delivery usually takes 5–7 business days (7–10 business days to Alaska and Hawaii).</li>
-              <li>We'll email you when your order ships. Your order page (the link in your order confirmation email) shows the tracking number once it's on its way.</li>
+              <li>Satoshi Pets are in stock and ready to ship. We ship orders quickly.</li>
+              <li>We'll email you when your order is on its way. Your order page (the link in your order confirmation email) also shows the tracking number once it ships.</li>
+              <li>Delivery time depends on the carrier and where you live; Alaska and Hawaii can take a little longer.</li>
             </ul>
 
             <h2 className={h2}>4. Wrong address?</h2>
             <p className="text-gray-700 mb-4">
-              Please check your address at checkout. If you spot a mistake, email <a href={`mailto:${SUPPORT_EMAIL}`} className={link}>{SUPPORT_EMAIL}</a> right away and we'll fix it if your order hasn't shipped yet.
+              Please check your address at checkout. If you spot a mistake, email <a href={`mailto:${SUPPORT_EMAIL}`} className={link}>{SUPPORT_EMAIL}</a> as soon as you can and we'll fix it if your order hasn't shipped yet.
             </p>
 
-            <h2 className={h2}>5. Lost or damaged packages</h2>
+            <h2 className={h2}>5. Lost packages</h2>
             <p className="text-gray-700 mb-4">
-              If your package hasn't arrived, is lost, or arrives damaged, email <a href={`mailto:${SUPPORT_EMAIL}`} className={link}>{SUPPORT_EMAIL}</a> with your order number. We'll replace it or refund you. See our <a href="/refunds" className={link}>Refund &amp; Return Policy</a>.
+              If your package hasn't arrived or is lost, email <a href={`mailto:${SUPPORT_EMAIL}`} className={link}>{SUPPORT_EMAIL}</a> with your order number. We'll replace it or refund you.
             </p>
 
-            <h2 className={h2}>6. Questions</h2>
+            <h2 id="returns" className={`${h2} scroll-mt-24`}>6. Returns and refunds</h2>
+            <p className="text-gray-700 mb-4">
+              <strong>All sales are final. We don't accept returns or exchanges.</strong> So you're never stuck, we make these exceptions:
+            </p>
+            <ul className={list}>
+              <li><strong>Cancelled before it ships:</strong> if you cancel before your order ships, we refund you in full, shipping included.</li>
+              <li><strong>Damaged or not working on arrival:</strong> if your Satoshi Pet arrives damaged or doesn't work, tell us within 14 days of delivery and we'll replace it, or refund you if we can't.</li>
+              <li><strong>Lost in the mail:</strong> we'll replace it or refund you (see above).</li>
+            </ul>
+            <p className="text-gray-700 mb-4">
+              <strong>How:</strong> email <a href={`mailto:${SUPPORT_EMAIL}`} className={link}>{SUPPORT_EMAIL}</a> with your order number (and a photo, for a damaged pet). Please don't send anything back unless we ask.
+            </p>
+            <p className="text-gray-700 mb-4">
+              <strong>Refunds</strong> go back to your original payment method. Bitcoin payments are refunded in bitcoin, the same number of sats you paid, to a Lightning invoice or bitcoin address you give us. Card payments are refunded to the card you paid with.
+            </p>
+
+            <h2 className={h2}>7. Questions</h2>
             <p className="text-gray-700 mb-4">
               See our <a href="/contact" className={link}>Contact</a> page. We usually reply within 1–2 business days.
             </p>

@@ -17,7 +17,7 @@ import { escapeHtml, whiteText, GMAIL_DARK_MODE_CSS } from "@/lib/email-layout"
 import {
   GANAMOS_SIGNUP_FOR_PET_URL,
   PET_INVOICE_EXPIRY_SECONDS,
-  SHIPS_RIGHT_AWAY_TEXT,
+  IN_STOCK_TEXT,
   SUPPORT_EMAIL,
 } from "@/lib/pet-order-constants"
 import { payReferralReward, sweepReferralRewards } from "@/lib/referrals"
@@ -365,7 +365,7 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
         <tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">Amount Paid</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;"><strong>${total} sats</strong></td></tr>
         <tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">Status</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;"><strong style="color:#15803d;">Confirmed</strong></td></tr>
         ${discount > 0 ? `<tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">Friend discount</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;">-${escapeHtml(discount.toLocaleString("en-US"))} sats</td></tr>` : ""}
-        <tr><td colspan="2" style="padding:8px 0;color:#374151;">${escapeHtml(SHIPS_RIGHT_AWAY_TEXT)}</td></tr>
+        <tr><td colspan="2" style="padding:8px 0;color:#374151;">${escapeHtml(IN_STOCK_TEXT)}</td></tr>
       </table>
       <p style="margin:16px 0 4px;color:#6b7280;">Shipping to</p>
       <p style="margin:0;color:#1a1a1a;">${addressLinesHtml(order)}</p>
@@ -378,7 +378,7 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
 
     <p><strong>What's Next?</strong></p>
     <ul>
-      <li>We'll ship your Satoshi Pet right away</li>
+      <li>We'll get your Satoshi Pet ready to ship</li>
       <li>You'll receive a shipping confirmation email with tracking info</li>
       <li>Once it arrives, visit <a href="https://satoshipet.com/setup">satoshipet.com/setup</a> to get started</li>
     </ul>
