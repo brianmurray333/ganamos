@@ -293,7 +293,12 @@ export function createFakeSupabase(initial: Tables = {}) {
     post.reward_paid_at = new Date().toISOString()
     post.reward_paid_to = args.p_fixer_id
     fixer.balance = (fixer.balance || 0) + post.reward
-    fixer.pet_coins = (fixer.pet_coins || 0) + post.reward
+    // No coins for your own job: the fixer posted or funded it (20261225000000_coin_rules)
+    const funder = post.funding_transaction_id
+      ? (tables.transactions || []).find(t => t.id === post.funding_transaction_id)?.user_id
+      : undefined
+    const ownJob = args.p_fixer_id === post.user_id || (!!funder && args.p_fixer_id === funder)
+    fixer.pet_coins = (fixer.pet_coins || 0) + (ownJob ? 0 : post.reward)
     fixer.fixed_issues_count = (fixer.fixed_issues_count || 0) + 1
     const tx = { id: nextId('tx'), user_id: args.p_fixer_id, type: 'internal', amount: post.reward, status: 'completed', memo: args.p_memo }
     ;(tables.transactions ||= []).push(tx)

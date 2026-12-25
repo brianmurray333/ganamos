@@ -24,12 +24,12 @@ let buyCalls: any[]
 
 const uuid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
 
-function setup({ coins = 1000, status = 'paired', secret = SECRET } = {}) {
+function setup({ coins = 1000, status = 'paired', secret = SECRET, kid = 'active' } = {}) {
   DEVICE = uuid(1000 + ++n)
   buyCalls = []
   db = createFakeSupabase({
     devices: [{ id: DEVICE, user_id: KID, pet_name: 'Biscuit', status, game_secret_hash: hashGameSecret(secret) }],
-    profiles: [{ id: KID, balance: 5000, pet_coins: coins }],
+    profiles: [{ id: KID, balance: 5000, pet_coins: coins, status: kid }],
     pet_shop_purchases: [],
     pet_shop_donations: [],
     pet_outfits: [],
@@ -38,6 +38,8 @@ function setup({ coins = 1000, status = 'paired', secret = SECRET } = {}) {
   db.rpcHandlers.pet_shop_buy = (a: any) => {
     buyCalls.push(a)
     const profile = db.tables.profiles.find((p: any) => p.id === a.p_user_id)!
+    // Only an active account spends coins (20261225000000_coin_rules.sql)
+    if ((profile.status ?? 'active') !== 'active') return { data: { ok: false, reason: 'account_inactive' }, error: null }
     const repeat = db.tables.pet_shop_purchases.find((p: any) => p.user_id === a.p_user_id && p.client_purchase_id === a.p_client_purchase_id)
     if (repeat) return { data: { ok: true, repeat: true, coins: profile.pet_coins }, error: null }
     if (db.tables.pet_shop_purchases.some((p: any) => p.user_id === a.p_user_id && p.item_id === a.p_item_id))
@@ -84,6 +86,15 @@ describe('pet shop device routes', () => {
     expect(body).toMatchObject({ success: true, owned: ['wizard'], wearing: 'wizard', coins: 200 })
     expect(db.tables.pet_shop_donations).toEqual([])  // nothing is donated
     expect(db.tables.profiles[0].balance).toBe(5000)  // and no sats move
+  })
+
+  it('refuses a suspended account (403) and takes no coins', async () => {
+    setup({ kid: 'suspended' })
+    const { status, body } = await buy({ itemId: 'wizard', purchaseId: uuid(1) })
+    expect(status).toBe(403)
+    expect(body.success).toBe(false)
+    expect(db.tables.profiles[0].pet_coins).toBe(1000)
+    expect(db.tables.pet_shop_purchases).toEqual([])
   })
 
   it('refuses an unknown item and a missing purchase id', async () => {

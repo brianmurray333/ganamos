@@ -80,6 +80,14 @@ export async function POST(request: NextRequest) {
       p_timestamp: new Date(timestamp || Date.now()).toISOString(),
     })
 
+    if (spendError?.message?.includes("account_inactive")) {
+      // Only an active account can spend coins; nothing was recorded
+      return NextResponse.json(
+        { success: false, error: "account_inactive" },
+        { status: 403 }
+      )
+    }
+
     if (spendError) {
       console.error("Error in spend_coins RPC:", spendError)
       return NextResponse.json(

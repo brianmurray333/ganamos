@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     }
     const result = data as { ok: boolean; reason?: string; coins?: number }
     if (!result.ok) {
-      if (result.reason === "inactive") return shopError(403, "Account not active")
+      if (result.reason === "account_inactive" || result.reason === "inactive") return shopError(403, "Account not active")
       if (result.reason === "insufficient")
         return shopError(402, "Not enough coins", { coins: Number(result.coins ?? 0), cost: REVIVE_COST })
       console.error("[Pet Revive] Refused:", result.reason)

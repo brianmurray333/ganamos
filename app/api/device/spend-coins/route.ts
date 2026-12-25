@@ -41,7 +41,8 @@ export async function POST(request: NextRequest) {
 
     const { amount, action } = body // action: 'feed', 'heal', or 'game'
 
-    if (!amount || amount <= 0) {
+    const spendAmount = Number(amount)
+    if (!amount || !Number.isInteger(spendAmount) || spendAmount <= 0) {
       return NextResponse.json(
         {
           success: false,
@@ -71,50 +72,18 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Get current coins
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("pet_coins")
-      .eq("id", device.user_id)
-      .single()
+    // Spend atomically in the database: the profile row is locked, only an
+    // active account can spend, and coins are refused (never go negative)
+    // when the balance is short.
+    const { data: spendData, error: spendError } = await supabase.rpc("spend_pet_coins", {
+      p_user_id: device.user_id,
+      p_device_id: deviceId,
+      p_amount: spendAmount,
+      p_action: typeof action === "string" ? action : null,
+    })
 
-    if (profileError || !profile) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "User profile not found",
-        },
-        { status: 404 }
-      )
-    }
-
-    const currentCoins = parseInt(profile.pet_coins || "0")
-
-    // Check sufficient coins
-    if (currentCoins < amount) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Insufficient coins",
-          currentCoins,
-          required: amount,
-        },
-        { status: 400 }
-      )
-    }
-
-    // Deduct coins from profile (pet_coins)
-    const newCoins = currentCoins - amount
-    const { error: updateError } = await supabase
-      .from("profiles")
-      .update({
-        pet_coins: newCoins,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", device.user_id)
-
-    if (updateError) {
-      console.error("Error updating coins:", updateError)
+    if (spendError || !spendData) {
+      console.error("Error spending coins:", spendError)
       return NextResponse.json(
         {
           success: false,
@@ -124,19 +93,59 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    const result = spendData as { ok: boolean; reason?: string; coins?: number }
+    if (!result.ok) {
+      if (result.reason === "account_inactive") {
+        return NextResponse.json(
+          { success: false, error: "account_inactive" },
+          { status: 403 }
+        )
+      }
+      if (result.reason === "insufficient") {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Insufficient coins",
+            currentCoins: result.coins ?? 0,
+            required: spendAmount,
+          },
+          { status: 400 }
+        )
+      }
+      if (result.reason === "no_profile") {
+        return NextResponse.json(
+          { success: false, error: "User profile not found" },
+          { status: 404 }
+        )
+      }
+      if (result.reason === "bad_amount") {
+        return NextResponse.json(
+          { success: false, error: "Valid amount required" },
+          { status: 400 }
+        )
+      }
+      console.error("Spend coins refused:", result.reason)
+      return NextResponse.json(
+        { success: false, error: "Failed to update coins" },
+        { status: 500 }
+      )
+    }
+
+    const newCoins = Number(result.coins ?? 0)
+
     // Also deduct from device.coins (per-device tracking for firmware reconciliation)
     const deviceCoins = device.coins || 0
-    const newDeviceCoins = Math.max(0, deviceCoins - amount)
+    const newDeviceCoins = Math.max(0, deviceCoins - spendAmount)
     await supabase
       .from("devices")
       .update({ coins: newDeviceCoins })
       .eq("id", deviceId)
     
-    console.log(`[Spend Coins] Device ${maskDeviceId(deviceId)} spent ${amount} coins on ${action}. Device coins: ${deviceCoins} -> ${newDeviceCoins}`)
+    console.log(`[Spend Coins] Device ${maskDeviceId(deviceId)} spent ${spendAmount} coins on ${action}. Device coins: ${deviceCoins} -> ${newDeviceCoins}`)
 
     return NextResponse.json({
       success: true,
-      coinsSpent: amount,
+      coinsSpent: spendAmount,
       newCoinBalance: newCoins, // Return profile.pet_coins (backwards compatible)
       action,
     })

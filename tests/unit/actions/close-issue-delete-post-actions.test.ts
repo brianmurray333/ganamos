@@ -133,6 +133,18 @@ describe('closeIssueAction', () => {
       expect(balance(OWNER_ID)).toBe(OWNER_START) // the owner already paid when posting
     })
 
+    it('closing your own job as its fixer returns your sats but creates no pet coins', async () => {
+      setup()
+
+      const result = await close('posteruser')
+
+      expect(result).toEqual({ success: true })
+      expect(post()).toMatchObject({ fixed: true, fixed_by: OWNER_ID, reward_paid_to: OWNER_ID })
+      expect(balance(OWNER_ID)).toBe(OWNER_START + REWARD) // the escrow comes back
+      expect(db.row('profiles', OWNER_ID)!.pet_coins).toBe(0) // but no coins are minted
+      expect(payoutRpcs()).toHaveLength(1)
+    })
+
     it('pays via the pay_fix_reward RPC (admin client) exactly once, with no direct balance writes', async () => {
       setup()
 
