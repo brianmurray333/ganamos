@@ -15,7 +15,8 @@
  * Since 20261225040000_usd_pricing the reward is the amount stored on the
  * order (referral_reward_sats: $5 in sats at the order's rate, or 10,000 for
  * orders from before USD pricing); a missing or not-sane stored amount is
- * skipped as 'reward_unknown'. seedOrder stores 10,000 unless told otherwise.
+ * skipped as 'reward_unknown'. seedOrder inserts a USD-priced order (so the
+ * legacy-order trigger leaves it alone) storing 10,000 unless told otherwise.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import {
@@ -56,9 +57,10 @@ async function seedOrder(referrerId: string | null, o: {
   const row = await queryOne<{ id: string }>(
     `INSERT INTO pet_orders (order_number, email, full_name, address_line1, city, state, postal_code,
        device_price_sats, shipping_price_sats, total_price_sats, payment_hash, payment_status, order_status,
-       paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats, referral_reward_sats)
+       paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats, referral_reward_sats,
+       price_usd_cents, shipping_usd_cents)
      VALUES ($1, $2, 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', $3, 12000, $4, $5, $6, $7,
-       $11, FALSE, $8, $9, $10, $12)
+       $11, FALSE, $8, $9, $10, $12, 3900, 600)
      RETURNING id`,
     [
       orderNumber(), o.email ?? 'friend@example.com', total - 12000, total, hash.slice(0, 64),
@@ -238,6 +240,55 @@ describe('pet_order_referral_reward', () => {
     }
     expect(await money(kid.id)).toEqual({ balance: 51000, pet_coins: 51000 })
     expect(await referralTxCount(kid.id)).toBe(2)
+  })
+
+  it('an order inserted by the pre-USD code (no reward, no price_usd_cents) gets 10,000 and is paid it', async () => {
+    const kid = await seedKid()
+    // The old code's insert shape: referrer, sats prices, no USD columns, no reward
+    const hash = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 64)
+    const row = await queryOne<{ id: string; referral_reward_sats: number }>(
+      `INSERT INTO pet_orders (order_number, email, full_name, address_line1, city, state, postal_code,
+         device_price_sats, shipping_price_sats, total_price_sats, payment_hash, payment_status, order_status,
+         paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats)
+       VALUES ($1, 'legacy@example.com', 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', 110000, 12000, 122000,
+         $2, 'paid', 'confirmed', NOW(), FALSE, $3, 10000, 122000)
+       RETURNING id, referral_reward_sats`,
+      [orderNumber(), hash, kid.id]
+    )
+    createdOrders.push(row.id)
+    expect(row.referral_reward_sats).toBe(10000)
+    expect((await reward(row.id)).data).toMatchObject({ ok: true, status: 'rewarded', amount: 10000 })
+    expect(await money(kid.id)).toEqual({ balance: 10000, pet_coins: 10000 })
+  })
+
+  it('a USD-priced order with no reward is not filled in by the trigger, and is refused', async () => {
+    const kid = await seedKid()
+    const hash = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 64)
+    const row = await queryOne<{ id: string; referral_reward_sats: number | null }>(
+      `INSERT INTO pet_orders (order_number, email, full_name, address_line1, city, state, postal_code,
+         device_price_sats, shipping_price_sats, total_price_sats, payment_hash, payment_status, order_status,
+         paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats, price_usd_cents, shipping_usd_cents)
+       VALUES ($1, 'usd@example.com', 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', 39000, 6000, 45000,
+         $2, 'paid', 'confirmed', NOW(), FALSE, $3, 5000, 45000, 3900, 600)
+       RETURNING id, referral_reward_sats`,
+      [orderNumber(), hash, kid.id]
+    )
+    createdOrders.push(row.id)
+    expect(row.referral_reward_sats).toBeNull()
+    expect((await reward(row.id)).data).toMatchObject({ ok: true, status: 'skipped', reason: 'reward_unknown' })
+    expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
+  })
+
+  it('the trigger leaves unreferred orders and explicit rewards alone; its function is not callable by clients', async () => {
+    const unreferred = await seedOrder(null)
+    expect(await queryOne('SELECT referral_reward_sats FROM pet_orders WHERE id = $1', [unreferred.id])).toEqual({ referral_reward_sats: null })
+    const kid = await seedKid()
+    const explicit = await seedOrder(kid.id, { rewardSats: 5148 })
+    expect(await queryOne('SELECT referral_reward_sats FROM pet_orders WHERE id = $1', [explicit.id])).toEqual({ referral_reward_sats: 5148 })
+    for (const role of ['anon', 'authenticated']) {
+      const r = await queryOne<{ ok: boolean }>(`SELECT has_function_privilege($1, 'public.pet_orders_legacy_referral_reward()', 'EXECUTE') AS ok`, [role])
+      expect(r.ok).toBe(false)
+    }
   })
 
   it('no reward without a recorded payment, even with a stored reward', async () => {

@@ -21,8 +21,10 @@
 -- (step 2), so an undecided or held reward on them is paid as before.
 --
 -- Additive. Apply before deploying the code (PET_ORDER_COLUMNS reads the new
--- columns). Run step 2 again after the deploy: it is idempotent and covers
--- any referred order the old code created in between.
+-- columns). Between the migration and the deploy, the old code still creates
+-- sats-priced referred orders without a reward amount: the trigger in step 2b
+-- gives each of them the 10,000 sats it was promised, so none can be skipped.
+-- Re-running step 2 after the deploy is harmless but not needed.
 
 -- --------------------------------------------------------------------------
 -- 1. pet_orders: the dollar amounts and the reward, decided at order creation.
@@ -51,6 +53,33 @@ COMMENT ON COLUMN public.pet_orders.bitcoin_price_usd IS 'BTC/USD rate used to p
 UPDATE public.pet_orders
 SET referral_reward_sats = 10000
 WHERE referrer_id IS NOT NULL AND referral_reward_sats IS NULL AND price_usd_cents IS NULL;
+
+-- --------------------------------------------------------------------------
+-- 2b. Orders still created by the pre-USD code (in the window between this
+--     migration and the deploy) get their promised 10,000 sats. A row from
+--     the old code is referred, has no reward and no price_usd_cents; the new
+--     code always sets price_usd_cents, so a USD-priced order with no reward
+--     is left alone and refused at payout ('reward_unknown').
+--     SECURITY INVOKER: it only edits the row being inserted.
+-- --------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.pet_orders_legacy_referral_reward()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF NEW.referrer_id IS NOT NULL AND NEW.referral_reward_sats IS NULL AND NEW.price_usd_cents IS NULL THEN
+    NEW.referral_reward_sats := 10000;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.pet_orders_legacy_referral_reward() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS pet_orders_legacy_referral_reward ON public.pet_orders;
+CREATE TRIGGER pet_orders_legacy_referral_reward
+  BEFORE INSERT ON public.pet_orders
+  FOR EACH ROW EXECUTE FUNCTION public.pet_orders_legacy_referral_reward();
 
 -- --------------------------------------------------------------------------
 -- 3. Helpers (internal). _referral_credit takes the amount now: the

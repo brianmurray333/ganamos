@@ -702,6 +702,7 @@ REVOKE ALL ON public.referral_alerts FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.admin_resolve_referral_reward(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._referral_ineligible_reason(public.pet_orders) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._referral_credit(UUID, INTEGER) FROM PUBLIC, anon, authenticated; -- takes the amount since 20261225040000_usd_pricing
+REVOKE ALL ON FUNCTION public.pet_orders_legacy_referral_reward() FROM PUBLIC, anon, authenticated;
 
 -- The weekly digest and feather tables are server-only (see 20261224030000_weekly_digest_feather).
 REVOKE ALL ON public.feather_awards FROM PUBLIC, anon, authenticated;
