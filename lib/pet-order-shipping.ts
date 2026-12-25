@@ -41,7 +41,7 @@ export function renderOrderShippedEmail(order: PetOrderRow): { subject: string; 
   const tracking = order.tracking_number ? String(order.tracking_number) : null
   const carrier = order.tracking_carrier || DEFAULT_SHIPPING_CARRIER
   const link = trackingUrl(carrier, tracking)
-  const linkStyle = "color:#16a34a;font-weight:700;"
+  const linkStyle = "color:#6d28d9;font-weight:700;"
 
   const details: Array<[string, string]> = [["Order", escapeHtml(order.order_number)]]
   if (tracking) {
@@ -64,7 +64,7 @@ export function renderOrderShippedEmail(order: PetOrderRow): { subject: string; 
     ],
     details,
     callout: {
-      tone: "success",
+      tone: "purple",
       title: "When it arrives",
       html: `Plug it in, connect it to your Wi&#8209;Fi, then link it to your Ganamos account. The steps are at <a href="${PET_SETUP_URL}" style="${linkStyle}">satoshipet.com/setup</a>.`,
     },
@@ -72,7 +72,8 @@ export function renderOrderShippedEmail(order: PetOrderRow): { subject: string; 
     afterParagraphs: [
       `Questions? Reply to this email or write to <a href="mailto:${SUPPORT_EMAIL}" style="${linkStyle}">${SUPPORT_EMAIL}</a>.`,
     ],
-    footer: `You're getting this because you ordered a <a href="${PET_SITE_URL}" style="color:#16a34a;text-decoration:none;">Satoshi Pet</a>. The order link above shows your address, so please don't share it.`,
+    brand: "satoshipet",
+    footer: `You're getting this because you ordered a <a href="${PET_SITE_URL}" style="color:#6d28d9;text-decoration:none;">Satoshi Pet</a>. The order link above shows your address, so please don't share it.`,
   })
 
   return { subject: "Your Satoshi Pet is on its way! 🐾", html }

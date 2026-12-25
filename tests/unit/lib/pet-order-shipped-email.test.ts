@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { renderOrderShippedEmail } from '@/lib/pet-order-shipping'
+import { renderEmail } from '@/lib/email-layout'
 import { normalizeTrackingNumber, trackingUrl } from '@/lib/pet-order-shipping-shared'
 
 const base = {
@@ -43,6 +44,25 @@ describe('renderOrderShippedEmail', () => {
     expect(html).not.toContain('<img src=x>')
     expect(html).toContain('ABC-1')
     expect(html).not.toContain('tLabels=')
+  })
+})
+
+describe('Satoshi Pet branding', () => {
+  it('uses the hosted Satoshi Pet logo and store colours, not the Ganamos band', () => {
+    const { html } = renderOrderShippedEmail({ ...base, tracking_number: null })
+    expect(html).toContain('src="https://www.ganamos.earth/email/satoshipet-logo.png"')
+    expect(html).toContain('alt="SatoshiPet"')
+    expect(html).toContain('href="https://satoshipet.com"')
+    expect(html).toContain('background:#FFF7E8')
+    expect(html).toContain('background:#f7931a')
+    expect(html).not.toContain('logo-wordmark.png')
+  })
+
+  it('leaves other emails on the Ganamos brand', () => {
+    const html = renderEmail({ title: 'Bitcoin Received', button: { label: 'Open', href: 'https://www.ganamos.earth' } })
+    expect(html).toContain('https://www.ganamos.earth/email/logo-wordmark.png')
+    expect(html).toContain('background:#16a34a')
+    expect(html).not.toContain('satoshipet-logo.png')
   })
 })
 
