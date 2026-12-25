@@ -717,3 +717,6 @@ REVOKE ALL ON FUNCTION public.reserve_phone_verification(UUID, UUID, TEXT, TEXT,
 -- Coin spends are server-only (see 20261225000000_coin_rules).
 REVOKE ALL ON FUNCTION public.spend_pet_coins(UUID, UUID, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION spend_coins(VARCHAR(36), UUID, UUID, INTEGER, VARCHAR(64), TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
+
+-- Post reward cap check is server-only (20261225010000_server_only_reward_cap_check)
+REVOKE ALL ON FUNCTION public.check_post_reward_cap(UUID, INTEGER) FROM PUBLIC, anon, authenticated;
