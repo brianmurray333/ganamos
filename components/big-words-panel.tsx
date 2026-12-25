@@ -84,11 +84,31 @@ const clampClass = {
  * A job with no photo: its words, big and bold, on a block of colour that
  * fills the frame a photo would.
  */
+const COLOR_KEY = (id: string) => `bigwords:${id}`
+
+/** The colour a card showed (the feed may move it off the post's own), so the job's page matches */
+export function rememberBigWordsColor(id: string, name: BigWordsColorName | undefined) {
+  if (!name) return
+  try {
+    sessionStorage.setItem(COLOR_KEY(id), name)
+  } catch {}
+}
+
+export function rememberedBigWordsColor(id: string): BigWordsColorName | undefined {
+  try {
+    const v = sessionStorage.getItem(COLOR_KEY(id))
+    return BIG_WORDS_PALETTE.some((c) => c.name === v) ? (v as BigWordsColorName) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function BigWordsPanel({
   id,
   color: colorName,
   text,
   inset = false,
+  full = false,
   className,
 }: {
   id: string
@@ -97,6 +117,8 @@ export function BigWordsPanel({
   text: string
   /** Leave room at the top for a badge laid over the frame */
   inset?: boolean
+  /** The job's own page: every word, and the frame grows if they need more room */
+  full?: boolean
   className?: string
 }) {
   const color = BIG_WORDS_PALETTE.find((c) => c.name === colorName) ?? bigWordsColor(id)
@@ -107,7 +129,7 @@ export function BigWordsPanel({
       data-color={color.name}
       style={{ "--bw-light": color.light, "--bw-dark": color.dark } as CSSProperties}
       className={cn(
-        "h-full w-full overflow-hidden p-5 text-white",
+        full ? "aspect-golden w-full p-5 text-white" : "h-full w-full overflow-hidden p-5 text-white",
         inset && "pt-11",
         "bg-[var(--bw-light)] dark:bg-[var(--bw-dark)]",
         className,
@@ -117,7 +139,7 @@ export function BigWordsPanel({
         className={cn(
           "m-0 font-extrabold tracking-[-0.02em] [text-wrap:balance] [overflow-wrap:anywhere]",
           sizeClass[size],
-          clampClass[size][inset ? 1 : 0],
+          full ? "whitespace-pre-line" : clampClass[size][inset ? 1 : 0],
         )}
       >
         {renderTextWithLinks(text)}

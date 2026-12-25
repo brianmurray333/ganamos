@@ -10,7 +10,7 @@ import { reverseGeocode, getTravelTimes, getCurrentLocationWithName, type Travel
 import { Car, Footprints, CheckCircle, Clock, Circle, Timer, PawPrint, User } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
-import { BigWordsPanel, isPhotoless, type BigWordsColorName } from "@/components/big-words-panel"
+import { BigWordsPanel, isPhotoless, rememberBigWordsColor, type BigWordsColorName } from "@/components/big-words-panel"
 
 // State abbreviation mapping
 const stateAbbreviations: { [key: string]: string } = {
@@ -319,6 +319,7 @@ export function PostCard({
     // Immediately navigate to the post detail page
     // Don't preventDefault as it can interfere with navigation
     e.stopPropagation()
+    if (isPhotoless(post)) rememberBigWordsColor(String(post.id), bigWordsColorName)
     router.push(`/post/${post.id}`)
   }
 

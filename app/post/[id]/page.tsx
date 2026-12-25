@@ -14,7 +14,7 @@ import { getCurrentLocation } from "@/lib/mock-location"
 import { formatSatsValue } from "@/lib/utils"
 import { BitcoinLogo } from "@/components/bitcoin-logo"
 import { notifyPostGone } from "@/lib/feed-events"
-import { JobTextPanel } from "@/components/job-text-panel"
+import { BigWordsPanel, rememberedBigWordsColor } from "@/components/big-words-panel"
 import { jobHeading } from "@/lib/job-heading"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -2443,11 +2443,13 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                   <span className="sr-only">Close</span>
                 </Button>
               </div>
-              {/* The words in place of an image, all of them (the title stops at 50 characters) */}
-              <JobTextPanel
+              {/* The words in place of an image, all of them (the title stops at 50 characters), in the card's colour */}
+              <BigWordsPanel
                 full
+                id={String(post.id)}
+                color={rememberedBigWordsColor(String(post.id))}
                 text={post.description || post.title}
-                className="rounded-2xl border border-gray-100 dark:border-gray-700/50"
+                className="rounded-2xl"
               />
             </div>
           ) : (
