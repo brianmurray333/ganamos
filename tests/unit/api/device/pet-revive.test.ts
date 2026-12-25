@@ -1,7 +1,8 @@
 /**
  * POST /api/device/pet/revive (app/api/device/pet/revive/route.ts). The
  * database function pet_revive is emulated with the same rules as the SQL in
- * supabase/migrations/20261222000000_pet_revive.sql.
+ * supabase/migrations/20261222000000_pet_revive.sql
+ * (reason 'account_inactive' since 20261225000000_coin_rules.sql).
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { NextRequest } from 'next/server'
@@ -29,7 +30,7 @@ function setup({ coins = 250, status = 'paired', kid = 'active' } = {}) {
   db.rpcHandlers.pet_revive = (a: any) => {
     calls.push(a)
     const profile = db.tables.profiles.find((p: any) => p.id === a.p_user_id)!
-    if ((profile.status ?? 'active') !== 'active') return { data: { ok: false, reason: 'inactive' }, error: null }
+    if ((profile.status ?? 'active') !== 'active') return { data: { ok: false, reason: 'account_inactive' }, error: null }
     if (db.tables.pet_revives.some((r: any) => r.user_id === a.p_user_id && r.client_revive_id === a.p_client_revive_id))
       return { data: { ok: true, repeat: true, coins: profile.pet_coins, cost: 100 }, error: null }
     if (profile.pet_coins < 100) return { data: { ok: false, reason: 'insufficient', coins: profile.pet_coins }, error: null }
@@ -99,5 +100,14 @@ describe('POST /api/device/pet/revive', () => {
   it('refuses an inactive account', async () => {
     setup({ kid: 'deleted' })
     expect((await revive({ reviveId: uuid(1) })).status).toBe(403)
+  })
+
+  it('refuses a suspended account and keeps its coins', async () => {
+    setup({ kid: 'suspended' })
+    const { status, body } = await revive({ reviveId: uuid(1) })
+    expect(status).toBe(403)
+    expect(body.success).toBe(false)
+    expect(db.tables.profiles[0].pet_coins).toBe(250)
+    expect(db.tables.pet_revives).toHaveLength(0)
   })
 })

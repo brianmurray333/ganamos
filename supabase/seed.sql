@@ -713,3 +713,7 @@ REVOKE ALL ON public.parent_phones FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.phone_verifications FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.inbound_chore_messages FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.reserve_phone_verification(UUID, UUID, TEXT, TEXT, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
+
+-- Coin spends are server-only (see 20261225000000_coin_rules).
+REVOKE ALL ON FUNCTION public.spend_pet_coins(UUID, UUID, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION spend_coins(VARCHAR(36), UUID, UUID, INTEGER, VARCHAR(64), TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
