@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server"
 import { isRelativePath } from "@/lib/safe-redirect"
 import { normalizeReferralUsername } from "@/lib/referral-username"
 import { PREVIEW_TOKEN_HEADER } from "@/lib/post-share-link"
+import { RETURNS_POLICY_HREF, STORE_POLICY_PATHS } from "@/lib/store-policies"
 
 export async function middleware(req: NextRequest) {
   const res = NextResponse.next()
@@ -96,6 +97,12 @@ export async function middleware(req: NextRequest) {
     return NextResponse.rewrite(new URL(`/docs${path}`, req.url))
   }
 
+  // The returns policy is a section of the shipping page (no separate refunds
+  // page); keep old /refunds links working on every domain
+  if (path === "/refunds") {
+    return NextResponse.redirect(new URL(RETURNS_POLICY_HREF, req.url))
+  }
+
   // Handle Satoshi Pet domains - rewrite to /satoshi-pet routes
   const isSatoshiPetDomain = 
     host.includes("satoshipet.com") || 
@@ -114,6 +121,11 @@ export async function middleware(req: NextRequest) {
     // The leaderboard page
     if (path === "/leaderboard") {
       return NextResponse.rewrite(new URL("/satoshi-pet/leaderboard", req.url))
+    }
+    // Policy pages (shipping and returns, contact, privacy, terms), served on the
+    // store's own domain with the store layout (lib/store-policies.ts)
+    if (STORE_POLICY_PATHS.includes(path)) {
+      return NextResponse.rewrite(new URL(`/satoshi-pet${path}`, req.url))
     }
     // The setup guide (linked from order emails and the order page)
     if (path === "/setup") {

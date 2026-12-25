@@ -47,7 +47,8 @@ describe('landing prices', () => {
     expect(container.textContent).toContain('120k sats')
     expect(container.textContent).not.toMatch(/pre-order|save \\d+%/i)
     expect(container.querySelector('[data-was-price]')).toBeNull()
-    expect(container.textContent).toMatch(/ships right away/i)
+    expect(container.textContent).toMatch(/in stock and ready to ship/i)
+    expect(container.textContent).not.toMatch(/right away|business days/i)
   })
 
   it('on a referral page: the friend price with the list price struck through, under the banner', () => {

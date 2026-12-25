@@ -78,7 +78,6 @@ function allowRequest(kind: string, maxRequests: number, windowMs: number): bool
 export async function calculateShippingCost(state: string, postalCode: string): Promise<{
   success: boolean
   shippingSats?: number
-  estimatedDays?: string
   error?: string
 }> {
   const stateUpper = String(state || "").toUpperCase()
@@ -86,19 +85,16 @@ export async function calculateShippingCost(state: string, postalCode: string): 
     return { success: false, error: "Invalid US state. We currently only ship within the United States." }
   }
 
-  // Alaska and Hawaii get higher shipping. estimatedDays is transit time once shipped.
+  // Alaska and Hawaii get higher shipping. (No delivery-day estimate: shipping timing stays non-committal.)
   let shippingSats = SHIPPING_BASE_SATS
-  let estimatedDays = "5-7 business days"
 
   if (stateUpper === 'AK' || stateUpper === 'HI') {
     shippingSats = SHIPPING_AK_HI_SATS
-    estimatedDays = "7-10 business days"
   }
 
   return {
     success: true,
     shippingSats,
-    estimatedDays,
   }
 }
 

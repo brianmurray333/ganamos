@@ -13,7 +13,7 @@ import {
   type FullOrderView,
   type PublicOrderView,
 } from "@/app/actions/pet-order-actions"
-import { GANAMOS_SIGNUP_FOR_PET_URL, SHIPS_RIGHT_AWAY_TEXT, SUPPORT_EMAIL } from "@/lib/pet-order-constants"
+import { GANAMOS_SIGNUP_FOR_PET_URL, IN_STOCK_TEXT, SUPPORT_EMAIL } from "@/lib/pet-order-constants"
 
 const POLL_INTERVAL_MS = 4000
 
@@ -137,7 +137,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
           </h1>
           <p className="text-[#3d3760]">
             {isPaid
-              ? "Thank you for your order! We're shipping your Satoshi Pet right away."
+              ? "Thank you for your order! We'll email you when your Satoshi Pet is on its way."
               : canPay
                 ? "Pay the Lightning invoice below to confirm your order."
                 : "This order hasn't been paid yet."}
@@ -201,7 +201,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
                     ? full?.shippedAt
                       ? `Shipped ${new Date(full.shippedAt).toLocaleDateString()}`
                       : "Shipped"
-                    : SHIPS_RIGHT_AWAY_TEXT}
+                    : IN_STOCK_TEXT}
                 </dd>
               </div>
               {full?.trackingNumber && (
