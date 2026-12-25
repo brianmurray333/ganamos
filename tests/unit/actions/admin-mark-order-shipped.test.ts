@@ -39,6 +39,7 @@ const order = (id: string, extra: Record<string, any> = {}) => ({
   tracking_number: null,
   tracking_carrier: null,
   shipped_email_sent_at: null,
+  shipped_email_sending_at: null,
   ...extra,
 })
 
@@ -105,9 +106,13 @@ describe('markOrderShipped (admin)', () => {
       return { data: { id: 'email-1' }, error: null }
     })
     const [a, b] = await Promise.all([markOrderShipped('paid', '', 'USPS'), markOrderShipped('paid', '', 'USPS')])
-    expect(a.success && b.success).toBe(true)
     expect([a, b].filter(r => r.success && r.emailSent)).toHaveLength(1)
+    const other = [a, b].find(r => !(r.success && r.emailSent))!
+    expect(other.success).toBe(false)
+    if (!other.success) expect(other.error).toMatch(/already being sent/)
     expect(h.send).toHaveBeenCalledTimes(1)
+    expect(fake.row('pet_orders', 'paid')).toMatchObject({ order_status: 'shipped', shipped_email_sending_at: null })
+    expect(fake.row('pet_orders', 'paid')!.shipped_email_sent_at).toBeTruthy()
   })
 
   it('a failed send releases the claim and reports the error; the next try sends', async () => {
@@ -159,11 +164,45 @@ describe('resendShippedEmail (admin)', () => {
     expect(h.send).toHaveBeenCalledTimes(2)
   })
 
+  it('two overlapping resends send exactly one email', async () => {
+    h.send.mockImplementation(async () => {
+      await new Promise(r => setTimeout(r, 20))
+      return { data: { id: 'email-1' }, error: null }
+    })
+    const [a, b] = await Promise.all([resendShippedEmail('shipped'), resendShippedEmail('shipped')])
+    expect(h.send).toHaveBeenCalledTimes(1)
+    expect([a, b].filter(r => r.success)).toHaveLength(1)
+    const refused = [a, b].find(r => !r.success)!
+    if (!refused.success) expect(refused.error).toMatch(/already being sent/)
+    const row = fake.row('pet_orders', 'shipped')!
+    expect(row.shipped_email_sending_at).toBeNull()
+    expect(row.shipped_email_sent_at).not.toBe('2026-12-20T10:00:01.000Z')
+  })
+
+  it('a resend while the first send is in flight is refused', async () => {
+    let release!: () => void
+    h.send.mockImplementationOnce(() => new Promise(r => { release = () => r({ data: { id: 'e' }, error: null }) }))
+    const first = markOrderShipped('paid', '9400', 'USPS')
+    await vi.waitFor(() => expect(h.send).toHaveBeenCalledTimes(1))
+    const resend = await resendShippedEmail('paid')
+    expect(resend.success).toBe(false)
+    if (!resend.success) expect(resend.error).toMatch(/already being sent/)
+    release()
+    expect(await first).toMatchObject({ success: true, emailSent: true })
+    expect(h.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('a stale in-flight marker (crashed request) does not block a resend', async () => {
+    fake.row('pet_orders', 'shipped')!.shipped_email_sending_at = new Date(Date.now() - 5 * 60 * 1000).toISOString()
+    expect(await resendShippedEmail('shipped')).toMatchObject({ success: true, emailSent: true })
+    expect(fake.row('pet_orders', 'shipped')!.shipped_email_sending_at).toBeNull()
+  })
+
   it('a failed resend puts the previous sent time back', async () => {
     h.send.mockImplementationOnce(async () => ({ data: null, error: { message: 'bad address', name: 'validation_error' } }))
     const result = await resendShippedEmail('shipped')
     expect(result.success).toBe(false)
-    expect(fake.row('pet_orders', 'shipped')!.shipped_email_sent_at).toBe('2026-12-20T10:00:01.000Z')
+    expect(fake.row('pet_orders', 'shipped')).toMatchObject({ shipped_email_sent_at: '2026-12-20T10:00:01.000Z', shipped_email_sending_at: null })
   })
 
   it('only for shipped orders', async () => {

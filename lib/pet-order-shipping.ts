@@ -4,10 +4,11 @@
  * the admin server actions in app/actions/admin-actions.ts call it after
  * their admin check, with the service-role client.
  *
- * Send-once: pet_orders.shipped_email_sent_at (migration 20261225030000) is
- * claimed with a conditional UPDATE before the email goes out, so a
- * double-click or a retry finds it taken and sends nothing. A failed send
- * puts the previous value back, so the admin can try again.
+ * Send-once: before any send, pet_orders.shipped_email_sending_at (migration
+ * 20261225030000) is claimed with a conditional UPDATE (only when NULL or
+ * stale), so overlapping requests can't both send; the first send also
+ * requires shipped_email_sent_at IS NULL, so a retry after it went out sends
+ * nothing. A failed send only clears the in-flight marker.
  */
 import { Resend } from "resend"
 import { escapeHtml, renderEmail } from "@/lib/email-layout"
@@ -126,38 +127,70 @@ function orderSummary(order: PetOrderRow): ShipOrderSummary {
   }
 }
 
+/** A send still marked in flight after this long is treated as dead (crashed request) and can be retried. */
+export const SHIPPED_EMAIL_SENDING_STALE_MS = 2 * 60 * 1000
+
+export const EMAIL_IN_FLIGHT_ERROR = "A shipping email is already being sent for this order. Refresh in a moment."
+
+type SendOutcome =
+  | { sent: true; sentAt: string }
+  | { sent: false; reason: "already_sent" }
+  | { sent: false; reason: "in_flight" }
+  | { sent: false; reason: "failed"; error: string }
+
 /**
- * Claim the send (compare-and-swap on shipped_email_sent_at against the value
- * we read), send, and on failure put the old value back. Only one of several
- * concurrent callers that read the same value wins the claim.
+ * Send the shipping email under an in-flight claim. shipped_email_sending_at
+ * is set atomically, only when it is NULL or stale, before any send (first or
+ * resend), so two overlapping requests can't both send. mode "first" also
+ * requires that no email was ever sent (shipped_email_sent_at IS NULL).
+ * Success sets shipped_email_sent_at and clears the marker; failure only
+ * clears the marker, so shipped_email_sent_at keeps its previous value.
  */
-async function claimAndSend(
-  supabase: any,
-  order: PetOrderRow,
-  expected: string | null
-): Promise<{ sent: true; claimedAt: string } | { sent: false; taken: true } | { sent: false; taken: false; error: string }> {
+async function sendUnderClaim(supabase: any, order: PetOrderRow, mode: "first" | "resend"): Promise<SendOutcome> {
   const claimedAt = new Date().toISOString()
+  const staleBefore = new Date(Date.now() - SHIPPED_EMAIL_SENDING_STALE_MS).toISOString()
   let claim = supabase
     .from("pet_orders")
-    .update({ shipped_email_sent_at: claimedAt })
+    .update({ shipped_email_sending_at: claimedAt })
     .eq("id", order.id)
     .eq("order_status", "shipped")
-  claim = expected == null ? claim.is("shipped_email_sent_at", null) : claim.eq("shipped_email_sent_at", expected)
+    .or(`shipped_email_sending_at.is.null,shipped_email_sending_at.lt."${staleBefore}"`)
+  if (mode === "first") claim = claim.is("shipped_email_sent_at", null)
   const { data: claimed, error: claimError } = await claim.select("id")
-  if (claimError) return { sent: false, taken: false, error: claimError.message }
-  if (!claimed || claimed.length === 0) return { sent: false, taken: true }
+  if (claimError) return { sent: false, reason: "failed", error: claimError.message }
+
+  if (!claimed || claimed.length === 0) {
+    const { data: latest } = await supabase
+      .from("pet_orders")
+      .select("shipped_email_sent_at, shipped_email_sending_at")
+      .eq("id", order.id)
+      .maybeSingle()
+    const sendingAt = latest?.shipped_email_sending_at ? new Date(latest.shipped_email_sending_at).getTime() : null
+    const inFlight = sendingAt != null && sendingAt >= Date.parse(staleBefore)
+    if (mode === "first" && latest?.shipped_email_sent_at && !inFlight) return { sent: false, reason: "already_sent" }
+    if (inFlight) return { sent: false, reason: "in_flight" }
+    return { sent: false, reason: "failed", error: "The order changed. Refresh and try again." }
+  }
 
   const result = await sendOrderShippedEmail(order)
-  if (result.success) return { sent: true, claimedAt }
+  const own = () => supabase.from("pet_orders")
+  if (result.success) {
+    const sentAt = new Date().toISOString()
+    const { error: markError } = await own()
+      .update({ shipped_email_sent_at: sentAt, shipped_email_sending_at: null })
+      .eq("id", order.id)
+      .eq("shipped_email_sending_at", claimedAt)
+    if (markError) console.error(`Shipping email sent for ${order.order_number} but not recorded:`, markError)
+    return { sent: true, sentAt }
+  }
 
   console.error(`Shipping email failed for order ${order.order_number}:`, result.error)
-  const { error: releaseError } = await supabase
-    .from("pet_orders")
-    .update({ shipped_email_sent_at: expected })
+  const { error: releaseError } = await own()
+    .update({ shipped_email_sending_at: null })
     .eq("id", order.id)
-    .eq("shipped_email_sent_at", claimedAt)
+    .eq("shipped_email_sending_at", claimedAt)
   if (releaseError) console.error(`Could not release the shipping-email claim for ${order.order_number}:`, releaseError)
-  return { sent: false, taken: false, error: result.error }
+  return { sent: false, reason: "failed", error: result.error }
 }
 
 /**
@@ -206,13 +239,16 @@ export async function shipPetOrder(
   const order: PetOrderRow | undefined = updated?.[0]
   if (!order) return { success: false, error: "The order changed while saving. Refresh and try again." }
 
-  const sent = await claimAndSend(supabase, order, null)
+  const sent = await sendUnderClaim(supabase, order, "first")
   if (sent.sent) {
-    return { success: true, emailSent: true, order: orderSummary({ ...order, shipped_email_sent_at: sent.claimedAt }) }
+    return { success: true, emailSent: true, order: orderSummary({ ...order, shipped_email_sent_at: sent.sentAt }) }
   }
-  if (sent.taken) {
+  if (sent.reason === "already_sent") {
     const { data: latest } = await supabase.from("pet_orders").select(SHIPPING_COLUMNS).eq("id", orderId).maybeSingle()
     return { success: true, emailSent: false, order: orderSummary(latest || order) }
+  }
+  if (sent.reason === "in_flight") {
+    return { success: false, error: `Marked shipped. ${EMAIL_IN_FLIGHT_ERROR}`, order: orderSummary(order) }
   }
   return {
     success: false,
@@ -234,12 +270,11 @@ export async function resendPetOrderShippedEmail(supabase: any, orderId: string)
     return { success: false, error: "Only shipped orders get the shipping email." }
   }
 
-  const sent = await claimAndSend(supabase, order, order.shipped_email_sent_at ?? null)
+  const sent = await sendUnderClaim(supabase, order, "resend")
   if (sent.sent) {
-    return { success: true, emailSent: true, order: orderSummary({ ...order, shipped_email_sent_at: sent.claimedAt }) }
+    return { success: true, emailSent: true, order: orderSummary({ ...order, shipped_email_sent_at: sent.sentAt }) }
   }
-  if (sent.taken) {
-    return { success: false, error: "The email was just sent from another click. Refresh to see it." }
-  }
+  if (sent.reason === "in_flight") return { success: false, error: EMAIL_IN_FLIGHT_ERROR }
+  if (sent.reason === "already_sent") return { success: false, error: "The shipping email was already sent." }
   return { success: false, error: `The shipping email failed (${sent.error}). Try again.` }
 }
