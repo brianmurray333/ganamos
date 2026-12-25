@@ -13,6 +13,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { seedUser, seedDevice, queryDB, queryOne } from './helpers'
 import { getServiceClient, getAnonClient, getAuthenticatedClient } from './helpers/db-client'
+import { getPool } from '../setup-db'
 import { POST as SPEND } from '@/app/api/device/spend-coins/route'
 import { POST as SYNC } from '@/app/api/device/economy/sync/route'
 
@@ -32,8 +33,29 @@ const profile = (id: string) =>
 const spends = (userId: string) =>
   queryDB<{ amount: number; action: string }>('SELECT amount, action FROM pending_spends WHERE user_id = $1', [userId])
 
+// The status guard trigger keeps a profile's status unless the change comes
+// with the service role's claims (as the app's server sends it), so set the
+// claims for this one transaction, then check the change really stuck.
 async function setStatus(id: string, status: string, deleted = false) {
-  await queryDB('UPDATE profiles SET status = $2, deleted_at = $3 WHERE id = $1', [id, status, deleted ? new Date().toISOString() : null])
+  const client = await getPool().connect()
+  try {
+    await client.query('BEGIN')
+    await client.query(`SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true)`)
+    await client.query('UPDATE profiles SET status = $2, deleted_at = $3 WHERE id = $1', [
+      id, status, deleted ? new Date().toISOString() : null,
+    ])
+    await client.query('COMMIT')
+  } catch (e) {
+    await client.query('ROLLBACK')
+    throw e
+  } finally {
+    client.release()
+  }
+  const row = await queryOne<{ status: string | null; deleted_at: string | null }>(
+    'SELECT status, deleted_at FROM profiles WHERE id = $1', [id]
+  )
+  expect(row.status).toBe(status)
+  if (deleted) expect(row.deleted_at).not.toBeNull()
 }
 
 const deviceReq = (path: string, deviceId: string, body: unknown) =>
