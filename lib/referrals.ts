@@ -3,7 +3,7 @@
  *
  * A referrer is a managed kid account (an @ganamos.app login, created by a
  * parent) that is active. A friend ordering through the link pays
- * REFERRAL_DISCOUNT_SATS less (createPetOrder decides, never the browser).
+ * REFERRAL_DISCOUNT_USD_CENTS less (createPetOrder decides, never the browser).
  * When the order is paid, pet_order_referral_reward (SQL, service role only)
  * decides once whether the kid is rewarded: see
  * supabase/migrations/20261224010000_referrals.sql for the rules.
@@ -14,7 +14,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { getWornItem } from "@/lib/pet-shop/device"
 import { getShopItem } from "@/lib/pet-shop/catalog"
-import { REFERRAL_DISCOUNT_SATS } from "@/lib/pet-order-constants"
+import { REFERRAL_DISCOUNT_USD_CENTS } from "@/lib/pet-order-constants"
 import type { PublicReferral } from "@/lib/referral-types"
 import { petWearingArt } from "@/lib/pet-shop/pet-art"
 import { normalizeReferralUsername } from "@/lib/referral-username"
@@ -95,7 +95,7 @@ export function publicReferral(r: Referrer): PublicReferral {
     petType: r.petType,
     wearing: r.wearing,
     petArt: r.petType ? petWearingArt(r.petType, r.wearing) : null,
-    discountSats: REFERRAL_DISCOUNT_SATS,
+    discountUsdCents: REFERRAL_DISCOUNT_USD_CENTS,
   }
 }
 
@@ -132,6 +132,9 @@ export async function payReferralReward(
       console.error(`[referrals] Reward for ${order.order_number} is held (${result.reason}); review it in admin Referrals`)
     } else if (result.status === "rewarded" && !result.repeat) {
       console.log(`[referrals] Rewarded the referrer of ${order.order_number} (referral #${result.referral_number})`)
+    } else if (result.status === "skipped" && result.reason === "reward_unknown" && !result.repeat) {
+      // The order has no stored (or a not-sane) reward amount: nothing paid
+      console.error(`[referrals] No reward for ${order.order_number}: no usable stored reward amount`)
     } else if (result.status === "skipped" && !result.repeat) {
       console.warn(`[referrals] No reward for ${order.order_number}: ${result.reason}`)
     }

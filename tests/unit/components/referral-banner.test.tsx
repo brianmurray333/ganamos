@@ -10,16 +10,16 @@ import { petWearingArt } from '@/lib/pet-shop/pet-art'
 describe('the referral banner (Holo foil)', () => {
   it("shows the friend's first name, their pet in its item and the discount from the server constant", () => {
     const { container, getByRole } = render(
-      <ReferralBanner friendName="Robin" petName="Chewy" petType="dog" wearing="cowboy" discountSats={10000} petArt={petWearingArt('dog', 'cowboy')} />
+      <ReferralBanner friendName="Robin" petName="Chewy" petType="dog" wearing="cowboy" discountUsdCents={500} petArt={petWearingArt('dog', 'cowboy')} />
     )
     const text = container.textContent!
     expect(text).toContain('A rare ticket from Robin')
     expect(text).toContain("You're invited!")
-    expect(text).toContain('10,000 sats off your SatoshiPet.')
+    expect(text).toContain('$5 off your SatoshiPet.')
     // The stub shows the kid's name, not the pet's
     expect(container.querySelector('.spr-name')!.textContent).toBe('ROBIN')
     expect(text).not.toContain('CHEWY')
-    expect(container.querySelector('.spr-seal')!.textContent).toBe('10ksats off')
+    expect(container.querySelector('.spr-seal')!.textContent).toBe('$5off')
     expect(getByRole('img', { name: "Chewy, Robin's pet" })).toBeTruthy()
     // Every frame of the pet's happy animation, cycling
     expect(container.querySelectorAll('svg path').length).toBe(petWearingArt('dog', 'cowboy').frames.length)
@@ -31,36 +31,45 @@ describe('the referral banner (Holo foil)', () => {
   })
 
   it('follows a different discount, and copes with a friend who has no pet yet', () => {
-    const { container } = render(<ReferralBanner friendName="Sam" petName={null} petType={null} wearing={null} discountSats={5000} petArt={null} />)
-    expect(container.textContent).toContain('5,000 sats off your SatoshiPet.')
-    expect(container.querySelector('.spr-seal')!.textContent).toBe('5ksats off')
+    const { container } = render(<ReferralBanner friendName="Sam" petName={null} petType={null} wearing={null} discountUsdCents={750} petArt={null} />)
+    expect(container.textContent).toContain('$7.50 off your SatoshiPet.')
+    expect(container.querySelector('.spr-seal')!.textContent).toBe('$7.50off')
     expect(container.querySelector('svg')).toBeNull()
   })
 })
 
 describe('landing prices', () => {
   const base = {
-    onOrder: () => {}, orderWord: 'Order', usd: null, faqs: [], firmwareHref: '#', stlHref: '#', signupHref: '#', connectHref: '#', leaderboardHref: '#',
+    onOrder: () => {}, orderWord: 'Order', sats: null, faqs: [], firmwareHref: '#', stlHref: '#', signupHref: '#', connectHref: '#', leaderboardHref: '#',
   }
-  it('shows the list price, with no pre-order wording', () => {
-    const { container } = render(<SatoshiPetLanding {...base} price="120k" />)
-    expect(container.textContent).toContain('120k sats')
-    expect(container.textContent).not.toMatch(/pre-order|save \\d+%/i)
+  it('headlines the bitcoin price, with the regular price as the second line and no pre-order wording', () => {
+    const { container } = render(
+      <SatoshiPetLanding {...base} price="$44" sats="44,000" priceNote="$49 regular price · $5 off when you pay in bitcoin" />
+    )
+    expect(container.querySelector('[data-price]')!.textContent).toBe('$44in bitcoin')
+    expect(container.querySelector('[data-sats]')!.textContent).toBe('≈ 44,000 sats')
+    expect(container.querySelector('[data-price-note]')!.textContent).toBe('$49 regular price · $5 off when you pay in bitcoin')
+    expect(container.textContent).not.toMatch(/pre-order|save \d+%/i)
     expect(container.querySelector('[data-was-price]')).toBeNull()
     expect(container.textContent).toMatch(/in stock and ready to ship/i)
     expect(container.textContent).not.toMatch(/right away|business days/i)
   })
 
-  it('on a referral page: the friend price with the list price struck through, under the banner', () => {
+  it('leaves out the sats until the rate is known', () => {
+    const { container } = render(<SatoshiPetLanding {...base} price="$44" />)
+    expect(container.querySelector('[data-sats]')).toBeNull()
+  })
+
+  it('on a referral page: the friend price with the bitcoin price struck through, under the banner', () => {
     const { container } = render(
-      <SatoshiPetLanding {...base} price="110k" wasPrice="120k" banner={<div data-testid="b">banner</div>} />
+      <SatoshiPetLanding {...base} price="$39" wasPrice="$44" banner={<div data-testid="b">banner</div>} />
     )
     expect(container.querySelector('[data-was-price]')!.tagName).toBe('S')
-    expect(container.querySelector('[data-was-price]')!.textContent).toBe('120k sats')
+    expect(container.querySelector('[data-was-price]')!.textContent).toBe('$44')
     // The usual price keeps its usual look (coin, big type); the friend price is the new one
     expect(container.querySelector('[data-was-price] img')).not.toBeNull()
-    expect(container.querySelector('[data-friend-price]')!.textContent).toContain('110k sats')
-    expect(container.textContent).toContain('110k sats')
+    expect(container.querySelector('[data-friend-price]')!.textContent).toContain('$39')
+    expect(container.querySelector('[data-friend-price]')!.textContent).toContain('in bitcoin')
     expect(container.querySelector('[data-friend-price]')!.textContent).toContain('Friend price')
     expect(container.querySelector('.spv')!.firstElementChild!.getAttribute('data-testid')).toBe('b')
   })

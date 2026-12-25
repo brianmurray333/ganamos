@@ -11,6 +11,11 @@
  * threshold is paid and the admin is emailed; an order with no recorded
  * amount paid is skipped (never paid). Only the service role may call it or
  * read the rewards table.
+ *
+ * Since 20261225040000_usd_pricing the reward is the amount stored on the
+ * order (referral_reward_sats: $5 in sats at the order's rate, or 10,000 for
+ * orders from before USD pricing); a missing or not-sane stored amount is
+ * skipped as 'reward_unknown'. seedOrder stores 10,000 unless told otherwise.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import {
@@ -43,21 +48,24 @@ async function seedOrder(referrerId: string | null, o: {
   orderStatus?: string
   amountPaid?: number | null
   total?: number
+  /** pet_orders.referral_reward_sats (default 10,000 for a referred order; null for none) */
+  rewardSats?: number | null
 } = {}) {
   const total = o.total ?? 122000
   const hash = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '')
   const row = await queryOne<{ id: string }>(
     `INSERT INTO pet_orders (order_number, email, full_name, address_line1, city, state, postal_code,
        device_price_sats, shipping_price_sats, total_price_sats, payment_hash, payment_status, order_status,
-       paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats)
+       paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats, referral_reward_sats)
      VALUES ($1, $2, 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', $3, 12000, $4, $5, $6, $7,
-       $11, FALSE, $8, $9, $10)
+       $11, FALSE, $8, $9, $10, $12)
      RETURNING id`,
     [
       orderNumber(), o.email ?? 'friend@example.com', total - 12000, total, hash.slice(0, 64),
       o.paymentStatus ?? 'paid', o.orderStatus ?? 'confirmed', referrerId, referrerId ? 10000 : 0,
       o.amountPaid === undefined ? total : o.amountPaid,
       (o.paymentStatus ?? 'paid') === 'paid' ? new Date().toISOString() : null,
+      o.rewardSats === undefined ? (referrerId ? 10000 : null) : o.rewardSats,
     ]
   )
   createdOrders.push(row.id)
@@ -195,6 +203,72 @@ describe('pet_order_referral_reward', () => {
     expect(await rewardRow(unknown.id)).toMatchObject({ status: 'skipped', reason: 'amount_unknown', amount_sats: 0, referral_number: null })
     expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
     expect(await referralTxCount(kid.id)).toBe(0)
+  })
+
+  it("pays the reward stored on the order ($5 at the order's rate), not a fixed amount", async () => {
+    const kid = await seedKid()
+    const order = await seedOrder(kid.id, { rewardSats: 5148 })
+    const { data, error } = await reward(order.id)
+    expect(error).toBeNull()
+    expect(data).toMatchObject({ ok: true, status: 'rewarded', amount: 5148, referral_number: 1 })
+    expect(await money(kid.id)).toEqual({ balance: 5148, pet_coins: 5148 })
+    expect(await rewardRow(order.id)).toMatchObject({ status: 'rewarded', amount_sats: 5148 })
+    const tx = await queryOne<{ amount: number }>(`SELECT amount FROM transactions WHERE user_id = $1 AND memo = 'Referral reward'`, [kid.id])
+    expect(tx.amount).toBe(5148)
+    const act = await queryOne<{ metadata: any }>(`SELECT metadata FROM activities WHERE user_id = $1 AND related_table = 'transactions'`, [kid.id])
+    expect(act.metadata).toMatchObject({ amount: 5148, referral: true })
+    // The rosette, as before
+    expect(await queryOne(`SELECT item_id FROM pet_shop_purchases WHERE user_id = $1 AND item_id = 'ambassador'`, [kid.id])).toEqual({ item_id: 'ambassador' })
+    // Once
+    expect((await reward(order.id)).data).toMatchObject({ ok: true, repeat: true, status: 'rewarded' })
+    expect(await money(kid.id)).toEqual({ balance: 5148, pet_coins: 5148 })
+  })
+
+  it('refuses (skipped, reward_unknown) when the stored reward is missing or outside 1,000..50,000 sats', async () => {
+    const kid = await seedKid()
+    for (const rewardSats of [null, 999, 50001, 1_000_000]) {
+      const order = await seedOrder(kid.id, { rewardSats })
+      expect((await reward(order.id)).data).toMatchObject({ ok: true, status: 'skipped', reason: 'reward_unknown' })
+      expect(await rewardRow(order.id)).toMatchObject({ status: 'skipped', reason: 'reward_unknown', amount_sats: 0, referral_number: null })
+    }
+    // The edges of the range are paid
+    for (const rewardSats of [1000, 50000]) {
+      const order = await seedOrder(kid.id, { rewardSats, email: `edge${rewardSats}@example.com` })
+      expect((await reward(order.id)).data).toMatchObject({ status: 'rewarded', amount: rewardSats })
+    }
+    expect(await money(kid.id)).toEqual({ balance: 51000, pet_coins: 51000 })
+    expect(await referralTxCount(kid.id)).toBe(2)
+  })
+
+  it('no reward without a recorded payment, even with a stored reward', async () => {
+    const kid = await seedKid()
+    const order = await seedOrder(kid.id, { amountPaid: null, rewardSats: 5000 })
+    expect((await reward(order.id)).data).toMatchObject({ status: 'skipped', reason: 'amount_unknown' })
+    expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
+  })
+
+  it('the stored reward must be positive (column check)', async () => {
+    const kid = await seedKid()
+    await expect(seedOrder(kid.id, { rewardSats: 0 })).rejects.toThrow(/pet_orders_referral_reward_check/)
+    await expect(seedOrder(kid.id, { rewardSats: -5 })).rejects.toThrow(/pet_orders_referral_reward_check/)
+  })
+
+  it('the credit helper is internal and takes the amount', async () => {
+    const fns = await queryDB<{ args: string }>(
+      `SELECT pg_get_function_identity_arguments(p.oid) AS args FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.proname = '_referral_credit'`
+    )
+    // One version only (the one-argument helper is gone)
+    expect(fns).toHaveLength(1)
+    expect(fns[0].args).toMatch(/^p_referrer_id uuid, p_amount integer\b/)
+    for (const role of ['anon', 'authenticated']) {
+      const r = await queryOne<{ ok: boolean }>(`SELECT has_function_privilege($1, 'public._referral_credit(uuid, integer)', 'EXECUTE') AS ok`, [role])
+      expect(r.ok).toBe(false)
+    }
+    // Out of range is refused even when called directly
+    const kid = await seedKid()
+    await expect(queryDB(`SELECT * FROM _referral_credit($1, 999999)`, [kid.id])).rejects.toThrow(/out of range/)
+    expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
   })
 
   it("no reward when the buyer is in the referrer's family (parents, co-parents, siblings; email variants too)", async () => {

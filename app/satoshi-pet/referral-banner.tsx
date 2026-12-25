@@ -9,13 +9,15 @@
  * friend's first name and their pet. No ids, emails or balances.
  */
 import type { PetArt } from "@/lib/pet-shop/pet-art"
+import { formatUsdCents } from "@/lib/pet-order-constants"
 
 export interface ReferralBannerProps {
   friendName: string
   petName: string | null
   petType: string | null
   wearing: string | null
-  discountSats: number
+  /** The friend discount, in US cents */
+  discountUsdCents: number
   /** The pet drawn like the device (server-made); null when the friend has no pet yet */
   petArt?: PetArt | null
 }
@@ -59,7 +61,7 @@ const CSS = `
 .spr-big{font:800 46px/1 var(--spv-baloo),"Baloo 2",sans-serif;margin:2px 0 4px;color:#fff;text-shadow:2px 0 0 #1F1A3D,-2px 0 0 #1F1A3D,0 2px 0 #1F1A3D,0 -2px 0 #1F1A3D,2px 2px 0 #1F1A3D,-2px -2px 0 #1F1A3D,2px -2px 0 #1F1A3D,-2px 2px 0 #1F1A3D,4px 4px 0 #1F1A3D}
 .spr-main p{margin:0;font-size:18px;font-weight:800}
 .spr-seal{position:absolute;right:18px;top:50%;width:84px;height:84px;margin-top:-42px;border-radius:50%;background:#f7931a;border:4px solid #1F1A3D;display:grid;place-items:center;text-align:center;color:#fff;font:800 15px/1 var(--spv-baloo),"Baloo 2",sans-serif;transform:rotate(12deg)}
-.spr-seal b{display:block;font-size:22px}
+.spr-seal b{display:block;font-size:28px}
 @media (max-width:640px){
   .spr{padding:16px 14px 10px}
   .spr-tk{border-width:3px;border-radius:18px}
@@ -86,13 +88,8 @@ function frameCycleCss(n: number): string {
   return `@keyframes spr-cyc${n}{0%{opacity:1}${end}%{opacity:0}100%{opacity:0}}`
 }
 
-/** "10k" from 10000 */
-function shortSats(sats: number): string {
-  return sats >= 1000 && sats % 1000 === 0 ? `${sats / 1000}k` : sats.toLocaleString("en-US")
-}
-
-export function ReferralBanner({ friendName, petName, petType, wearing, discountSats, petArt }: ReferralBannerProps) {
-  const off = `${discountSats.toLocaleString("en-US")} sats off`
+export function ReferralBanner({ friendName, petName, petType, wearing, discountUsdCents, petArt }: ReferralBannerProps) {
+  const amount = formatUsdCents(discountUsdCents)
   return (
     <div
       className="spr"
@@ -133,10 +130,10 @@ export function ReferralBanner({ friendName, petName, petType, wearing, discount
         <div className="spr-main">
           <small>A rare ticket from {friendName}</small>
           <h2 className="spr-big">You&apos;re invited!</h2>
-          <p>{off} your SatoshiPet.</p>
+          <p>{amount} off your SatoshiPet.</p>
           <div className="spr-seal" aria-hidden="true">
             <div>
-              <b>{shortSats(discountSats)}</b>sats off
+              <b>{amount}</b>off
             </div>
           </div>
         </div>

@@ -13,7 +13,7 @@ import {
   type FullOrderView,
   type PublicOrderView,
 } from "@/app/actions/pet-order-actions"
-import { GANAMOS_SIGNUP_FOR_PET_URL, IN_STOCK_TEXT, SUPPORT_EMAIL } from "@/lib/pet-order-constants"
+import { GANAMOS_SIGNUP_FOR_PET_URL, IN_STOCK_TEXT, SUPPORT_EMAIL, formatUsdCents } from "@/lib/pet-order-constants"
 
 const POLL_INTERVAL_MS = 4000
 
@@ -149,6 +149,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
             accessToken={accessToken!}
             email={full.email}
             totalSats={order.totalPriceSats}
+            totalUsdCents={order.totalUsdCents}
             initialPaymentRequest={full.paymentRequest!}
             initialPaymentHash={full.paymentHash!}
             initialExpiresAt={full.invoiceExpiresAt!}
@@ -177,7 +178,16 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
               </div>
               <div>
                 <dt className="text-sm text-[#6B6680] mb-1">Total</dt>
-                <dd className="font-semibold">{order.totalPriceSats.toLocaleString()} sats</dd>
+                <dd className="font-semibold">
+                  {order.totalUsdCents != null ? (
+                    <>
+                      {formatUsdCents(order.totalUsdCents)}
+                      <span className="block text-sm font-bold text-[#6B6680]">{order.totalPriceSats.toLocaleString()} sats</span>
+                    </>
+                  ) : (
+                    <>{order.totalPriceSats.toLocaleString()} sats</>
+                  )}
+                </dd>
               </div>
               <div>
                 <dt className="text-sm text-[#6B6680] mb-1">Ordered</dt>
@@ -187,7 +197,15 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
                 <dt className="text-sm text-[#6B6680] mb-1">Email</dt>
                 <dd className="font-semibold break-all">{full ? full.email : order.maskedEmail}</dd>
               </div>
-              {full && full.referralDiscountSats > 0 && (
+              {full && full.devicePriceUsdCents != null && full.shippingUsdCents != null && (
+                <div>
+                  <dt className="text-sm text-[#6B6680] mb-1">{full.referralDiscountSats > 0 ? "Friend price, in bitcoin" : "Price, in bitcoin"}</dt>
+                  <dd className="font-semibold">
+                    {formatUsdCents(full.devicePriceUsdCents)} + {formatUsdCents(full.shippingUsdCents)} shipping
+                  </dd>
+                </div>
+              )}
+              {full && full.devicePriceUsdCents == null && full.referralDiscountSats > 0 && (
                 <div>
                   <dt className="text-sm text-[#6B6680] mb-1">Friend discount</dt>
                   <dd className="font-semibold">-{full.referralDiscountSats.toLocaleString()} sats</dd>
@@ -298,13 +316,15 @@ function PaymentPanel(props: {
   accessToken: string
   email: string
   totalSats: number
+  /** The order total in US cents (null for orders priced in sats) */
+  totalUsdCents: number | null
   initialPaymentRequest: string
   initialPaymentHash: string
   initialExpiresAt: string
   initiallyExpired: boolean
   onPaid: () => void
 }) {
-  const { orderNumber, accessToken, email, totalSats, onPaid } = props
+  const { orderNumber, accessToken, email, totalSats, totalUsdCents, onPaid } = props
   const [paymentRequest, setPaymentRequest] = useState(props.initialPaymentRequest)
   const [paymentHash, setPaymentHash] = useState(props.initialPaymentHash)
   const [expiresAt, setExpiresAt] = useState(() => new Date(props.initialExpiresAt).getTime())
@@ -416,7 +436,10 @@ function PaymentPanel(props: {
     <Card className={`${cardClass} mb-8`}>
       <CardContent className="p-6 sm:p-8 text-center">
         <p className="text-[#3d3760] mb-1">Order #{orderNumber}</p>
-        <p className="text-[28px] font-extrabold mb-6 [font-family:var(--spv-baloo),sans-serif]">{totalSats.toLocaleString()} sats</p>
+        <p className={`text-[28px] font-extrabold [font-family:var(--spv-baloo),sans-serif] ${totalUsdCents != null ? "mb-0" : "mb-6"}`}>{totalSats.toLocaleString()} sats</p>
+        {totalUsdCents != null && (
+          <p className="text-sm font-bold text-[#6B6680] mb-6">{formatUsdCents(totalUsdCents)} at the rate when you ordered</p>
+        )}
 
         {expired ? (
           <div className="mb-2">

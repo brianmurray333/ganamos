@@ -26,6 +26,7 @@ vi.mock('resend', () => {
 
 import {
   createPetOrder,
+  calculateShippingCost,
   checkOrderPaymentStatus,
   getOrderByNumber,
   renewPetOrderInvoice,
@@ -35,9 +36,7 @@ import { validatePetOrderShipping } from '@/lib/pet-order-validation'
 import { checkInvoice, createInvoice } from '@/lib/lightning'
 import { createFakeSupabase, type FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
 import {
-  PET_DEVICE_LIST_PRICE_SATS,
-  SHIPPING_BASE_SATS,
-  petDevicePriceSats,
+  petDevicePriceUsdCents,
 } from '@/lib/pet-order-constants'
 
 const HASH = 'a'.repeat(64)
@@ -93,7 +92,11 @@ beforeEach(() => {
   h.send.mockClear()
   vi.mocked(checkInvoice).mockReset()
   vi.mocked(createInvoice).mockReset()
-  fake = createFakeSupabase({ pet_orders: [], bitcoin_prices: [] }).install()
+  // A fresh BTC/USD rate of $80,000 (12.5 sats a cent)
+  fake = createFakeSupabase({
+    pet_orders: [],
+    bitcoin_prices: [{ id: 'p1', currency: 'USD', price: '80000.00', created_at: new Date().toISOString() }],
+  }).install()
 })
 
 describe('paid transition (checkOrderPaymentStatus)', () => {
@@ -250,6 +253,8 @@ describe('getOrderByNumber access-token gating', () => {
       paymentStatus: 'pending',
       orderStatus: 'pending',
       totalPriceSats: 45000,
+      // An order priced in sats (before USD pricing) has no dollar total
+      totalUsdCents: null,
       createdAt: expect.any(String),
       city: 'Austin',
       state: 'TX',
@@ -280,6 +285,14 @@ describe('getOrderByNumber access-token gating', () => {
       paymentRequest: 'lnbc450u1fakeinvoice',
       paymentHash: HASH,
     })
+  })
+
+  it('a USD-priced order shows its dollars (the sats stay as stored)', async () => {
+    Object.assign(fake.tables.pet_orders[0], { price_usd_cents: 3900, shipping_usd_cents: 600 })
+    const pub = await getOrderByNumber('SP-ABC234')
+    expect(pub.order).toMatchObject({ totalUsdCents: 4500, totalPriceSats: 45000 })
+    const full = await getOrderByNumber('SP-ABC234', TOKEN)
+    expect(full.order).toMatchObject({ totalUsdCents: 4500, devicePriceUsdCents: 3900, shippingUsdCents: 600 })
   })
 
   it('rate limits lookups per IP', async () => {
@@ -360,10 +373,15 @@ describe('createPetOrder', () => {
 
     const row = fake.tables.pet_orders[0]
     expect(row.is_preorder).toBe(false)
-    expect(row.device_price_sats).toBe(petDevicePriceSats(false))
-    expect(row.device_price_sats).toBe(120000)
-    expect(row.device_price_sats).toBe(PET_DEVICE_LIST_PRICE_SATS)
-    expect(row.total_price_sats).toBe(PET_DEVICE_LIST_PRICE_SATS + SHIPPING_BASE_SATS)
+    expect(row.price_usd_cents).toBe(petDevicePriceUsdCents(false))
+    expect(row.price_usd_cents).toBe(4400)
+    expect(row.shipping_usd_cents).toBe(600)
+    expect(row.bitcoin_price_usd).toBe(80000)
+    // $44 and $6 at $80,000: 55,000 + 7,500 sats
+    expect(row.device_price_sats).toBe(55000)
+    expect(row.shipping_price_sats).toBe(7500)
+    expect(row.total_price_sats).toBe(62500)
+    expect(row).toMatchObject({ device_price_usd: 44, shipping_price_usd: 6, total_price_usd: 50 })
     expect(row.referrer_id).toBeNull()
     expect(row.referral_discount_sats).toBe(0)
     expect(result.discountSats).toBe(0)
@@ -377,6 +395,30 @@ describe('createPetOrder', () => {
     // Invoice: server-computed amount, memo is the order number only (no buyer name)
     expect(createInvoice).toHaveBeenCalledWith(row.total_price_sats, `SATOSHI-PET-ORDER: ${row.order_number}`)
     expect(vi.mocked(createInvoice).mock.calls[0][1]).not.toContain('Alice')
+  })
+
+  it.each([
+    ['no price at all', () => { fake.tables.bitcoin_prices.length = 0 }],
+    ['a stale price', () => { fake.tables.bitcoin_prices[0].created_at = new Date(Date.now() - 3 * 3600_000).toISOString() }],
+    ['an implausible price', () => { fake.tables.bitcoin_prices[0].price = '100' }],
+  ])('refuses the order, with a friendly error, on %s (no invoice, no row)', async (_label, setup) => {
+    setup()
+    const result = await createPetOrder(validShipping)
+    expect(result.success).toBe(false)
+    expect(result.error).toMatch(/can't get a current bitcoin price/i)
+    expect(createInvoice).not.toHaveBeenCalled()
+    expect(fake.tables.pet_orders).toHaveLength(0)
+  })
+
+  it('Alaska and Hawaii: $11 shipping, in sats at the same rate', async () => {
+    await createPetOrder({ ...validShipping, state: 'HI', postalCode: '96813' })
+    expect(fake.tables.pet_orders[0]).toMatchObject({ shipping_usd_cents: 1100, shipping_price_sats: 13750, total_price_sats: 55000 + 13750 })
+  })
+
+  it('calculateShippingCost quotes dollars', async () => {
+    expect(await calculateShippingCost('tx', '78701')).toEqual({ success: true, shippingUsdCents: 600 })
+    expect(await calculateShippingCost('AK', '99501')).toEqual({ success: true, shippingUsdCents: 1100 })
+    expect((await calculateShippingCost('ZZ', '00000')).success).toBe(false)
   })
 
   it('never hands back an earlier order\'s private link for matching checkout details', async () => {
@@ -487,9 +529,26 @@ describe('order emails', () => {
     expect(renderAdminOrderNotificationEmail(orderRow({ is_preorder: true })).html).not.toMatch(/pre-order/i)
   })
 
-  it('shows the friend discount on a referral order', () => {
+  it('shows the friend discount on a referral order priced in sats (before USD pricing)', () => {
     const order = orderRow({ referrer_id: 'kid-1', referral_discount_sats: 10000 })
     expect(renderOrderConfirmationEmail(order).html).toContain('-10,000 sats')
     expect(renderAdminOrderNotificationEmail(order).html).toMatch(/Referral order/)
+  })
+
+  it('shows the dollars, with the sats paid, on a USD-priced order', () => {
+    const order = orderRow({
+      device_price_sats: 39000, shipping_price_sats: 6000, total_price_sats: 45000,
+      price_usd_cents: 3900, shipping_usd_cents: 600, bitcoin_price_usd: 100000,
+      referrer_id: 'kid-1', referral_discount_sats: 5000, referral_reward_sats: 5000,
+    })
+    const html = renderOrderConfirmationEmail(order).html
+    expect(html).toContain('Satoshi Pet (friend price, in bitcoin)')
+    expect(html).toContain('$39')
+    expect(html).toContain('$6')
+    expect(html).toContain('<strong>$45</strong>')
+    expect(html).toContain('45,000 sats')
+    const admin = renderAdminOrderNotificationEmail(order).html
+    expect(admin).toContain('$45 at $100,000/BTC')
+    expect(admin).toContain('referral reward 5,000 sats')
   })
 })

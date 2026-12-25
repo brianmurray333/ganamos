@@ -46,7 +46,7 @@ const games = (c: HTMLElement, sel: string, attr: string) => [...c.querySelector
 const landing = () =>
   render(
     <SatoshiPetLanding
-      onOrder={() => {}} orderWord="Order" price="$1" usd={null} faqs={[]}
+      onOrder={() => {}} orderWord="Order" price="$1" sats={null} faqs={[]}
       firmwareHref="#" stlHref="#" signupHref="#" connectHref="#" leaderboardHref="#"
     />
   )
