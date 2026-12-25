@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { Card, CardContent } from "@/components/ui/card"
+import { PolicyLinks } from "@/components/policy-links"
 
 export const metadata: Metadata = {
   title: "Privacy Policy - Ganamos",
@@ -128,6 +129,8 @@ export default function PrivacyPage() {
             <p className="text-gray-700 mb-4">
               If you have any questions or concerns about this policy, email us at <a href="mailto:support@ganamos.earth" className="text-emerald-600 hover:text-emerald-700 underline">support@ganamos.earth</a>.
             </p>
+
+            <PolicyLinks />
           </CardContent>
         </Card>
       </div>

@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server"
 import { isRelativePath } from "@/lib/safe-redirect"
 import { normalizeReferralUsername } from "@/lib/referral-username"
 import { PREVIEW_TOKEN_HEADER } from "@/lib/post-share-link"
+import { STORE_POLICY_PATHS } from "@/lib/store-policies"
 
 export async function middleware(req: NextRequest) {
   const res = NextResponse.next()
@@ -114,6 +115,11 @@ export async function middleware(req: NextRequest) {
     // The leaderboard page
     if (path === "/leaderboard") {
       return NextResponse.rewrite(new URL("/satoshi-pet/leaderboard", req.url))
+    }
+    // Policy pages (refunds, shipping, privacy, terms, contact), served on the
+    // store's own domain with the store layout (lib/store-policies.ts)
+    if (STORE_POLICY_PATHS.includes(path)) {
+      return NextResponse.rewrite(new URL(`/satoshi-pet${path}`, req.url))
     }
     // The setup guide (linked from order emails and the order page)
     if (path === "/setup") {

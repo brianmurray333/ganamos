@@ -7,7 +7,8 @@
  * decides the real price when the order is created (createPetOrder); the
  * prices here are for display.
  */
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, type ReactNode } from "react"
+import { STORE_POLICY_LINKS } from "@/lib/store-policies"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -253,7 +254,7 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
   }
 
 
-  const faqs: { q: string; a: string }[] = [
+  const faqs: { q: string; a: ReactNode }[] = [
     {
       q: "What's in the box?",
       a: "A SatoshiPet device in its case, with a rechargeable battery and USB-C charging.",
@@ -264,7 +265,14 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
     },
     {
       q: "Can I get a refund?",
-      a: `Changed your mind before it ships? Email ${SUPPORT_EMAIL} for a refund in sats.`,
+      a: (
+        <>
+          Yes. Cancel before it ships for a full refund, or return an unused pet in its original packaging within
+          30 days. Defective pets are replaced or refunded for a year. Refunds go back to how you paid. Email{" "}
+          {SUPPORT_EMAIL} with your order number to start, and see our{" "}
+          <a href="/refunds" style={{ fontWeight: 800, textDecoration: "underline" }}>Refund &amp; Return Policy</a>.
+        </>
+      ),
     },
     {
       q: "Where do you ship?",
@@ -579,8 +587,10 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
 
                 <p className="mt-5 text-center text-sm text-[#6B6680]">
                   You&apos;ll pay with Bitcoin Lightning on the next step.
-                  {" "}See our <a href="https://www.ganamos.earth/privacy" className="font-bold underline">Privacy Policy</a>
-                  {" "}and <a href="https://www.ganamos.earth/terms" className="font-bold underline">Terms</a>.
+                  {" "}See our <a href="/refunds" className="font-bold underline">Refund</a>
+                  {" "}and <a href="/shipping" className="font-bold underline">Shipping</a> policies,
+                  {" "}<a href="/privacy" className="font-bold underline">Privacy Policy</a>
+                  {" "}and <a href="/terms" className="font-bold underline">Terms</a>.
                 </p>
               </div>
             </div>
@@ -592,8 +602,9 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
       <footer className="bg-[#f7931a] px-4 py-10 text-center text-white">
         <nav aria-label="Footer" className="mb-4 flex flex-wrap justify-center gap-x-5 gap-y-2 text-[15px] font-bold">
           <a href="#faq" onClick={(e) => goToSection(e, 'faq')} className="text-white hover:underline">FAQ</a>
-          <a href="https://www.ganamos.earth/privacy" className="text-white hover:underline">Privacy</a>
-          <a href="https://www.ganamos.earth/terms" className="text-white hover:underline">Terms</a>
+          {STORE_POLICY_LINKS.map((l) => (
+            <a key={l.href} href={l.href} className="text-white hover:underline">{l.label}</a>
+          ))}
           <a href={`mailto:${SUPPORT_EMAIL}`} className="text-white hover:underline">{SUPPORT_EMAIL}</a>
         </nav>
         <p className="m-0 text-sm">© {new Date().getFullYear()} SatoshiPet · A product by <a href="https://ganamos.earth" className="text-white underline">Ganamos</a></p>

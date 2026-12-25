@@ -13,6 +13,7 @@ import { shownGames, type SiteGame } from "./games"
 import { BoardScroller } from "./board-scroller"
 import { HowItWorksEconomy } from "./how-it-works"
 import type { GameType } from "@/lib/game-types"
+import { STORE_POLICY_LINKS } from "@/lib/store-policies"
 import "./landing.css"
 
 /** The games with a browser version, played in the Play lightbox */
@@ -142,7 +143,7 @@ export function SatoshiPetLanding({
   /** Shown above everything (the referral banner) */
   banner?: React.ReactNode
   usd: string | null
-  faqs: { q: string; a: string }[]
+  faqs: { q: string; a: React.ReactNode }[]
   firmwareHref: string
   stlHref: string
   signupHref: string
@@ -630,7 +631,7 @@ export function SatoshiPetLanding({
         <div style={{maxWidth: "860px", margin: "0 auto"}}>
           <h2 className="spv-h2" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "44px", textAlign: "center", margin: "0 0 24px"}}>Frequently asked questions</h2>
           <div style={{display: "grid", gap: "12px"}}>
-            {v.faqs.map((f: { q: string; a: string }) => (<details key={f.q} style={{background: "#fff", borderRadius: "24px", padding: "20px 24px"}}><summary style={{fontWeight: "800", fontSize: "19px", cursor: "pointer"}}>{f.q}</summary><p style={{margin: "10px 0 0", fontSize: "17px", lineHeight: "1.55"}}>{f.a}</p></details>))}
+            {v.faqs.map((f: { q: string; a: React.ReactNode }) => (<details key={f.q} style={{background: "#fff", borderRadius: "24px", padding: "20px 24px"}}><summary style={{fontWeight: "800", fontSize: "19px", cursor: "pointer"}}>{f.q}</summary><p style={{margin: "10px 0 0", fontSize: "17px", lineHeight: "1.55"}}>{f.a}</p></details>))}
           </div>
         </div>
       </section>
@@ -640,7 +641,10 @@ export function SatoshiPetLanding({
         <h2 className="spv-h2" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "52px", lineHeight: "1.02", margin: "0 0 12px"}}>Ready to make Bitcoin fun?</h2>
         <p style={{fontSize: "19px", margin: "0 auto 26px", maxWidth: "32em"}}>Order your Satoshi Pet today and start teaching the next generation about Bitcoin through play.</p>
         <a href="#order" onClick={v.order} style={{display: "inline-block", background: "#1F1A3D", color: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "20px", padding: "18px 36px", borderRadius: "999px"}}>{v.orderWord} now</a>
-        <p style={{margin: "44px 0 0", fontSize: "14px"}}>© 2026 SatoshiPet · A product by Ganamos</p>
+        <nav aria-label="Footer" style={{margin: "44px auto 0", display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "8px 20px", fontSize: "15px", fontWeight: "800"}}>
+          {STORE_POLICY_LINKS.map((l) => (<a key={l.href} href={l.href} style={{color: "#fff"}}>{l.label}</a>))}
+        </nav>
+        <p style={{margin: "16px 0 0", fontSize: "14px"}}>© 2026 SatoshiPet · A product by Ganamos LLC</p>
       </section>
 
 

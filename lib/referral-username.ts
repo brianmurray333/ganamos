@@ -17,7 +17,7 @@ export const RESERVED_REFERRAL_NAMES: ReadonlySet<string> = new Set([
   // the main app's paths (kept out so a link never looks like one of them)
   "admin", "auth", "login", "logout", "signin", "signup", "register", "wallet", "profile",
   "connect-pet", "dashboard", "settings", "map", "post", "posts", "jobs", "family", "groups",
-  "docs", "privacy", "terms", "faq", "help", "support", "about", "contact", "blog", "news", "press",
+  "docs", "privacy", "terms", "refunds", "refund", "returns", "shipping", "faq", "help", "support", "about", "contact", "blog", "news", "press",
   // referral words
   "referral", "referrals", "refer", "ref", "invite", "invites", "ambassador", "ambassadors",
   // framework and well-known files
