@@ -3,6 +3,7 @@
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { cookies } from "next/headers"
 import { getReferralAdminData, notifyPetOrderRefund, resolveHeldReferralReward } from "@/lib/referral-admin"
+import { resendPetOrderShippedEmail, shipPetOrder, type ShipResult } from "@/lib/pet-order-shipping"
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL
 
@@ -52,11 +53,15 @@ export async function getAdminOrders() {
 
 // Values allowed by the pet_orders.order_status CHECK constraint
 const PET_ORDER_STATUSES = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled"]
-// Fulfilment states that require a recorded payment
-const PET_ORDER_PAID_ONLY_STATUSES = ["shipped", "delivered"]
+// Fulfilment states (set here) that require a recorded payment. Shipped is markOrderShipped's.
+const PET_ORDER_PAID_ONLY_STATUSES = ["delivered"]
 
-/** Change a pet order's fulfilment status (order_status). Shipping requires payment_status='paid'. */
-export async function updateOrderStatus(orderId: string, status: string, trackingNumber?: string) {
+/**
+ * Change a pet order's fulfilment status (order_status). Not for shipping:
+ * "shipped" goes through markOrderShipped, which also emails the buyer once.
+ * Delivered requires payment_status='paid'.
+ */
+export async function updateOrderStatus(orderId: string, status: string) {
   const { authorized, supabase } = await verifyAdmin()
   if (!authorized || !supabase) {
     return { success: false, error: "Unauthorized" }
@@ -65,16 +70,12 @@ export async function updateOrderStatus(orderId: string, status: string, trackin
   if (!PET_ORDER_STATUSES.includes(status)) {
     return { success: false, error: "Invalid order status" }
   }
+  if (status === "shipped") {
+    return { success: false, error: "Use Mark shipped to ship an order (it emails the buyer)." }
+  }
 
   try {
-    const updates: any = { order_status: status }
-    
-    if (status === "shipped") {
-      updates.shipped_at = new Date().toISOString()
-      if (trackingNumber) {
-        updates.tracking_number = trackingNumber
-      }
-    }
+    const updates = { order_status: status }
 
     let query = supabase
       .from("pet_orders")
@@ -94,7 +95,7 @@ export async function updateOrderStatus(orderId: string, status: string, trackin
       return {
         success: false,
         error: PET_ORDER_PAID_ONLY_STATUSES.includes(status)
-          ? "This order is not paid. Only paid orders can be marked shipped or delivered."
+          ? "This order is not paid. Only paid orders can be marked delivered."
           : "Order not found",
       }
     }
@@ -109,6 +110,42 @@ export async function updateOrderStatus(orderId: string, status: string, trackin
   } catch (error) {
     console.error("Error in updateOrderStatus:", error)
     return { success: false, error: "Failed to update order" }
+  }
+}
+
+/**
+ * Mark a paid order shipped, with an optional tracking number and carrier
+ * (USPS by default), and email the buyer once. Calling it again (double-click,
+ * retry, adding tracking later) updates the order but doesn't email again.
+ */
+export async function markOrderShipped(
+  orderId: string,
+  trackingNumber?: string | null,
+  carrier?: string | null
+): Promise<ShipResult> {
+  const { authorized, supabase } = await verifyAdmin()
+  if (!authorized || !supabase) {
+    return { success: false, error: "Unauthorized" }
+  }
+  try {
+    return await shipPetOrder(supabase, orderId, { trackingNumber, carrier })
+  } catch (error) {
+    console.error("Error in markOrderShipped:", error)
+    return { success: false, error: "Failed to mark the order shipped" }
+  }
+}
+
+/** Send the shipping email again, on purpose (the order must already be shipped). */
+export async function resendShippedEmail(orderId: string): Promise<ShipResult> {
+  const { authorized, supabase } = await verifyAdmin()
+  if (!authorized || !supabase) {
+    return { success: false, error: "Unauthorized" }
+  }
+  try {
+    return await resendPetOrderShippedEmail(supabase, orderId)
+  } catch (error) {
+    console.error("Error in resendShippedEmail:", error)
+    return { success: false, error: "Failed to resend the shipping email" }
   }
 }
 

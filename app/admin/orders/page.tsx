@@ -8,7 +8,9 @@ import {
   Package,
   Search,
   RefreshCw,
-  Bitcoin
+  Bitcoin,
+  Truck,
+  Mail,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import {
@@ -18,7 +20,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { getAdminOrders, updateOrderStatus } from "@/app/actions/admin-actions"
+import { Label } from "@/components/ui/label"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { getAdminOrders, markOrderShipped, resendShippedEmail, updateOrderStatus } from "@/app/actions/admin-actions"
+import { DEFAULT_SHIPPING_CARRIER, SHIPPING_CARRIERS, trackingUrl } from "@/lib/pet-order-shipping-shared"
 import { toast } from "@/components/ui/toast"
 
 // pet_orders.order_status (fulfilment) and pet_orders.payment_status, per the table's CHECK constraints
@@ -46,8 +58,13 @@ interface Order {
   referral_discount_sats?: number | null
   created_at: string
   tracking_number?: string | null
+  tracking_carrier?: string | null
   shipped_at?: string | null
+  shipped_email_sent_at?: string | null
 }
+
+// Orders that can be marked shipped (or re-marked, to add or fix tracking)
+const SHIPPABLE: OrderStatus[] = ["pending", "confirmed", "processing", "shipped"]
 
 const statusColors: Record<OrderStatus, string> = {
   pending: "bg-yellow-500/20 text-yellow-400 border-yellow-500/30",
@@ -72,6 +89,10 @@ export default function AdminOrdersPage() {
   const [paymentFilter, setPaymentFilter] = useState<string>("paid")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null)
+  const [shipOrder, setShipOrder] = useState<Order | null>(null)
+  const [trackingInput, setTrackingInput] = useState("")
+  const [carrierInput, setCarrierInput] = useState<string>(DEFAULT_SHIPPING_CARRIER)
+  const [isShipping, setIsShipping] = useState(false)
 
   const fetchOrders = async () => {
     setIsLoading(true)
@@ -94,9 +115,62 @@ export default function AdminOrdersPage() {
     fetchOrders()
   }, [])
 
+  const openShipDialog = (order: Order) => {
+    setShipOrder(order)
+    setTrackingInput(order.tracking_number || "")
+    setCarrierInput(order.tracking_carrier || DEFAULT_SHIPPING_CARRIER)
+  }
+
+  const applyShipResult = (orderId: string, patch: Partial<Order>) => {
+    setOrders(prev => prev.map(o => (o.id === orderId ? { ...o, ...patch } as Order : o)))
+  }
+
+  const handleMarkShipped = async () => {
+    if (!shipOrder || isShipping) return
+    setIsShipping(true)
+    try {
+      const result = await markOrderShipped(shipOrder.id, trackingInput, carrierInput)
+      if (result.order) applyShipResult(shipOrder.id, result.order as Partial<Order>)
+      if (result.success) {
+        toast.success(
+          result.emailSent
+            ? `${shipOrder.order_number} marked shipped. Shipping email sent to ${shipOrder.email}.`
+            : `${shipOrder.order_number} updated. The shipping email was already sent, so none was sent now.`
+        )
+        setShipOrder(null)
+      } else {
+        toast.error(result.error || "Failed to mark shipped")
+      }
+    } catch {
+      toast.error("Error marking the order shipped")
+    } finally {
+      setIsShipping(false)
+    }
+  }
+
+  const handleResendEmail = async (order: Order) => {
+    if (!window.confirm(`Send the shipping email to ${order.email} again?`)) return
+    setUpdatingOrderId(order.id)
+    try {
+      const result = await resendShippedEmail(order.id)
+      if (result.order) applyShipResult(order.id, result.order as Partial<Order>)
+      if (result.success) toast.success(`Shipping email sent to ${order.email}`)
+      else toast.error(result.error || "Failed to resend the shipping email")
+    } catch {
+      toast.error("Error resending the shipping email")
+    } finally {
+      setUpdatingOrderId(null)
+    }
+  }
+
   const handleStatusChange = async (order: Order, newStatus: OrderStatus) => {
     if (PAID_ONLY_STATUSES.includes(newStatus) && order.payment_status !== "paid") {
       toast.error("Only paid orders can be marked shipped or delivered")
+      return
+    }
+    // Shipping goes through the Mark shipped dialog, which also emails the buyer
+    if (newStatus === "shipped") {
+      openShipDialog(order)
       return
     }
     setUpdatingOrderId(order.id)
@@ -282,8 +356,23 @@ export default function AdminOrdersPage() {
                           <Badge className={statusColors[order.order_status] || ""}>
                             {order.order_status}
                           </Badge>
-                          {order.tracking_number && (
-                            <p className="text-xs text-gray-500 mt-1 font-mono">{order.tracking_number}</p>
+                          {order.tracking_number && (() => {
+                            const url = trackingUrl(order.tracking_carrier, order.tracking_number)
+                            return (
+                              <p className="text-xs text-gray-500 mt-1 font-mono">
+                                {order.tracking_carrier ? `${order.tracking_carrier} ` : ""}
+                                {url ? (
+                                  <a href={url} target="_blank" rel="noopener noreferrer" className="underline hover:text-gray-300">{order.tracking_number}</a>
+                                ) : order.tracking_number}
+                              </p>
+                            )
+                          })()}
+                          {["shipped", "delivered"].includes(order.order_status) && (
+                            <p className="text-xs text-gray-500 mt-1">
+                              {order.shipped_email_sent_at
+                                ? `Email sent ${new Date(order.shipped_email_sent_at).toLocaleString()}`
+                                : "Shipping email not sent"}
+                            </p>
                           )}
                         </td>
                         <td className="p-4 text-sm text-gray-400">
@@ -311,6 +400,32 @@ export default function AdminOrdersPage() {
                               ))}
                             </SelectContent>
                           </Select>
+                          <div className="mt-2 flex flex-col gap-1.5">
+                            {isPaid && SHIPPABLE.includes(order.order_status) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-8 w-32 justify-start gap-1.5 text-xs"
+                                onClick={() => openShipDialog(order)}
+                                disabled={updatingOrderId === order.id}
+                              >
+                                <Truck className="w-3.5 h-3.5" />
+                                {order.order_status === "shipped" ? "Edit tracking" : "Mark shipped"}
+                              </Button>
+                            )}
+                            {order.order_status === "shipped" && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 w-32 justify-start gap-1.5 text-xs text-gray-400 hover:text-white"
+                                onClick={() => handleResendEmail(order)}
+                                disabled={updatingOrderId === order.id}
+                              >
+                                <Mail className="w-3.5 h-3.5" />
+                                {order.shipped_email_sent_at ? "Resend email" : "Send email"}
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     )
@@ -321,6 +436,60 @@ export default function AdminOrdersPage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={!!shipOrder} onOpenChange={(open) => { if (!open && !isShipping) setShipOrder(null) }}>
+        <DialogContent className="bg-gray-900 border-gray-800 text-white">
+          <DialogHeader>
+            <DialogTitle>
+              {shipOrder?.order_status === "shipped" ? "Edit tracking" : "Mark shipped"}: {shipOrder?.order_number}
+            </DialogTitle>
+            <DialogDescription className="text-gray-400">
+              {shipOrder?.shipped_email_sent_at
+                ? "The shipping email was already sent, so saving won't email the buyer again. Use Resend email for that."
+                : `Saves the order as shipped and emails ${shipOrder?.email ?? "the buyer"} once, with the tracking link if you add a number.`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="ship-tracking">Tracking number (optional)</Label>
+              <Input
+                id="ship-tracking"
+                value={trackingInput}
+                onChange={(e) => setTrackingInput(e.target.value)}
+                placeholder="9400 1000 0000 0000 0000 00"
+                autoComplete="off"
+                className="bg-gray-800 border-gray-700 text-white font-mono"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ship-carrier">Carrier</Label>
+              <Select value={carrierInput} onValueChange={setCarrierInput}>
+                <SelectTrigger id="ship-carrier" className="bg-gray-800 border-gray-700 text-white">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-gray-900 border-gray-800">
+                  {SHIPPING_CARRIERS.map(c => (
+                    <SelectItem key={c} value={c}>{c}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShipOrder(null)} disabled={isShipping}>
+              Cancel
+            </Button>
+            <Button onClick={handleMarkShipped} disabled={isShipping} className="gap-2 bg-purple-600 hover:bg-purple-700 text-white">
+              <Truck className="w-4 h-4" />
+              {isShipping
+                ? "Saving..."
+                : shipOrder?.shipped_email_sent_at
+                  ? "Save tracking"
+                  : "Mark shipped & email buyer"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

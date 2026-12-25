@@ -13,6 +13,7 @@ import {
   petDevicePriceSats,
 } from "@/lib/pet-order-constants"
 import { validatePetOrderShipping, type PetOrderShippingInput } from "@/lib/pet-order-validation"
+import { trackingUrl } from "@/lib/pet-order-shipping-shared"
 import {
   PET_ORDER_COLUMNS,
   ORDER_NUMBER_REGEX,
@@ -318,6 +319,11 @@ export interface FullOrderView extends PublicOrderView {
     postalCode: string
   }
   trackingNumber: string | null
+  /** e.g. "USPS" (null when no tracking number) */
+  trackingCarrier: string | null
+  /** The carrier's tracking page, when there's a number and a known carrier */
+  trackingUrl: string | null
+  shippedAt: string | null
   /** Only while the order is unpaid */
   paymentRequest: string | null
   paymentHash: string | null
@@ -385,6 +391,9 @@ export async function getOrderByNumber(orderNumber: string, accessToken?: string
         postalCode: order.postal_code,
       },
       trackingNumber: order.tracking_number ?? null,
+      trackingCarrier: order.tracking_number ? order.tracking_carrier ?? null : null,
+      trackingUrl: trackingUrl(order.tracking_carrier, order.tracking_number),
+      shippedAt: order.shipped_at ?? null,
       paymentRequest: unpaid ? order.payment_request : null,
       paymentHash: unpaid ? order.payment_hash : null,
       invoiceExpiresAt: unpaid ? invoiceExpiresAt(order).toISOString() : null,

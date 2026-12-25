@@ -121,7 +121,7 @@ export function createFakeSupabase(initial: Tables = {}) {
         case 'gt': return !isNull(v) && v > val
         case 'gte': return !isNull(v) && v >= val
         case 'or': {
-          // PostgREST "col.op.value,col.op.value" (eq / neq / is.null only)
+          // PostgREST "col.op.value,col.op.value" (eq / neq / lt / lte / gt / gte / is.null)
           return (val as Array<[string, string, any]>).some((f): boolean => matches(row, [f]))
         }
         case 'ilike': {
@@ -241,9 +241,9 @@ export function createFakeSupabase(initial: Tables = {}) {
       or: (expr: string) => {
         const parts = expr.split(',').map(part => {
           const [col, operator, ...rest] = part.trim().split('.')
-          const raw = rest.join('.')
+          const raw = rest.join('.').replace(/^"(.*)"$/, '$1')
           if (operator === 'is' && raw === 'null') return ['is', col, null] as [string, string, any]
-          if (operator === 'eq' || operator === 'neq') return [operator, col, raw] as [string, string, any]
+          if (['eq', 'neq', 'lt', 'lte', 'gt', 'gte'].includes(operator)) return [operator, col, raw] as [string, string, any]
           throw new Error(`fake-supabase: unsupported or() term ${part}`)
         })
         filters.push(['or', '', parts]); return q
