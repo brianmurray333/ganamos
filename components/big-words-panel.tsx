@@ -68,7 +68,7 @@ export function bigWordsSize(text: string): "xl" | "lg" | "md" {
 }
 
 const sizeClass = {
-  xl: "text-[44px] leading-[48px]",
+  xl: "text-[44px] leading-[52px]",
   lg: "text-[32px] leading-[38px]",
   md: "text-[26px] leading-[32px]",
 } as const
