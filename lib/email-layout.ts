@@ -18,11 +18,22 @@ const THEMES = {
   green: { band: EMAIL_GREEN, button: EMAIL_GREEN, link: EMAIL_GREEN },
   /** Admin-only emails keep their yellow theme. */
   amber: { band: "#d97706", button: "#d97706", link: "#b45309" },
+  /** Satoshi Pet store colours (satoshipet.com): cream band, bitcoin-orange button, purple links. */
+  satoshipet: { band: "#FFF7E8", button: "#f7931a", link: "#6d28d9" },
 } as const
+
+/** Header logo per brand. Hosted absolute URLs so email clients can load them. */
+const BRANDS = {
+  ganamos: { href: EMAIL_BASE_URL, src: `${EMAIL_BASE_URL}/email/logo-wordmark.png`, alt: "Ganamos!", width: 150, height: 66, name: "Ganamos" },
+  satoshipet: { href: "https://satoshipet.com", src: `${EMAIL_BASE_URL}/email/satoshipet-logo.png`, alt: "SatoshiPet", width: 181, height: 66, name: "Satoshi Pet" },
+} as const
+
+export type EmailBrand = keyof typeof BRANDS
 
 const CALLOUTS = {
   info: { bg: "#eff6ff", border: "#3b82f6" },
   success: { bg: "#f0fdf4", border: EMAIL_GREEN },
+  purple: { bg: "#EDE6FF", border: "#8b5cf6" },
   warning: { bg: "#fffbeb", border: "#f59e0b" },
   neutral: { bg: "#f9fafb", border: "#9ca3af" },
 } as const
@@ -60,6 +71,8 @@ export interface EmailContent {
   /** Footer note; defaults to the automated-notification line */
   footer?: string
   theme?: EmailTheme
+  /** Header logo and default theme; defaults to Ganamos. "satoshipet" also defaults theme to "satoshipet". */
+  brand?: EmailBrand
 }
 
 export function escapeHtml(value: unknown): string {
@@ -101,7 +114,8 @@ const p = (html: string) =>
   `<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#374151;">${html}</p>`
 
 export function renderEmail(content: EmailContent): string {
-  const theme = THEMES[content.theme ?? "green"]
+  const brand = BRANDS[content.brand ?? "ganamos"]
+  const theme = THEMES[content.theme ?? (content.brand === "satoshipet" ? "satoshipet" : "green")]
   const parts: string[] = []
 
   parts.push(
@@ -168,7 +182,7 @@ export function renderEmail(content: EmailContent): string {
 
   const footer =
     content.footer ??
-    `This is an automated notification from <a href="${EMAIL_BASE_URL}" style="color:${theme.link};text-decoration:none;">Ganamos</a>.`
+    `This is an automated notification from <a href="${brand.href}" style="color:${theme.link};text-decoration:none;">${brand.name}</a>.`
 
   return `<!DOCTYPE html>
 <html>
@@ -185,8 +199,8 @@ export function renderEmail(content: EmailContent): string {
     <tr><td align="center" style="padding:24px 12px;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:14px;overflow:hidden;">
         <tr><td align="center" style="background:${theme.band};padding:18px 24px 14px;">
-          <a href="${EMAIL_BASE_URL}" style="text-decoration:none;">
-            <img src="${EMAIL_BASE_URL}/email/logo-wordmark.png" alt="Ganamos!" width="150" height="66" style="display:block;width:150px;height:66px;border:0;">
+          <a href="${brand.href}" style="text-decoration:none;">
+            <img src="${brand.src}" alt="${brand.alt}" width="${brand.width}" height="${brand.height}" style="display:block;width:${brand.width}px;height:${brand.height}px;border:0;">
           </a>
         </td></tr>
         <tr><td style="padding:36px 32px 12px;font-family:${FONT};">

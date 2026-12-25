@@ -93,6 +93,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
 
   const isPaid = order.paymentStatus === "paid"
   const isExpired = order.paymentStatus === "expired"
+  const isShipped = isPaid && (order.orderStatus === "shipped" || order.orderStatus === "delivered")
   const full = hasAccess && isFull(order) ? order : null
   const canPay = !!full && !isPaid && (order.paymentStatus === "pending" || isExpired) && !!full.paymentRequest
 
@@ -213,12 +214,28 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
               )}
               <div className="sm:col-span-2">
                 <dt className="text-sm text-[#6B6680] mb-1">Shipping</dt>
-                <dd className="font-semibold">{IN_STOCK_TEXT}</dd>
+                <dd className="font-semibold">
+                  {isShipped
+                    ? full?.shippedAt
+                      ? `Shipped ${new Date(full.shippedAt).toLocaleDateString()}`
+                      : "Shipped"
+                    : IN_STOCK_TEXT}
+                </dd>
               </div>
               {full?.trackingNumber && (
                 <div className="sm:col-span-2">
-                  <dt className="text-sm text-[#6B6680] mb-1">Tracking number</dt>
-                  <dd className="font-semibold font-mono">{full.trackingNumber}</dd>
+                  <dt className="text-sm text-[#6B6680] mb-1">
+                    Tracking{full.trackingCarrier ? ` (${full.trackingCarrier})` : ""}
+                  </dt>
+                  <dd className="font-semibold font-mono break-all">
+                    {full.trackingUrl ? (
+                      <a href={full.trackingUrl} target="_blank" rel="noopener noreferrer" className="text-[#6d28d9] underline">
+                        {full.trackingNumber}
+                      </a>
+                    ) : (
+                      full.trackingNumber
+                    )}
+                  </dd>
                 </div>
               )}
             </dl>
@@ -268,7 +285,9 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
               <ol className="space-y-4">
                 {[
                   ["Create your Ganamos account", "Sign up free at ganamos.earth. Your pet shows the sats in that wallet."],
-                  ["We'll ship your Satoshi Pet", "You'll receive a shipping confirmation with tracking info."],
+                  isShipped
+                    ? ["Your Satoshi Pet has shipped", full?.trackingNumber ? "Tracking details are above and in your shipping email." : "It's on its way to you."]
+                    : ["We'll ship your Satoshi Pet", "You'll receive a shipping confirmation with tracking info."],
                   ["Connect & enjoy!", "Plug it in, put it on your Wi‑Fi, then open Connect Pet in Ganamos."],
                 ].map(([title, text], i) => (
                   <li key={title} className="flex gap-4">

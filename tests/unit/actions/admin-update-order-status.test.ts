@@ -26,16 +26,25 @@ beforeEach(() => {
 })
 
 describe('updateOrderStatus (admin)', () => {
-  it('ships a paid order, writing order_status (not the legacy status column)', async () => {
-    const result = await updateOrderStatus('paid', 'shipped', '1Z999')
-    expect(result).toEqual({ success: true })
-    expect(fake.row('pet_orders', 'paid')).toMatchObject({ order_status: 'shipped', tracking_number: '1Z999', status: 'pending' })
-    expect(fake.row('pet_orders', 'paid')!.shipped_at).toBeTruthy()
+  it('never sets shipped: that is markOrderShipped, which emails the buyer', async () => {
+    for (const id of ['paid', 'unpaid']) {
+      const result = await updateOrderStatus(id, 'shipped')
+      expect(result.success).toBe(false)
+      expect(result.error).toMatch(/Mark shipped/)
+    }
+    expect(fake.row('pet_orders', 'paid')!.order_status).toBe('confirmed')
+    expect(fake.row('pet_orders', 'paid')!.shipped_at).toBeUndefined()
+    expect(fake.ops(op => op.table === 'pet_orders' && op.op === 'update')).toHaveLength(0)
   })
 
-  it('refuses shipped/delivered for unpaid or expired orders', async () => {
+  it('moves a paid order on, writing order_status (not the legacy status column)', async () => {
+    expect(await updateOrderStatus('paid', 'delivered')).toEqual({ success: true })
+    expect(fake.row('pet_orders', 'paid')).toMatchObject({ order_status: 'delivered', status: 'pending' })
+  })
+
+  it('refuses delivered for unpaid or expired orders', async () => {
     for (const id of ['unpaid', 'expired']) {
-      for (const status of ['shipped', 'delivered']) {
+      for (const status of ['delivered']) {
         const result = await updateOrderStatus(id, status)
         expect(result.success).toBe(false)
         expect(result.error).toMatch(/not paid/)
@@ -53,7 +62,7 @@ describe('updateOrderStatus (admin)', () => {
 
   it('requires the admin', async () => {
     fake.user = { id: 'someone', email: 'someone@example.com' }
-    expect(await updateOrderStatus('paid', 'shipped')).toEqual({ success: false, error: 'Unauthorized' })
+    expect(await updateOrderStatus('paid', 'delivered')).toEqual({ success: false, error: 'Unauthorized' })
     expect(fake.row('pet_orders', 'paid')!.order_status).toBe('confirmed')
   })
 })

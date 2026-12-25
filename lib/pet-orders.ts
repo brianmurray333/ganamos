@@ -32,7 +32,7 @@ export const PET_ORDER_COLUMNS = [
   "device_price_sats", "shipping_price_sats", "total_price_sats",
   "payment_request", "payment_hash", "payment_status", "paid_at",
   "order_status", "is_preorder", "access_token", "invoice_expires_at",
-  "tracking_number", "shipped_at", "created_at",
+  "tracking_number", "tracking_carrier", "shipped_at", "created_at",
   "referrer_id", "referral_discount_sats", "amount_paid_sats",
   "price_usd_cents", "shipping_usd_cents", "bitcoin_price_usd", "referral_reward_sats",
 ].join(", ")
