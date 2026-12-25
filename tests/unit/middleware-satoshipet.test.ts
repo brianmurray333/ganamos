@@ -61,9 +61,39 @@ describe('middleware on satoshipet.com', () => {
   })
 
   it('never reads reserved paths or deeper paths as usernames', async () => {
-    for (const path of ['/wallet', '/admin', '/api', '/order', '/pet', '/ambassador', '/kiddo/extra', '/a.b']) {
+    for (const path of ['/wallet', '/admin', '/api', '/order', '/pet', '/ambassador', '/returns', '/refund', '/kiddo/extra', '/a.b']) {
       const res = await middleware(req(`https://satoshipet.com${path}`))
       expect(res.headers.get('x-middleware-rewrite') ?? '').not.toContain('/satoshi-pet/r/')
+    }
+  })
+
+  it('serves the policy pages on the store domain, with the store layout', async () => {
+    for (const path of ['/shipping', '/contact', '/privacy', '/terms']) {
+      const res = await middleware(req(`https://satoshipet.com${path}`))
+      expect(res.headers.get('location')).toBeNull()
+      expect(new URL(res.headers.get('x-middleware-rewrite')!).pathname).toBe(`/satoshi-pet${path}`)
+    }
+  })
+
+  it('serves the policy pages as-is on www.ganamos.earth', async () => {
+    for (const path of ['/shipping', '/contact', '/privacy', '/terms']) {
+      const res = await middleware(req(`https://www.ganamos.earth${path}`))
+      expect(res.headers.get('location')).toBeNull()
+      expect(res.headers.get('x-middleware-rewrite')).toBeNull()
+    }
+  })
+
+  it('sends ganamos.earth policy pages to www (same path)', async () => {
+    const res = await middleware(req('https://ganamos.earth/shipping'))
+    expect(res.status).toBe(301)
+    expect(new URL(res.headers.get('location')!).toString()).toBe('https://www.ganamos.earth/shipping')
+  })
+
+  it('sends old /refunds links to the returns section of the shipping page, on both domains', async () => {
+    for (const host of ['satoshipet.com', 'www.ganamos.earth']) {
+      const res = await middleware(req(`https://${host}/refunds`))
+      expect(res.status).toBe(307)
+      expect(res.headers.get('location')).toBe(`https://${host}/shipping#returns`)
     }
   })
 })

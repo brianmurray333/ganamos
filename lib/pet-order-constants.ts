@@ -18,8 +18,9 @@ export function petDevicePriceSats(referred: boolean): number {
   return PET_DEVICE_LIST_PRICE_SATS - (referred ? REFERRAL_DISCOUNT_SATS : 0)
 }
 
-// Devices are in stock: they ship as soon as the order is paid
-export const SHIPS_RIGHT_AWAY_TEXT = "In stock: ships right away"
+// Devices are in stock. Shipping timing is kept non-committal on purpose
+// (no "ships right away" or day counts); the shipping email says when it's sent.
+export const IN_STOCK_TEXT = "In stock and ready to ship"
 
 // Flat US shipping, in sats. These are not pegged to USD: their dollar value
 // moves with the BTC price.
