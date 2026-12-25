@@ -263,7 +263,7 @@ BEGIN
   SELECT LEAST(p_amount, GREATEST(COALESCE(pet_coins, 0), 0)) INTO v_coins_moved
   FROM profiles
   WHERE id = p_from_user_id
-  FOR UPDATE;
+  FOR NO KEY UPDATE;
   v_coins_moved := COALESCE(v_coins_moved, 0);
 
   -- Update sender balance AND pet_coins
@@ -386,7 +386,7 @@ BEGIN
   SELECT LEAST(p_amount, GREATEST(COALESCE(pet_coins, 0), 0)) INTO v_coins_moved
   FROM profiles
   WHERE id = p_from_user_id
-  FOR UPDATE;
+  FOR NO KEY UPDATE;
   v_coins_moved := COALESCE(v_coins_moved, 0);
 
   -- Update sender balance AND pet_coins
