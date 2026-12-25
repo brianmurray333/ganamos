@@ -3,6 +3,7 @@
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { cookies } from "next/headers"
 import { getReferralAdminData, notifyPetOrderRefund, resolveHeldReferralReward } from "@/lib/referral-admin"
+import { resendPetOrderShippedEmail, shipPetOrder, type ShipResult } from "@/lib/pet-order-shipping"
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL
 
@@ -109,6 +110,42 @@ export async function updateOrderStatus(orderId: string, status: string, trackin
   } catch (error) {
     console.error("Error in updateOrderStatus:", error)
     return { success: false, error: "Failed to update order" }
+  }
+}
+
+/**
+ * Mark a paid order shipped, with an optional tracking number and carrier
+ * (USPS by default), and email the buyer once. Calling it again (double-click,
+ * retry, adding tracking later) updates the order but doesn't email again.
+ */
+export async function markOrderShipped(
+  orderId: string,
+  trackingNumber?: string | null,
+  carrier?: string | null
+): Promise<ShipResult> {
+  const { authorized, supabase } = await verifyAdmin()
+  if (!authorized || !supabase) {
+    return { success: false, error: "Unauthorized" }
+  }
+  try {
+    return await shipPetOrder(supabase, orderId, { trackingNumber, carrier })
+  } catch (error) {
+    console.error("Error in markOrderShipped:", error)
+    return { success: false, error: "Failed to mark the order shipped" }
+  }
+}
+
+/** Send the shipping email again, on purpose (the order must already be shipped). */
+export async function resendShippedEmail(orderId: string): Promise<ShipResult> {
+  const { authorized, supabase } = await verifyAdmin()
+  if (!authorized || !supabase) {
+    return { success: false, error: "Unauthorized" }
+  }
+  try {
+    return await resendPetOrderShippedEmail(supabase, orderId)
+  } catch (error) {
+    console.error("Error in resendShippedEmail:", error)
+    return { success: false, error: "Failed to resend the shipping email" }
   }
 }
 
