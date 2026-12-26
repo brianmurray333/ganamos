@@ -187,6 +187,15 @@ export async function applyCheckoutSession(supabase: any, session: Stripe.Checko
     return { status: "ignored", reason: "checks_failed" }
   }
 
+  // A refund recorded before this payment (the refund event came first): the
+  // order is cancelled before the payment is recorded, so the payment is kept
+  // on a cancelled order (markPetOrderPaid's paid-after-cancel path, admin
+  // only) and the order never comes back as confirmed. A dispute recorded
+  // first leaves the order as it is: shipPetOrder refuses it while the
+  // dispute is open or lost.
+  const cancelError = isFullyRefunded(order, total as number) ? await cancelUnshipped(supabase, order) : null
+  if (cancelError) return { status: "error", error: cancelError }
+
   const result = await markPetOrderPaid(supabase, order, {
     method: "card",
     checkoutSessionId: session.id,
@@ -218,35 +227,126 @@ async function expireCardOrder(supabase: any, order: PetOrderRow): Promise<CardS
 
 /* ------------------------------ refunds, disputes ------------------------------ */
 
-async function cardOrderByPaymentIntent(supabase: any, paymentIntentId: string | null): Promise<{ order: PetOrderRow | null; error: boolean }> {
-  if (!paymentIntentId) return { order: null, error: false }
+export type CardEventResult =
+  | { status: "recorded" | "unchanged" | "ignored"; detail?: string }
+  | { status: "error"; error: string }
+
+type ResolvedOrder = { order: PetOrderRow } | { order: null; result: CardEventResult }
+
+/**
+ * The card order a charge or dispute belongs to, by its PaymentIntent. An
+ * order's PaymentIntent is stored when its payment is recorded; a refund or
+ * dispute can arrive before that (its event first, or the completed event
+ * delayed), so then the PaymentIntent's Checkout Session is looked up in
+ * Stripe and must be the session stored on a card order (and name it in
+ * client_reference_id and metadata). Stripe unreachable, or no Stripe key:
+ * an error, so the event stays unprocessed and Stripe retries. A
+ * PaymentIntent that isn't from one of our Checkout Sessions is ignored.
+ */
+async function resolveCardOrder(
+  supabase: any,
+  stripe: Pick<Stripe, "checkout"> | null,
+  paymentIntentId: string | null,
+  what: string
+): Promise<ResolvedOrder> {
+  if (!paymentIntentId) {
+    console.warn(`[stripe] ${what} has no PaymentIntent: ignored`)
+    return { order: null, result: { status: "ignored", detail: "no_payment_intent" } }
+  }
   const { data, error } = await supabase
     .from("pet_orders")
     .select(PET_ORDER_COLUMNS)
     .eq("payment_method", "card")
     .eq("stripe_payment_intent_id", paymentIntentId)
     .maybeSingle()
-  return { order: data ?? null, error: !!error }
+  if (error) return { order: null, result: { status: "error", error: "Failed to load order" } }
+  if (data) return { order: data }
+
+  // Not recorded on an order yet: find its Checkout Session in Stripe
+  if (!stripe) return { order: null, result: { status: "error", error: `${what}: order not found yet and no Stripe key to look it up` } }
+  let session: Stripe.Checkout.Session | undefined
+  try {
+    const list = await stripe.checkout.sessions.list({ payment_intent: paymentIntentId, limit: 1 })
+    session = list?.data?.[0]
+  } catch (e) {
+    return { order: null, result: { status: "error", error: `${what}: session lookup failed (${e instanceof Error ? e.message : "error"})` } }
+  }
+  const orderId = session?.client_reference_id
+  if (!session || typeof orderId !== "string" || !UUID_RE.test(orderId)) {
+    console.warn(`[stripe] ${what} is not from one of our Checkout Sessions: ignored`)
+    return { order: null, result: { status: "ignored", detail: "no_order" } }
+  }
+  const { data: order, error: orderError } = await supabase.from("pet_orders").select(PET_ORDER_COLUMNS).eq("id", orderId).maybeSingle()
+  if (orderError) return { order: null, result: { status: "error", error: "Failed to load order" } }
+  if (
+    !order ||
+    orderPaymentMethod(order) !== "card" ||
+    order.stripe_checkout_session_id !== session.id ||
+    (session.metadata?.order_id != null && session.metadata.order_id !== order.id) ||
+    (order.stripe_payment_intent_id != null && order.stripe_payment_intent_id !== paymentIntentId)
+  ) {
+    console.error(`[stripe] ALERT: ${what} names session ${session.id}, which doesn't match a card order: nothing recorded`)
+    return { order: null, result: { status: "ignored", detail: "session_mismatch" } }
+  }
+  // Remember the PaymentIntent on the order (only if none is stored yet)
+  const { data: linked, error: linkError } = await supabase
+    .from("pet_orders")
+    .update({ stripe_payment_intent_id: paymentIntentId })
+    .eq("id", order.id)
+    .eq("payment_method", "card")
+    .is("stripe_payment_intent_id", null)
+    .select(PET_ORDER_COLUMNS)
+  if (linkError) return { order: null, result: { status: "error", error: "Failed to link the payment to its order" } }
+  return { order: linked?.[0] ?? order }
 }
 
 const UNSHIPPED = ["pending", "confirmed", "processing"]
 
-export type CardEventResult = { status: "recorded" | "unchanged" | "ignored"; detail?: string } | { status: "error"; error: string }
+/** Fully refunded: the stored refund covers what was charged (or, before the payment is recorded, `chargedCents`) */
+export function isFullyRefunded(order: PetOrderRow, chargedCents?: number | null): boolean {
+  const refunded = Number(order.refunded_usd_cents) || 0
+  if (refunded <= 0) return false
+  const recorded = order.amount_paid_usd_cents != null
+    ? Number(order.amount_paid_usd_cents) + (Number(order.tax_usd_cents) || 0)
+    : null
+  const charged = recorded ?? (chargedCents != null && chargedCents > 0 ? chargedCents : null)
+  return charged !== null && refunded >= charged
+}
 
 /**
- * charge.refunded: record the total refunded (it only goes up). A full refund
- * of an order that hasn't shipped cancels it and sends the refund email once
- * (notifyPetOrderRefund's claim). Any other new refund emails the admin. A
+ * Idempotent: cancel a (fully refunded) order that hasn't shipped. Runs
+ * whenever a full refund is handled (even when its amount was already
+ * recorded, so a retry finishes a cancellation that failed) and before a
+ * payment is recorded. Returns an error message, or null.
+ */
+async function cancelUnshipped(supabase: any, order: PetOrderRow): Promise<string | null> {
+  if (!UNSHIPPED.includes(order.order_status)) return null
+  const { error } = await supabase
+    .from("pet_orders")
+    .update({ order_status: "cancelled" })
+    .eq("id", order.id)
+    .eq("payment_method", "card")
+    .in("order_status", UNSHIPPED)
+  return error ? "Failed to cancel refunded order" : null
+}
+
+/**
+ * charge.refunded: record the total refunded (it only goes up), then, in a
+ * step that runs on every delivery, cancel the order if it is fully refunded
+ * and unshipped, and send the refund email (once per order: the
+ * refund_alerted_at claim, released if the send fails, so a retry can send
+ * it). A new partial refund, or a refund after shipping, emails the admin. A
  * referral reward already paid is not clawed back; one not yet decided is
  * skipped ('refunded') when the order ships.
  */
-export async function applyChargeRefunded(supabase: any, charge: Stripe.Charge): Promise<CardEventResult> {
-  const { order, error } = await cardOrderByPaymentIntent(supabase, idOf(charge.payment_intent))
-  if (error) return { status: "error", error: "Failed to load order" }
-  if (!order) {
-    console.warn(`[stripe] Refund on charge ${charge.id} matches no card order: ignored`)
-    return { status: "ignored", detail: "no_order" }
-  }
+export async function applyChargeRefunded(
+  supabase: any,
+  charge: Stripe.Charge,
+  stripe: Pick<Stripe, "checkout"> | null = null
+): Promise<CardEventResult> {
+  const resolved = await resolveCardOrder(supabase, stripe, idOf(charge.payment_intent), `Refund on charge ${charge.id}`)
+  if (!resolved.order) return resolved.result
+  const order = resolved.order
   const refunded = charge.amount_refunded
   if (!nonNegInt(refunded) || refunded === 0) return { status: "unchanged" }
 
@@ -257,55 +357,78 @@ export async function applyChargeRefunded(supabase: any, charge: Stripe.Charge):
     .or(`refunded_usd_cents.is.null,refunded_usd_cents.lt.${refunded}`)
     .select(PET_ORDER_COLUMNS)
   if (updateError) return { status: "error", error: "Failed to record refund" }
-  if (!updated?.length) return { status: "unchanged" }
-  const current: PetOrderRow = updated[0]
+  const changed = !!updated?.length
+  let current: PetOrderRow = updated?.[0] ?? order
+  if (!changed) {
+    const { data: latest, error: readError } = await supabase.from("pet_orders").select(PET_ORDER_COLUMNS).eq("id", order.id).maybeSingle()
+    if (readError || !latest) return { status: "error", error: "Failed to load order" }
+    current = latest
+  }
 
-  const charged = (Number(current.amount_paid_usd_cents) || 0) + (Number(current.tax_usd_cents) || 0)
-  const full = charge.refunded === true || (charged > 0 && refunded >= charged)
-  if (full && UNSHIPPED.includes(current.order_status)) {
-    const { data: cancelled, error: cancelError } = await supabase
-      .from("pet_orders")
-      .update({ order_status: "cancelled" })
-      .eq("id", order.id)
-      .in("order_status", UNSHIPPED)
-      .select("id")
-    if (cancelError) return { status: "error", error: "Failed to cancel refunded order" }
-    if (cancelled?.length) {
-      // The refund email, once per order (claimed in the database)
-      await notifyPetOrderRefund(supabase, order.id)
-      return { status: "recorded", detail: "full_refund_cancelled" }
-    }
+  // What was charged, for an order whose payment isn't recorded yet: the charge itself
+  const chargeAmount = nonNegInt(charge.amount) && charge.amount > 0 ? charge.amount : null
+  const full = charge.refunded === true || isFullyRefunded(current, chargeAmount)
+  const wasUnshipped = UNSHIPPED.includes(current.order_status)
+  if (full && wasUnshipped) {
+    const cancelError = await cancelUnshipped(supabase, current)
+    if (cancelError) return { status: "error", error: cancelError }
   }
-  if (current.order_status !== "cancelled") {
-    await sendCardAdminNotice(current, full ? "refund_shipped" : "partial_refund")
+  if (full && (wasUnshipped || current.order_status === "cancelled")) {
+    // Once per order (claimed in the database); a no-op for an unpaid order
+    await notifyPetOrderRefund(supabase, order.id)
+    return { status: changed ? "recorded" : "unchanged", detail: "full_refund_cancelled" }
   }
-  return { status: "recorded", detail: full ? "full_refund" : "partial_refund" }
+  if (changed) await sendCardAdminNotice(current, full ? "refund_shipped" : "partial_refund")
+  return { status: changed ? "recorded" : "unchanged", detail: full ? "full_refund" : "partial_refund" }
 }
+
+/** Dispute statuses that are final: a later event never moves a dispute out of one */
+export const TERMINAL_DISPUTE_STATUSES = ["won", "lost", "warning_closed"]
 
 /**
  * charge.dispute.created / charge.dispute.closed: record the dispute status
  * (kept after it closes, so an undecided referral reward is skipped) and
  * email the admin; an unshipped order must not ship (shipPetOrder refuses it
- * while the dispute is open or lost).
+ * while the dispute is open or lost). A final status (won, lost, closed
+ * inquiry) is never replaced: a late or retried 'created' event can't reopen
+ * it. The update is conditional on the status it read (compare and swap).
  */
-export async function applyDispute(supabase: any, dispute: Stripe.Dispute, kind: "created" | "closed"): Promise<CardEventResult> {
-  const { order, error } = await cardOrderByPaymentIntent(supabase, idOf(dispute.payment_intent))
-  if (error) return { status: "error", error: "Failed to load order" }
-  if (!order) {
-    console.warn(`[stripe] Dispute ${dispute.id} matches no card order: ignored`)
-    return { status: "ignored", detail: "no_order" }
-  }
+export async function applyDispute(
+  supabase: any,
+  dispute: Stripe.Dispute,
+  kind: "created" | "closed",
+  stripe: Pick<Stripe, "checkout"> | null = null
+): Promise<CardEventResult> {
+  const resolved = await resolveCardOrder(supabase, stripe, idOf(dispute.payment_intent), `Dispute ${dispute.id}`)
+  if (!resolved.order) return resolved.result
+  let order = resolved.order
   const status = typeof dispute.status === "string" && /^[a-z_]{1,40}$/.test(dispute.status) ? dispute.status : "unknown"
-  if (order.dispute_status === status) return { status: "unchanged" }
-  const { data: updated, error: updateError } = await supabase
-    .from("pet_orders")
-    .update({ dispute_status: status, disputed_at: order.disputed_at ?? new Date().toISOString() })
-    .eq("id", order.id)
-    .select(PET_ORDER_COLUMNS)
-  if (updateError) return { status: "error", error: "Failed to record dispute" }
-  const current: PetOrderRow = updated?.[0] ?? order
-  await sendCardAdminNotice(current, kind === "created" ? "dispute_opened" : "dispute_closed")
-  return { status: "recorded", detail: `dispute_${kind}` }
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const prev: string | null = order.dispute_status ?? null
+    if (prev === status) return { status: "unchanged" }
+    if (prev !== null && TERMINAL_DISPUTE_STATUSES.includes(prev)) {
+      console.warn(`[stripe] Dispute ${dispute.id} on ${order.order_number}: kept final status ${prev} (event said ${status})`)
+      return { status: "unchanged", detail: "terminal" }
+    }
+    let q = supabase
+      .from("pet_orders")
+      .update({ dispute_status: status, disputed_at: order.disputed_at ?? new Date().toISOString() })
+      .eq("id", order.id)
+      .eq("payment_method", "card")
+    q = prev === null ? q.is("dispute_status", null) : q.eq("dispute_status", prev)
+    const { data: updated, error: updateError } = await q.select(PET_ORDER_COLUMNS)
+    if (updateError) return { status: "error", error: "Failed to record dispute" }
+    if (updated?.length) {
+      await sendCardAdminNotice(updated[0], kind === "created" ? "dispute_opened" : "dispute_closed")
+      return { status: "recorded", detail: `dispute_${kind}` }
+    }
+    // Changed concurrently: read it again and decide again
+    const { data: latest, error: readError } = await supabase.from("pet_orders").select(PET_ORDER_COLUMNS).eq("id", order.id).maybeSingle()
+    if (readError || !latest) return { status: "error", error: "Failed to load order" }
+    order = latest
+  }
+  return { status: "error", error: "Dispute status kept changing" }
 }
 
 /** A dispute that leaves the order shippable: none, won, or an inquiry closed without a chargeback */
@@ -324,7 +447,7 @@ export const HANDLED_STRIPE_EVENTS = [
 ] as const
 
 /** Apply one verified event. Throws on a failure Stripe should retry. */
-export async function handleStripeEvent(supabase: any, event: Stripe.Event): Promise<string> {
+export async function handleStripeEvent(supabase: any, event: Stripe.Event, stripe: Pick<Stripe, "checkout"> | null = null): Promise<string> {
   switch (event.type) {
     case "checkout.session.completed":
     case "checkout.session.expired": {
@@ -333,13 +456,13 @@ export async function handleStripeEvent(supabase: any, event: Stripe.Event): Pro
       return r.status === "ignored" ? `ignored:${r.reason}` : r.status
     }
     case "charge.refunded": {
-      const r = await applyChargeRefunded(supabase, event.data.object as Stripe.Charge)
+      const r = await applyChargeRefunded(supabase, event.data.object as Stripe.Charge, stripe)
       if (r.status === "error") throw new Error(r.error)
       return r.status
     }
     case "charge.dispute.created":
     case "charge.dispute.closed": {
-      const r = await applyDispute(supabase, event.data.object as Stripe.Dispute, event.type === "charge.dispute.created" ? "created" : "closed")
+      const r = await applyDispute(supabase, event.data.object as Stripe.Dispute, event.type === "charge.dispute.created" ? "created" : "closed", stripe)
       if (r.status === "error") throw new Error(r.error)
       return r.status
     }
@@ -354,7 +477,11 @@ export async function handleStripeEvent(supabase: any, event: Stripe.Event): Pro
  * unprocessed and throws, so the route answers 500 and Stripe retries.
  * Overlapping deliveries of one event are safe: every change is conditional.
  */
-export async function processStripeEvent(supabase: any, event: Stripe.Event): Promise<{ duplicate: boolean; outcome: string }> {
+export async function processStripeEvent(
+  supabase: any,
+  event: Stripe.Event,
+  stripe: Pick<Stripe, "checkout"> | null = null
+): Promise<{ duplicate: boolean; outcome: string }> {
   if (!(HANDLED_STRIPE_EVENTS as readonly string[]).includes(event.type)) {
     return { duplicate: false, outcome: "unhandled" }
   }
@@ -366,7 +493,7 @@ export async function processStripeEvent(supabase: any, event: Stripe.Event): Pr
   if (readError) throw new Error("Failed to read event log")
   if (seen?.processed_at) return { duplicate: true, outcome: "duplicate" }
 
-  const outcome = await handleStripeEvent(supabase, event)
+  const outcome = await handleStripeEvent(supabase, event, stripe)
 
   const { error: markError } = await supabase
     .from("stripe_events")

@@ -511,10 +511,11 @@ export function renderAdminOrderNotificationEmail(
   const card = orderPaymentMethod(order) === "card"
   const cardTotal = (Number(order.amount_paid_usd_cents) || 0) + (Number(order.tax_usd_cents) || 0)
   const stripeUrl = card ? stripePaymentDashboardUrl(order.stripe_payment_intent_id) : null
+  const alreadyRefunded = card && cardTotal > 0 && (Number(order.refunded_usd_cents) || 0) >= cardTotal
   const cardPaymentHtml = `<p style="font-size:28px;font-weight:bold;color:#15803d;margin:0 0 12px;">${usd(cardTotal)} paid by card</p>
       <p style="margin:0;">Device: ${usd(order.price_usd_cents)} &middot; Shipping: ${usd(order.shipping_usd_cents)}${Number(order.tax_usd_cents) > 0 ? ` &middot; Tax: ${usd(order.tax_usd_cents)}` : ""}</p>
       ${Number(order.referral_discount_usd_cents) > 0 ? `<p style="margin:4px 0 0;color:#6b7280;">Friend discount ${usd(order.referral_discount_usd_cents)}${order.referral_reward_sats != null ? ` &middot; referral reward ${fmt(order.referral_reward_sats)} sats, decided when it ships` : " &middot; referral reward decided when it ships"}</p>` : ""}
-      ${stripeUrl ? `<p style="margin:8px 0 0;"><a href="${escapeHtml(stripeUrl)}" style="color:#7c3aed;">Open the payment in Stripe</a>${opts.paidAfterCancel ? " (refund it there)" : ""}</p>` : ""}`
+      ${stripeUrl ? `<p style="margin:8px 0 0;"><a href="${escapeHtml(stripeUrl)}" style="color:#7c3aed;">Open the payment in Stripe</a>${opts.paidAfterCancel && !alreadyRefunded ? " (refund it there)" : ""}</p>` : ""}`
   const html = `
 <!DOCTYPE html>
 <html>
@@ -522,7 +523,10 @@ export function renderAdminOrderNotificationEmail(
 <body style="margin:0;padding:0;background:#f5f5f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6;color:#333333;">
   <div style="max-width:600px;margin:0 auto;padding:20px;">
     <div style="background:#ffffff;border-radius:12px;padding:24px;margin-bottom:16px;">
-      ${opts.paidAfterCancel
+      ${opts.paidAfterCancel && alreadyRefunded
+        ? `<h1 style="color:#b91c1c;margin:0 0 16px;font-size:24px;">Paid after cancellation: already refunded</h1>
+      <p style="margin:0 0 12px;">This card payment was refunded in Stripe before it was recorded here, and the order was cancelled. The payment is now recorded on the cancelled order; nothing else to do.</p>`
+        : opts.paidAfterCancel
         ? `<h1 style="color:#b91c1c;margin:0 0 16px;font-size:24px;">Paid after cancellation: refund due</h1>
       <p style="margin:0 0 12px;">This order was cancelled before its invoice was paid. The payment has been recorded; refund the buyer and keep the order cancelled.</p>`
         : `<h1 style="color:#15803d;margin:0 0 16px;font-size:24px;">New Satoshi Pet Order (paid)</h1>`}
@@ -552,7 +556,7 @@ export function renderAdminOrderNotificationEmail(
 </body>
 </html>`
   return {
-    subject: `${opts.paidAfterCancel ? "REFUND DUE - paid after cancellation" : "New Order"}: ${order.order_number} - ${
+    subject: `${opts.paidAfterCancel ? (alreadyRefunded ? "Paid after cancellation, already refunded" : "REFUND DUE - paid after cancellation") : "New Order"}: ${order.order_number} - ${
       card ? `${formatUsdCents(cardTotal)} by card` : `${Number(order.total_price_sats).toLocaleString("en-US")} sats`
     }`,
     html,

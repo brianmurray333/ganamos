@@ -273,9 +273,85 @@ describe('refunds', () => {
     expect(vi.mocked(sendEmail).mock.calls[0][1]).toBe('Card refund recorded (order already shipped): SP-CARD22')
   })
 
-  it('a refund for a payment we don\'t know is ignored', async () => {
-    expect(await applyChargeRefunded(db(), charge({ payment_intent: 'pi_other' }))).toMatchObject({ status: 'ignored' })
+  it("a refund for a payment that isn't from one of our sessions is ignored; without a Stripe key it is retried", async () => {
+    const stripe = { checkout: { sessions: { list: vi.fn(async () => ({ data: [] })) } } } as any
+    expect(await applyChargeRefunded(db(), charge({ payment_intent: 'pi_other' }), stripe)).toMatchObject({ status: 'ignored' })
+    expect(stripe.checkout.sessions.list).toHaveBeenCalledWith({ payment_intent: 'pi_other', limit: 1 })
+    expect(await applyChargeRefunded(db(), charge({ payment_intent: 'pi_other' }))).toMatchObject({ status: 'error' })
     expect(order().refunded_usd_cents).toBeNull()
+  })
+
+  it('a full refund whose cancellation failed is finished on the retry (the amount is already recorded)', async () => {
+    let failed = false
+    fake.failOp = op => {
+      if (!failed && op.table === 'pet_orders' && op.op === 'update' && op.payload?.order_status === 'cancelled') {
+        failed = true
+        return { message: 'db blip' }
+      }
+      return null
+    }
+    expect(await applyChargeRefunded(db(), charge())).toMatchObject({ status: 'error' })
+    expect(order()).toMatchObject({ refunded_usd_cents: 5600, order_status: 'confirmed' })
+    // Stripe retries the same event: the amount matches, the cancellation still happens
+    expect(await applyChargeRefunded(db(), charge())).toMatchObject({ detail: 'full_refund_cancelled' })
+    expect(order().order_status).toBe('cancelled')
+    expect(sendEmail).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(sendEmail).mock.calls[0][1]).toBe('Refund: SP-CARD22 - $56 by card')
+  })
+
+  it('a failed refund email is sent on the retry, and only once', async () => {
+    vi.mocked(sendEmail).mockResolvedValueOnce({ success: false } as any)
+    await applyChargeRefunded(db(), charge())
+    expect(order().order_status).toBe('cancelled')
+    expect(order().refund_alerted_at ?? null).toBeNull()
+    await applyChargeRefunded(db(), charge())
+    await applyChargeRefunded(db(), charge())
+    expect(sendEmail).toHaveBeenCalledTimes(2)
+    expect(order().refund_alerted_at).toBeTruthy()
+  })
+})
+
+describe('refund or dispute before the payment is recorded', () => {
+  const stripeFor = (sessionOverrides: Record<string, any> = {}) =>
+    ({ checkout: { sessions: { list: vi.fn(async () => ({ data: [session(sessionOverrides)] })) } } }) as any
+  const charge = (overrides: Record<string, any> = {}): any => ({ id: 'ch_1', payment_intent: PI, amount: 5600, amount_refunded: 5600, refunded: true, ...overrides })
+
+  it('finds the order through its Checkout Session, records the refund, and the late payment never confirms it', async () => {
+    const stripe = stripeFor()
+    expect(await applyChargeRefunded(db(), charge(), stripe)).toMatchObject({ detail: 'full_refund_cancelled' })
+    expect(order()).toMatchObject({ payment_status: 'pending', order_status: 'cancelled', refunded_usd_cents: 5600, stripe_payment_intent_id: PI })
+
+    const r = await applyCheckoutSession(db(), session())
+    expect(r).toMatchObject({ status: 'paid', newlyPaid: true })
+    expect(order()).toMatchObject({ payment_status: 'paid', order_status: 'cancelled', amount_paid_usd_cents: 5600 })
+    // No buyer confirmation; the admin is told it was already refunded
+    expect(h.send).toHaveBeenCalledTimes(1)
+    expect(h.send.mock.calls[0][0].to).toBe('admin@example.com')
+    expect(h.send.mock.calls[0][0].subject).toBe('Paid after cancellation, already refunded: SP-CARD22 - $56 by card')
+  })
+
+  it("a session that isn't the order's own is not trusted", async () => {
+    expect(await applyChargeRefunded(db(), charge(), stripeFor({ id: 'cs_test_other' }))).toMatchObject({ status: 'ignored', detail: 'session_mismatch' })
+    expect(await applyChargeRefunded(db(), charge(), stripeFor({ metadata: { order_id: '99999999-2222-4333-8444-555555555555' } })))
+      .toMatchObject({ status: 'ignored', detail: 'session_mismatch' })
+    expect(order()).toMatchObject({ refunded_usd_cents: null, stripe_payment_intent_id: null, order_status: 'pending' })
+  })
+
+  it('Stripe unreachable: an error, so the event stays unprocessed and is retried', async () => {
+    const stripe = { checkout: { sessions: { list: vi.fn(async () => { throw new Error('network') }) } } } as any
+    const e = event('charge.refunded', charge(), 'evt_early_refund')
+    await expect(processStripeEvent(db(), e, stripe)).rejects.toThrow()
+    expect(fake.rows('stripe_events')[0].processed_at ?? null).toBeNull()
+    expect(await processStripeEvent(db(), e, stripeFor())).toMatchObject({ duplicate: false, outcome: 'recorded' })
+    expect(order().order_status).toBe('cancelled')
+  })
+
+  it('a dispute is recorded the same way; the late payment is recorded with the dispute kept', async () => {
+    const d: any = { id: 'dp_1', payment_intent: PI, status: 'needs_response' }
+    expect(await applyDispute(db(), d, 'created', stripeFor())).toMatchObject({ status: 'recorded' })
+    await applyCheckoutSession(db(), session())
+    expect(order()).toMatchObject({ payment_status: 'paid', dispute_status: 'needs_response' })
+    expect(disputeAllowsShipping(order().dispute_status)).toBe(false)
   })
 })
 
@@ -300,6 +376,29 @@ describe('disputes', () => {
     expect(disputeAllowsShipping('lost')).toBe(false)
     expect(disputeAllowsShipping('won')).toBe(true)
     expect(disputeAllowsShipping(null)).toBe(true)
+  })
+
+  it('a late or retried "created" event never reopens a closed dispute', async () => {
+    await applyDispute(db(), dispute('needs_response'), 'created')
+    await applyDispute(db(), dispute('won'), 'closed')
+    vi.mocked(sendEmail).mockClear()
+    expect(await applyDispute(db(), dispute('needs_response'), 'created')).toMatchObject({ status: 'unchanged', detail: 'terminal' })
+    expect(await applyDispute(db(), dispute('warning_needs_response'), 'created')).toMatchObject({ status: 'unchanged' })
+    expect(order().dispute_status).toBe('won')
+    expect(sendEmail).not.toHaveBeenCalled()
+  })
+
+  it('a dispute closed concurrently with a stale update keeps the final status (compare and swap)', async () => {
+    await applyDispute(db(), dispute('needs_response'), 'created')
+    let raced = false
+    fake.beforeOp = op => {
+      if (!raced && op.table === 'pet_orders' && op.op === 'update' && op.payload?.dispute_status === 'under_review') {
+        raced = true
+        fake.tables.pet_orders[0].dispute_status = 'lost'
+      }
+    }
+    expect(await applyDispute(db(), dispute('under_review'), 'created')).toMatchObject({ status: 'unchanged', detail: 'terminal' })
+    expect(order().dispute_status).toBe('lost')
   })
 
   it('the same dispute status again changes nothing and sends nothing', async () => {

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import Stripe from "stripe"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { processStripeEvent } from "@/lib/pet-card-checkout"
-import { stripeWebhookSecret } from "@/lib/stripe"
+import { getStripe, stripeWebhookSecret } from "@/lib/stripe"
 
 /**
  * Stripe webhook for Satoshi Pet card payments. Configure the endpoint at
@@ -49,7 +49,8 @@ export async function POST(request: NextRequest) {
 
   try {
     const supabase = createServerSupabaseClient({ supabaseKey: process.env.SUPABASE_SECRET_API_KEY })
-    const { outcome } = await processStripeEvent(supabase, event)
+    // The Stripe client finds the order of a refund or dispute that arrives before its payment is recorded
+    const { outcome } = await processStripeEvent(supabase, event, getStripe())
     console.log(`[stripe] ${event.type} ${event.id}: ${outcome}`)
     return NextResponse.json({ received: true })
   } catch (e) {

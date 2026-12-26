@@ -14,7 +14,7 @@ import { Resend } from "resend"
 import { escapeHtml, renderEmail } from "@/lib/email-layout"
 import { PET_ORDER_COLUMNS, PET_SITE_URL, orderPageUrl, orderPaymentMethod, type PetOrderRow } from "@/lib/pet-orders"
 import { payReferralReward } from "@/lib/referrals"
-import { disputeAllowsShipping } from "@/lib/pet-card-checkout"
+import { disputeAllowsShipping, isFullyRefunded } from "@/lib/pet-card-checkout"
 import { SUPPORT_EMAIL } from "@/lib/pet-order-constants"
 import {
   DEFAULT_SHIPPING_CARRIER,
@@ -222,6 +222,10 @@ export async function shipPetOrder(
   }
   if (!SHIPPABLE_STATUSES.includes(current.order_status)) {
     return { success: false, error: `This order is ${current.order_status} and can't be marked shipped.` }
+  }
+  // A fully refunded card payment: don't ship (a full refund before shipping also cancels the order)
+  if (isFullyRefunded(current)) {
+    return { success: false, error: "This card payment was fully refunded. It can't be marked shipped." }
   }
   // A card payment under dispute (or lost): don't ship. Won, or an inquiry closed without a chargeback, can ship.
   if (!disputeAllowsShipping(current.dispute_status)) {
