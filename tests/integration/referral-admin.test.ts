@@ -26,24 +26,25 @@ async function seedKid() {
   return seedUser({ id, email: `kid-${id.slice(0, 8)}@ganamos.app`, balance: 0, petCoins: 0 })
 }
 
-async function seedOrder(referrerId: string, orderStatus = 'confirmed', email = 'friend@example.com', amountPaid: number | null = 122000) {
+async function seedOrder(referrerId: string, orderStatus = 'confirmed', email = 'friend@example.com', amountPaid: number | null = 122000, rewardSats: number | null = 10000) {
   const hash = (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '').slice(0, 64)
   const row = await queryOne<{ id: string }>(
     `INSERT INTO pet_orders (order_number, email, full_name, address_line1, city, state, postal_code,
        device_price_sats, shipping_price_sats, total_price_sats, payment_hash, payment_status, order_status,
-       paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats)
+       paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats, referral_reward_sats,
+       price_usd_cents, shipping_usd_cents)
      VALUES ($1, $5, 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', 110000, 12000, 122000,
-       $2, 'paid', $3, NOW(), FALSE, $4, 10000, $6)
+       $2, 'paid', $3, NOW(), FALSE, $4, 10000, $6, $7, 4000, 600)
      RETURNING id`,
-    [`SP-T${crypto.randomUUID().slice(0, 8).toUpperCase()}`, hash, orderStatus, referrerId, email, amountPaid]
+    [`SP-T${crypto.randomUUID().slice(0, 8).toUpperCase()}`, hash, orderStatus, referrerId, email, amountPaid, rewardSats]
   )
   createdOrders.push(row.id)
   return row
 }
 
 /** A reward held under the old daily cap */
-async function seedHeld(referrerId: string, orderStatus = 'confirmed', email?: string, amountPaid?: number | null) {
-  const order = await seedOrder(referrerId, orderStatus, email, amountPaid)
+async function seedHeld(referrerId: string, orderStatus = 'confirmed', email?: string, amountPaid?: number | null, rewardSats?: number | null) {
+  const order = await seedOrder(referrerId, orderStatus, email, amountPaid, rewardSats)
   const r = await queryOne<{ id: string }>(
     `INSERT INTO referral_rewards (order_id, referrer_id, status, reason) VALUES ($1, $2, 'held', 'daily_cap') RETURNING id`,
     [order.id, referrerId]
@@ -111,6 +112,19 @@ describe('admin_resolve_referral_reward', () => {
     expect((await resolve(rewardId, 'release')).data).toMatchObject({ ok: false, reason: 'ineligible', skip_reason: 'amount_unknown', status: 'skipped' })
     expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
     expect(await txCount(kid.id)).toBe(0)
+  })
+
+  it("release pays the reward stored on the order; a hold with no stored amount can't be released", async () => {
+    const kid = await seedKid()
+    const usd = await seedHeld(kid.id, 'confirmed', 'usd@example.com', undefined, 6250)
+    expect((await resolve(usd.rewardId, 'release')).data).toMatchObject({ ok: true, status: 'rewarded', amount: 6250 })
+    expect(await money(kid.id)).toEqual({ balance: 6250, pet_coins: 6250 })
+    expect(await queryOne('SELECT amount_sats FROM referral_rewards WHERE id = $1', [usd.rewardId])).toEqual({ amount_sats: 6250 })
+
+    const none = await seedHeld(kid.id, 'confirmed', 'none@example.com', undefined, null)
+    expect((await resolve(none.rewardId, 'release')).data).toMatchObject({ ok: false, reason: 'ineligible', skip_reason: 'reward_unknown', status: 'skipped' })
+    expect(await money(kid.id)).toEqual({ balance: 6250, pet_coins: 6250 })
+    expect(await txCount(kid.id)).toBe(1)
   })
 
   it('records when a released reward was paid, so the pet notice window starts then', async () => {

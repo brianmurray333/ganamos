@@ -1,31 +1,49 @@
-// Satoshi Pet pricing constants (in sats)
-export const PET_DEVICE_LIST_PRICE_SATS = 120000
+// Satoshi Pet pricing, in US cents (integers: no float maths on money).
+//
+// The device is priced in dollars and paid in bitcoin at the live rate:
+// createPetOrder converts each amount to sats when the order is created
+// (lib/pet-pricing.ts) and stores the dollars, the rate and the sats on the
+// order. The invoice is in sats; an order keeps its sats once created.
+//
+//   list price                 $50  (the card price, once card checkout exists)
+//   paying in bitcoin          $5 off -> $45 (the headline price)
+//   a friend's referral link   another $5 off -> $40 in bitcoin
+//   shipping (added at checkout) $6 US, $11 Alaska/Hawaii
+export const PET_LIST_PRICE_USD_CENTS = 5000
+export const BITCOIN_DISCOUNT_USD_CENTS = 500
+export const REFERRAL_DISCOUNT_USD_CENTS = 500
+/** The headline price: the list price, paid in bitcoin */
+export const BITCOIN_PRICE_USD_CENTS = PET_LIST_PRICE_USD_CENTS - BITCOIN_DISCOUNT_USD_CENTS
 
 // Referrals (satoshipet.com/<username>). A friend ordering through a kid's
-// link pays REFERRAL_DISCOUNT_SATS less; when that order is paid the kid gets
-// REFERRAL_REWARD_SATS (and as many pet coins) and the ambassador accessory.
-// The reward is also fixed in the SQL functions pet_order_referral_reward and
-// admin_resolve_referral_reward (supabase/migrations/20261224050000_referral_notify.sql):
-// change them together.
-export const REFERRAL_DISCOUNT_SATS = 10000
-export const REFERRAL_REWARD_SATS = 10000
+// link pays REFERRAL_DISCOUNT_USD_CENTS less; when that order is paid the kid
+// gets REFERRAL_REWARD_USD_CENTS worth of sats (and as many pet coins) and
+// the ambassador accessory. The sats are worked out at the order's rate when
+// it is created and stored on it (pet_orders.referral_reward_sats); the SQL
+// payout pays that stored amount (20261225040000_usd_pricing.sql).
+export const REFERRAL_REWARD_USD_CENTS = 500
 // Alert threshold, not a cap: nothing is held. When a referrer passes this
 // many rewards in 24 hours the admin is emailed (lib/referral-admin.ts).
 export const REFERRAL_DAILY_CAP = 20
 
-/** Device price for a new order: the list price, less the referral discount for a referred order. Server-decided. */
-export function petDevicePriceSats(referred: boolean): number {
-  return PET_DEVICE_LIST_PRICE_SATS - (referred ? REFERRAL_DISCOUNT_SATS : 0)
+/** Device price in bitcoin, in US cents: the list price less the bitcoin discount, less the friend discount for a referred order. Server-decided. */
+export function petDevicePriceUsdCents(referred: boolean): number {
+  return PET_LIST_PRICE_USD_CENTS - BITCOIN_DISCOUNT_USD_CENTS - (referred ? REFERRAL_DISCOUNT_USD_CENTS : 0)
+}
+
+/** "$45" from 4500, "$45.50" from 4550 */
+export function formatUsdCents(cents: number): string {
+  const whole = cents % 100 === 0
+  return `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 })}`
 }
 
 // Devices are in stock. Shipping timing is kept non-committal on purpose
 // (no "ships right away" or day counts); the shipping email says when it's sent.
 export const IN_STOCK_TEXT = "In stock and ready to ship"
 
-// Flat US shipping, in sats. These are not pegged to USD: their dollar value
-// moves with the BTC price.
-export const SHIPPING_BASE_SATS = 12000
-export const SHIPPING_AK_HI_SATS = 22000 // Alaska/Hawaii
+// Flat US shipping, in US cents, added at checkout (converted to sats with the device price)
+export const SHIPPING_US_USD_CENTS = 600
+export const SHIPPING_AK_HI_USD_CENTS = 1100 // Alaska/Hawaii
 
 // Lightning invoice lifetime. Must match the expiry createInvoice() sets in lib/lightning.ts.
 export const PET_INVOICE_EXPIRY_SECONDS = 3600

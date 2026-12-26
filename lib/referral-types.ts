@@ -14,5 +14,6 @@ export interface PublicReferral {
   wearing: string | null
   /** The pet wearing its item, drawn like the device (null when the kid has no pet) */
   petArt: PetArt | null
-  discountSats: number
+  /** The friend discount, in US cents */
+  discountUsdCents: number
 }

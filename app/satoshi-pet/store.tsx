@@ -23,27 +23,27 @@ import {
 } from "@/app/actions/pet-order-actions"
 import { getCookieReferral } from "@/app/actions/referral-actions"
 import {
-  PET_DEVICE_LIST_PRICE_SATS,
+  PET_LIST_PRICE_USD_CENTS,
+  BITCOIN_PRICE_USD_CENTS,
+  BITCOIN_DISCOUNT_USD_CENTS,
+  REFERRAL_DISCOUNT_USD_CENTS,
+  REFERRAL_REWARD_USD_CENTS,
+  SHIPPING_US_USD_CENTS,
+  SHIPPING_AK_HI_USD_CENTS,
+  formatUsdCents,
   IN_STOCK_TEXT,
   SUPPORT_EMAIL,
   GANAMOS_CONNECT_PET_URL,
   GANAMOS_SIGNUP_FOR_PET_URL,
 } from "@/lib/pet-order-constants"
 import type { PublicReferral } from "@/lib/referral-types"
+import { isSaneBtcUsdRate, usdCentsToSats } from "@/lib/pet-pricing"
 import {
   PET_ORDER_FIELD_LIMITS,
   US_ZIP_REGEX,
   validatePetOrderShipping,
   type PetOrderField,
 } from "@/lib/pet-order-validation"
-
-// Format sats with k for thousands (e.g. 40000 -> "40k")
-const formatSatsK = (sats: number): string => {
-  if (sats >= 1000) {
-    return `${Math.round(sats / 1000)}k`
-  }
-  return sats.toLocaleString()
-}
 
 // US States for dropdown
 const US_STATES = [
@@ -95,9 +95,10 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
     return () => { cancelled = true }
   }, [referralProp])
 
-  // Display prices (the server decides the real one): the list price, less the friend discount
-  const discountSats = referral?.discountSats ?? 0
-  const DEVICE_PRICE_SATS = PET_DEVICE_LIST_PRICE_SATS - discountSats
+  // Display prices (the server decides the real one when the order is
+  // created): the bitcoin price in dollars, less the friend discount
+  const discountUsdCents = referral?.discountUsdCents ?? 0
+  const DEVICE_PRICE_USD_CENTS = BITCOIN_PRICE_USD_CENTS - discountUsdCents
   const [step, setStep] = useState<CheckoutStep>('landing')
   const [bitcoinPrice, setBitcoinPrice] = useState<number | null>(null)
   const [isLoadingPrice, setIsLoadingPrice] = useState(true)
@@ -121,7 +122,7 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
   
   // Order state
   const [isCalculatingShipping, setIsCalculatingShipping] = useState(false)
-  const [shippingSats, setShippingSats] = useState<number | null>(null)
+  const [shippingUsdCents, setShippingUsdCents] = useState<number | null>(null)
   const [isCreatingOrder, setIsCreatingOrder] = useState(false)
 
   // Fetch Bitcoin price
@@ -148,17 +149,16 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
     return () => clearInterval(interval)
   }, [])
 
-  // Convert sats to USD
-  const satsToUsd = useCallback((sats: number): string | null => {
-    if (!bitcoinPrice) return null
-    const usd = (sats / 100000000) * bitcoinPrice
-    return usd.toFixed(2)
+  // About how many sats a dollar amount is at the live rate (display only)
+  const approxSats = useCallback((cents: number): string | null => {
+    if (!isSaneBtcUsdRate(bitcoinPrice)) return null
+    return usdCentsToSats(cents, bitcoinPrice).toLocaleString("en-US")
   }, [bitcoinPrice])
 
   // Calculate shipping once the state and a valid ZIP are entered
   useEffect(() => {
     if (!state || !US_ZIP_REGEX.test(postalCode.trim())) {
-      setShippingSats(null)
+      setShippingUsdCents(null)
       return
     }
     let cancelled = false
@@ -168,9 +168,9 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
         const result = await calculateShippingCost(state, postalCode.trim())
         if (cancelled) return
         if (result.success) {
-          setShippingSats(result.shippingSats!)
+          setShippingUsdCents(result.shippingUsdCents!)
         } else {
-          setShippingSats(null)
+          setShippingUsdCents(null)
         }
       } catch (error) {
         console.error("Error calculating shipping:", error)
@@ -219,7 +219,7 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
   }, [email, fullName, addressLine1, addressLine2, city, state, postalCode])
 
   // Check if form is valid
-  const isFormValid = validation.ok && shippingSats !== null
+  const isFormValid = validation.ok && shippingUsdCents !== null
 
   // Create order, then continue on the order page (invoice + payment status there,
   // so a refresh or reopened link resumes checkout)
@@ -251,6 +251,14 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
 
 
   const faqs: { q: string; a: ReactNode }[] = [
+    {
+      q: "How much is it?",
+      a: `${formatUsdCents(BITCOIN_PRICE_USD_CENTS)} when you pay in bitcoin (${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} regular price). Shipping is ${formatUsdCents(SHIPPING_US_USD_CENTS)}, or ${formatUsdCents(SHIPPING_AK_HI_USD_CENTS)} to Alaska and Hawaii. You pay in sats at the live rate when you order.`,
+    },
+    {
+      q: "Does my kid get a share link?",
+      a: `Yes: satoshipet.com/their-username. ${formatUsdCents(REFERRAL_DISCOUNT_USD_CENTS)} off for your friend, ${formatUsdCents(REFERRAL_REWARD_USD_CENTS)} in bitcoin for you.`,
+    },
     {
       q: "What's in the box?",
       a: "A SatoshiPet device in its case, with a rechargeable battery and USB-C charging.",
@@ -287,7 +295,7 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
       petName={referral.petName}
       petType={referral.petType}
       wearing={referral.wearing}
-      discountSats={referral.discountSats}
+      discountUsdCents={referral.discountUsdCents}
       petArt={referral.petArt}
     />
   ) : null
@@ -297,10 +305,11 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
       <SatoshiPetLanding
         onOrder={() => setStep('shipping')}
         orderWord="Order"
-        price={formatSatsK(DEVICE_PRICE_SATS)}
-        wasPrice={discountSats > 0 ? formatSatsK(PET_DEVICE_LIST_PRICE_SATS) : undefined}
+        price={formatUsdCents(DEVICE_PRICE_USD_CENTS)}
+        wasPrice={discountUsdCents > 0 ? formatUsdCents(BITCOIN_PRICE_USD_CENTS) : undefined}
+        priceNote={`${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} regular price · ${formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)} off when you pay in bitcoin`}
         banner={banner}
-        usd={satsToUsd(DEVICE_PRICE_SATS)}
+        sats={approxSats(DEVICE_PRICE_USD_CENTS)}
         faqs={faqs}
         firmwareHref="https://github.com/brianmurray333/satoshipet-firmware/archive/refs/heads/main.zip"
         stlHref="https://github.com/brianmurray333/satoshipet-firmware/raw/main/hardware/3d-models/case-v1.stl"
@@ -361,18 +370,16 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
                     <p className="m-0 text-[15px] font-bold text-[#a35400]">{IN_STOCK_TEXT}</p>
                   </div>
                   <div className="ml-auto text-right">
-                    {discountSats > 0 && (
-                      <p className="m-0 text-sm font-bold text-[#6B6680] line-through" aria-label={`Was ${formatSatsK(PET_DEVICE_LIST_PRICE_SATS)} sats`}>
-                        {formatSatsK(PET_DEVICE_LIST_PRICE_SATS)} sats
+                    {discountUsdCents > 0 && (
+                      <p className="m-0 text-sm font-bold text-[#6B6680] line-through" aria-label={`Was ${formatUsdCents(BITCOIN_PRICE_USD_CENTS)}`}>
+                        {formatUsdCents(BITCOIN_PRICE_USD_CENTS)}
                       </p>
                     )}
                     <p className="m-0 inline-flex items-center gap-1.5 whitespace-nowrap text-[22px] font-extrabold" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>
                       <img src="/satoshi-pet/v2/coin.png" alt="" width={20} height={20} className="h-5 w-5" />
-                      {formatSatsK(DEVICE_PRICE_SATS)} sats
+                      {formatUsdCents(DEVICE_PRICE_USD_CENTS)}
                     </p>
-                    {bitcoinPrice && (
-                      <p className="m-0 text-sm font-bold text-[#6B6680]">≈ ${satsToUsd(DEVICE_PRICE_SATS)}</p>
-                    )}
+                    <p className="m-0 text-sm font-bold text-[#6B6680]">in bitcoin</p>
                   </div>
                 </div>
 
@@ -516,16 +523,20 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
                       {renderFieldError('postalCode')}
                     </div>
 
-                    {/* Order Summary */}
-                    <div className="mt-8 rounded-3xl bg-[#FFF7E8] p-5 space-y-3">
+                    {/* Order Summary (dollars; the sats are set when the order is placed) */}
+                    <div className="mt-8 rounded-3xl bg-[#FFF7E8] p-5 space-y-3" data-order-summary="">
                       <div className="flex justify-between text-[15px] font-bold text-[#1F1A3D]">
                         <span>Satoshi Pet</span>
-                        <span>{PET_DEVICE_LIST_PRICE_SATS.toLocaleString()} sats</span>
+                        <span>{formatUsdCents(PET_LIST_PRICE_USD_CENTS)}</span>
                       </div>
-                      {discountSats > 0 && referral && (
+                      <div className="flex justify-between text-[15px] font-bold text-[#15803d]">
+                        <span>Paying in bitcoin</span>
+                        <span>-{formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)}</span>
+                      </div>
+                      {discountUsdCents > 0 && referral && (
                         <div className="flex justify-between text-[15px] font-bold text-[#15803d]">
                           <span>Friend discount ({referral.friendName})</span>
-                          <span>-{discountSats.toLocaleString()} sats</span>
+                          <span>-{formatUsdCents(discountUsdCents)}</span>
                         </div>
                       )}
                       <p className="text-sm text-[#6B6680]">{IN_STOCK_TEXT}</p>
@@ -536,8 +547,8 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
                             <Loader2 className="h-3 w-3 animate-spin mr-1" aria-hidden="true" />
                             Calculating...
                           </span>
-                        ) : shippingSats !== null ? (
-                          <span>{shippingSats.toLocaleString()} sats</span>
+                        ) : shippingUsdCents !== null ? (
+                          <span>{formatUsdCents(shippingUsdCents)}</span>
                         ) : (
                           <span className="text-[#6B6680]">Enter address</span>
                         )}
@@ -545,15 +556,10 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
                       <div className="flex justify-between pt-3 border-t-2 border-dashed border-[#EADFCB] text-xl font-extrabold text-[#1F1A3D] [font-family:var(--spv-baloo),sans-serif]">
                         <span>Total</span>
                         <div className="text-right">
-                          <span>
-                            {shippingSats !== null 
-                              ? (DEVICE_PRICE_SATS + shippingSats).toLocaleString() 
-                              : DEVICE_PRICE_SATS.toLocaleString()
-                            } sats
-                          </span>
-                          {bitcoinPrice && shippingSats !== null && (
+                          <span>{formatUsdCents(DEVICE_PRICE_USD_CENTS + (shippingUsdCents ?? 0))}</span>
+                          {shippingUsdCents !== null && approxSats(DEVICE_PRICE_USD_CENTS + shippingUsdCents) && (
                             <p className="text-sm font-bold text-[#6B6680] [font-family:var(--spv-nunito),sans-serif]">
-                              ≈ ${satsToUsd(DEVICE_PRICE_SATS + shippingSats)}
+                              ≈ {approxSats(DEVICE_PRICE_USD_CENTS + shippingUsdCents)} sats
                             </p>
                           )}
                         </div>
@@ -584,7 +590,7 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
                   {" "}<a href={RETURNS_POLICY_HREF} className="underline">Details</a>
                 </p>
                 <p className="mt-3 text-center text-sm text-[#6B6680]">
-                  You&apos;ll pay with Bitcoin Lightning on the next step.
+                  You&apos;ll pay in sats with Bitcoin Lightning on the next step, at the rate when you place the order.
                   {" "}See <a href="/shipping" className="font-bold underline">Shipping &amp; Returns</a>,
                   {" "}our <a href="/privacy" className="font-bold underline">Privacy Policy</a>
                   {" "}and <a href="/terms" className="font-bold underline">Terms</a>.

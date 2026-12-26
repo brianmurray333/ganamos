@@ -275,6 +275,8 @@ export interface AdminReferralRow {
     buyerName: string | null
     buyerEmail: string | null
     totalSats: number | null
+    /** The reward stored on the order (sats at the order's rate) */
+    rewardSats: number | null
     refunded: boolean
   }
 }
@@ -335,7 +337,7 @@ export async function getReferralAdminData(supabase: any, now: Date = new Date()
   )
   const [people, orders] = await Promise.all([
     byIds(supabase, "profiles", "id, name, username", rewards.map((r) => r.referrer_id)),
-    byIds(supabase, "pet_orders", "id, order_number, full_name, email, total_price_sats, payment_status, order_status", rewards.map((r) => r.order_id)),
+    byIds(supabase, "pet_orders", "id, order_number, full_name, email, total_price_sats, payment_status, order_status, referral_reward_sats", rewards.map((r) => r.order_id)),
   ])
 
   // Paid referral orders that were later cancelled (refunded), decided or not
@@ -365,6 +367,7 @@ export async function getReferralAdminData(supabase: any, now: Date = new Date()
         buyerName: o?.full_name ?? null,
         buyerEmail: o?.email ?? null,
         totalSats: o?.total_price_sats ?? null,
+        rewardSats: o?.referral_reward_sats ?? null,
         refunded: refundedIds.has(r.order_id) || (o?.payment_status === "paid" && o?.order_status === "cancelled"),
       },
     }

@@ -68,13 +68,13 @@ describe('findReferrer and the public referral', () => {
 
   it('the public shape has no ids, emails or balances, and draws the pet in its hat', async () => {
     const pub = publicReferral((await findReferrer(db.adminClient, 'kiddo'))!)
-    expect(Object.keys(pub).sort()).toEqual(['discountSats', 'friendName', 'petArt', 'petName', 'petType', 'username', 'wearing'])
+    expect(Object.keys(pub).sort()).toEqual(['discountUsdCents', 'friendName', 'petArt', 'petName', 'petType', 'username', 'wearing'])
     const json = JSON.stringify(pub)
     expect(json).not.toContain(KID)
     expect(json).not.toContain('ganamos.app')
     expect(json).not.toContain('Smith')
     expect(json).not.toContain('777')
-    expect(pub.discountSats).toBe(10000)
+    expect(pub.discountUsdCents).toBe(500)
     expect(pub.petArt).toEqual(petWearingArt('dog', 'cowboy'))
   })
 })

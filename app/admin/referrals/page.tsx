@@ -30,6 +30,7 @@ const reasonLabels: Record<string, string> = {
   underpaid: "Underpaid",
   daily_cap: "Over daily threshold",
   amount_unknown: "No recorded payment",
+  reward_unknown: "No stored reward amount",
 }
 
 function person(r: { name: string | null; username: string | null }) {
@@ -70,7 +71,7 @@ export default function AdminReferralsPage() {
   const resolve = async (row: AdminReferralRow, action: "release" | "decline") => {
     const who = row.referrer.username ? `@${row.referrer.username}` : row.referrer.name || "the referrer"
     const question = action === "release"
-      ? `Pay ${who} 10,000 sats for order ${row.order.orderNumber ?? ""}?`
+      ? `Pay ${who} ${row.order.rewardSats != null ? `${row.order.rewardSats.toLocaleString()} sats` : "the reward"} for order ${row.order.orderNumber ?? ""}?`
       : `Decline the reward for order ${row.order.orderNumber ?? ""}? Nothing will be paid.`
     if (!confirm(question)) return
     setBusyId(row.id)

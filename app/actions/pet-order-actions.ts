@@ -4,14 +4,8 @@ import { cookies, headers } from "next/headers"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { createInvoice, checkInvoice } from "@/lib/lightning"
 import { checkRateLimit } from "@/lib/rate-limiter"
-import {
-  SHIPPING_BASE_SATS,
-  SHIPPING_AK_HI_SATS,
-  VALID_US_STATES,
-  PET_INVOICE_EXPIRY_SECONDS,
-  REFERRAL_DISCOUNT_SATS,
-  petDevicePriceSats,
-} from "@/lib/pet-order-constants"
+import { PET_INVOICE_EXPIRY_SECONDS } from "@/lib/pet-order-constants"
+import { PRICE_UNAVAILABLE_ERROR, latestOrderBtcUsdRate, pricePetOrder, shippingUsdCentsFor } from "@/lib/pet-pricing"
 import { validatePetOrderShipping, type PetOrderShippingInput } from "@/lib/pet-order-validation"
 import { trackingUrl } from "@/lib/pet-order-shipping-shared"
 import {
@@ -26,6 +20,7 @@ import {
   isInvoiceDead,
   maskEmail,
   markPetOrderPaid,
+  orderTotalUsdCents,
   syncPetOrderPayment,
 } from "@/lib/pet-orders"
 import { REFERRAL_COOKIE, findReferrer, normalizeReferralUsername } from "@/lib/referrals"
@@ -44,6 +39,8 @@ interface CreateOrderResult {
   orderNumber?: string
   accessToken?: string
   totalSats?: number
+  /** The order total in US cents (device + shipping) */
+  totalUsdCents?: number
   /** Sats taken off for a valid referral (0 when none) */
   discountSats?: number
   error?: string
@@ -72,30 +69,20 @@ function allowRequest(kind: string, maxRequests: number, windowMs: number): bool
 }
 
 /**
- * Calculate shipping cost based on destination
- * For now, flat rate for US shipping
+ * Flat US shipping for a destination, in US cents (converted to sats with the
+ * device price when the order is created). Alaska and Hawaii cost more. No
+ * delivery-day estimate: shipping timing stays non-committal.
  */
 export async function calculateShippingCost(state: string, postalCode: string): Promise<{
   success: boolean
-  shippingSats?: number
+  shippingUsdCents?: number
   error?: string
 }> {
-  const stateUpper = String(state || "").toUpperCase()
-  if (!VALID_US_STATES.includes(stateUpper)) {
+  const shippingUsdCents = shippingUsdCentsFor(state)
+  if (shippingUsdCents === null) {
     return { success: false, error: "Invalid US state. We currently only ship within the United States." }
   }
-
-  // Alaska and Hawaii get higher shipping. (No delivery-day estimate: shipping timing stays non-committal.)
-  let shippingSats = SHIPPING_BASE_SATS
-
-  if (stateUpper === 'AK' || stateUpper === 'HI') {
-    shippingSats = SHIPPING_AK_HI_SATS
-  }
-
-  return {
-    success: true,
-    shippingSats,
-  }
+  return { success: true, shippingUsdCents }
 }
 
 /** The referral username for this order: the one sent with it, else the referral cookie */
@@ -111,8 +98,10 @@ function referralUsernameFor(params: CreateOrderParams): string | null {
 
 /**
  * Create a new pet device order with Lightning invoice.
- * The price is decided here, never by the client: the list price, less the
- * referral discount when the order names a valid referrer (checked here).
+ * The price is decided here, never by the client: the bitcoin price in US
+ * dollars, less the referral discount when the order names a valid referrer
+ * (checked here), plus shipping, converted to sats at the live BTC/USD rate
+ * (lib/pet-pricing.ts). No usable rate, no order.
  */
 export async function createPetOrder(params: CreateOrderParams): Promise<CreateOrderResult> {
   try {
@@ -127,9 +116,8 @@ export async function createPetOrder(params: CreateOrderParams): Promise<CreateO
       return { success: false, error: "Too many orders from this network. Please try again later." }
     }
 
-    const shippingResult = await calculateShippingCost(ship.state, ship.postalCode)
-    if (!shippingResult.success) {
-      return { success: false, error: shippingResult.error }
+    if (shippingUsdCentsFor(ship.state) === null) {
+      return { success: false, error: "Invalid US state. We currently only ship within the United States." }
     }
 
     const adminSupabase = adminClient()
@@ -137,11 +125,6 @@ export async function createPetOrder(params: CreateOrderParams): Promise<CreateO
     // The referrer, checked against the database (a forged or unknown name gets no discount)
     const referralUsername = referralUsernameFor(params)
     const referrer = referralUsername ? await findReferrer(adminSupabase, referralUsername) : null
-    const referralDiscountSats = referrer ? REFERRAL_DISCOUNT_SATS : 0
-
-    const devicePriceSats = petDevicePriceSats(!!referrer)
-    const shippingPriceSats = shippingResult.shippingSats!
-    const totalPriceSats = devicePriceSats + shippingPriceSats
 
     const now = Date.now()
     const ipHash = hashClientIp(clientIp())
@@ -160,28 +143,18 @@ export async function createPetOrder(params: CreateOrderParams): Promise<CreateO
       return { success: false, error: "Too many orders in the last hour. Please try again later or email support@ganamos.earth." }
     }
 
-    // Get current Bitcoin price for USD reference (record only; never affects the invoice amount)
-    let bitcoinPriceUsd: number | null = null
-    try {
-      const { data: priceData } = await adminSupabase
-        .from("bitcoin_prices")
-        .select("price")
-        .eq("currency", "USD")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .single()
-
-      if (priceData?.price) {
-        bitcoinPriceUsd = Number(priceData.price)
-      }
-    } catch (e) {
-      console.warn("Could not fetch Bitcoin price for order record")
+    // Dollars to sats at the live rate. A missing, stale or implausible rate
+    // refuses the order: never a guessed price.
+    const price = pricePetOrder({
+      referred: !!referrer,
+      state: ship.state,
+      btcUsdRate: await latestOrderBtcUsdRate(adminSupabase, now),
+    })
+    if (!price) {
+      console.error("[pet-orders] No usable BTC/USD rate: order refused")
+      return { success: false, error: PRICE_UNAVAILABLE_ERROR }
     }
-
-    const satsToUsd = (sats: number) => {
-      if (!bitcoinPriceUsd) return null
-      return Number((sats / 100000000 * bitcoinPriceUsd).toFixed(2))
-    }
+    const dollars = (cents: number) => Number((cents / 100).toFixed(2))
 
     const orderNumber = generateOrderNumber()
     const accessToken = generateAccessToken()
@@ -189,7 +162,7 @@ export async function createPetOrder(params: CreateOrderParams): Promise<CreateO
     // Memo carries the order number only (no buyer details). Expiry is measured from
     // before the invoice is created, so ours is never later than the node's.
     const expiresAt = new Date(Date.now() + PET_INVOICE_EXPIRY_SECONDS * 1000)
-    const invoiceResult: any = await createInvoice(totalPriceSats, `SATOSHI-PET-ORDER: ${orderNumber}`)
+    const invoiceResult: any = await createInvoice(price.totalSats, `SATOSHI-PET-ORDER: ${orderNumber}`)
 
     if (!invoiceResult.success) {
       console.error("Failed to create Lightning invoice:", invoiceResult.error)
@@ -210,13 +183,15 @@ export async function createPetOrder(params: CreateOrderParams): Promise<CreateO
         state: ship.state,
         postal_code: ship.postalCode,
         country: 'US',
-        device_price_sats: devicePriceSats,
-        shipping_price_sats: shippingPriceSats,
-        total_price_sats: totalPriceSats,
-        device_price_usd: satsToUsd(devicePriceSats),
-        shipping_price_usd: satsToUsd(shippingPriceSats),
-        total_price_usd: satsToUsd(totalPriceSats),
-        bitcoin_price_usd: bitcoinPriceUsd,
+        device_price_sats: price.devicePriceSats,
+        shipping_price_sats: price.shippingSats,
+        total_price_sats: price.totalSats,
+        price_usd_cents: price.devicePriceUsdCents,
+        shipping_usd_cents: price.shippingUsdCents,
+        device_price_usd: dollars(price.devicePriceUsdCents),
+        shipping_price_usd: dollars(price.shippingUsdCents),
+        total_price_usd: dollars(price.totalUsdCents),
+        bitcoin_price_usd: price.btcUsdRate,
         payment_request: invoiceResult.paymentRequest,
         payment_hash: invoiceResult.rHash,
         invoice_expires_at: expiresAt.toISOString(),
@@ -224,7 +199,8 @@ export async function createPetOrder(params: CreateOrderParams): Promise<CreateO
         order_status: 'pending',
         is_preorder: false,
         referrer_id: referrer?.id ?? null,
-        referral_discount_sats: referralDiscountSats,
+        referral_discount_sats: price.referralDiscountSats,
+        referral_reward_sats: price.referralRewardSats,
       })
       .select("order_number, access_token, total_price_sats")
       .single()
@@ -239,7 +215,8 @@ export async function createPetOrder(params: CreateOrderParams): Promise<CreateO
       orderNumber: order.order_number,
       accessToken: order.access_token,
       totalSats: order.total_price_sats,
-      discountSats: referralDiscountSats,
+      totalUsdCents: price.totalUsdCents,
+      discountSats: price.referralDiscountSats,
     }
   } catch (error) {
     console.error("Unexpected error creating pet order:", error)
@@ -298,6 +275,8 @@ export interface PublicOrderView {
   paymentStatus: string
   orderStatus: string
   totalPriceSats: number
+  /** Device + shipping in US cents; null for orders priced in sats (before USD pricing) */
+  totalUsdCents: number | null
   createdAt: string
   city: string
   state: string
@@ -311,6 +290,9 @@ export interface FullOrderView extends PublicOrderView {
   shippingPriceSats: number
   /** Friend discount from a referral link (0 when none) */
   referralDiscountSats: number
+  /** US cents (null for orders priced in sats) */
+  devicePriceUsdCents: number | null
+  shippingUsdCents: number | null
   shippingAddress: {
     line1: string
     line2?: string
@@ -365,6 +347,7 @@ export async function getOrderByNumber(orderNumber: string, accessToken?: string
       paymentStatus: order.payment_status,
       orderStatus: order.order_status,
       totalPriceSats: order.total_price_sats,
+      totalUsdCents: orderTotalUsdCents(order),
       createdAt: order.created_at,
       city: order.city,
       state: order.state,
@@ -383,6 +366,8 @@ export async function getOrderByNumber(orderNumber: string, accessToken?: string
       devicePriceSats: order.device_price_sats,
       shippingPriceSats: order.shipping_price_sats,
       referralDiscountSats: Number(order.referral_discount_sats) || 0,
+      devicePriceUsdCents: order.price_usd_cents ?? null,
+      shippingUsdCents: order.shipping_usd_cents ?? null,
       shippingAddress: {
         line1: order.address_line1,
         line2: order.address_line2 || undefined,

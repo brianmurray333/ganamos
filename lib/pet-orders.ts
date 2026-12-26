@@ -17,6 +17,7 @@ import { escapeHtml, whiteText, GMAIL_DARK_MODE_CSS } from "@/lib/email-layout"
 import {
   GANAMOS_SIGNUP_FOR_PET_URL,
   PET_INVOICE_EXPIRY_SECONDS,
+  formatUsdCents,
   IN_STOCK_TEXT,
   SUPPORT_EMAIL,
 } from "@/lib/pet-order-constants"
@@ -24,7 +25,7 @@ import { payReferralReward, sweepReferralRewards } from "@/lib/referrals"
 
 export const PET_SITE_URL = "https://satoshipet.com"
 
-/** Columns the order code reads (requires migrations 20261125100000 and 20261224010000). */
+/** Columns the order code reads (requires migrations 20261125100000, 20261224010000 and 20261225040000). */
 export const PET_ORDER_COLUMNS = [
   "id", "order_number", "email", "full_name",
   "address_line1", "address_line2", "city", "state", "postal_code",
@@ -33,7 +34,17 @@ export const PET_ORDER_COLUMNS = [
   "order_status", "is_preorder", "access_token", "invoice_expires_at",
   "tracking_number", "tracking_carrier", "shipped_at", "created_at",
   "referrer_id", "referral_discount_sats", "amount_paid_sats",
+  "price_usd_cents", "shipping_usd_cents", "bitcoin_price_usd", "referral_reward_sats",
 ].join(", ")
+
+/** An order's total in US cents (device + shipping), or null for an order priced in sats */
+export function orderTotalUsdCents(order: { price_usd_cents?: unknown; shipping_usd_cents?: unknown }): number | null {
+  const d = order?.price_usd_cents
+  const s = order?.shipping_usd_cents
+  if (d == null || s == null) return null
+  const total = Number(d) + Number(s)
+  return Number.isInteger(total) ? total : null
+}
 
 /** Don't treat an invoice as dead until this long after its expiry (clock skew vs the node). */
 export const INVOICE_EXPIRY_MARGIN_MS = 30_000
@@ -338,7 +349,21 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
   const orderNumber = escapeHtml(order.order_number)
   const discount = Number(order.referral_discount_sats) || 0
   const orderUrl = escapeHtml(orderPageUrl(order.order_number, order.access_token))
-  const total = escapeHtml(Number(order.total_price_sats).toLocaleString("en-US"))
+  const totalSats = escapeHtml(Number(order.total_price_sats).toLocaleString("en-US"))
+  const totalUsd = orderTotalUsdCents(order)
+  const row = (label: string, value: string) =>
+    `<tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">${label}</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;">${value}</td></tr>`
+  // Orders priced in dollars show the dollars with the sats paid; older orders, the sats
+  const priceRows = totalUsd !== null
+    ? [
+        row(discount > 0 ? "Satoshi Pet (friend price, in bitcoin)" : "Satoshi Pet (in bitcoin)", escapeHtml(formatUsdCents(Number(order.price_usd_cents)))),
+        row("Shipping", escapeHtml(formatUsdCents(Number(order.shipping_usd_cents)))),
+        row("Amount Paid", `<strong>${escapeHtml(formatUsdCents(totalUsd))}</strong><br><span style="font-size:13px;color:#6b7280;">${totalSats} sats</span>`),
+      ].join("")
+    : [
+        row("Amount Paid", `<strong>${totalSats} sats</strong>`),
+        discount > 0 ? row("Friend discount", `-${escapeHtml(discount.toLocaleString("en-US"))} sats`) : "",
+      ].join("")
 
   const html = `
 <!DOCTYPE html>
@@ -362,9 +387,8 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
       <p style="margin:0 0 8px;color:#6b7280;">Order Number</p>
       <p style="font-size:24px;font-weight:bold;color:#15803d;margin:0 0 16px;">${orderNumber}</p>
       <table style="width:100%;border-collapse:collapse;font-size:15px;">
-        <tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">Amount Paid</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;"><strong>${total} sats</strong></td></tr>
-        <tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">Status</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;"><strong style="color:#15803d;">Confirmed</strong></td></tr>
-        ${discount > 0 ? `<tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">Friend discount</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;">-${escapeHtml(discount.toLocaleString("en-US"))} sats</td></tr>` : ""}
+        ${priceRows}
+        ${row("Status", '<strong style="color:#15803d;">Confirmed</strong>')}
         <tr><td colspan="2" style="padding:8px 0;color:#374151;">${escapeHtml(IN_STOCK_TEXT)}</td></tr>
       </table>
       <p style="margin:16px 0 4px;color:#6b7280;">Shipping to</p>
@@ -422,6 +446,7 @@ export function renderAdminOrderNotificationEmail(
       <h2 style="color:#1a1a1a;margin:0 0 12px;font-size:18px;">Payment</h2>
       <p style="font-size:28px;font-weight:bold;color:#15803d;margin:0 0 12px;">${fmt(order.total_price_sats)} sats</p>
       <p style="margin:0;">Device: ${fmt(order.device_price_sats)} sats &middot; Shipping: ${fmt(order.shipping_price_sats)} sats</p>
+      ${orderTotalUsdCents(order) !== null ? `<p style="margin:4px 0 0;color:#6b7280;">${escapeHtml(formatUsdCents(orderTotalUsdCents(order)!))} at $${fmt(order.bitcoin_price_usd)}/BTC${order.referral_reward_sats != null ? ` &middot; referral reward ${fmt(order.referral_reward_sats)} sats` : ""}</p>` : ""}
     </div>
     <div style="background:#ffffff;border-radius:12px;padding:24px;margin-bottom:16px;">
       <h2 style="color:#1a1a1a;margin:0 0 12px;font-size:18px;">Customer</h2>
