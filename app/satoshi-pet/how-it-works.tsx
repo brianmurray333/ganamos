@@ -134,7 +134,7 @@ export function HowItWorksEconomy() {
           <div>
             <Row name="Solo game" note={`+${e.gameHappiness} happiness`} value={`${n(e.gameCost)} coins`} />
             <Row name="New best score" note="+20 more happiness" value="Bonus" />
-            <Row name="Multiplayer" note="Play with friends" value="Free" />
+            <Row name="Multiplayer" note="Play with friends" value="" />
             <Row name="Every paid chore" note={`+${e.jobHappiness} happiness`} value="Free" />
           </div>
           <div style={{display: "flex", flexWrap: "wrap", gap: "8px"}} aria-label="Games on the pet">
