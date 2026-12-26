@@ -25,7 +25,7 @@ import { payReferralReward, sweepReferralRewards } from "@/lib/referrals"
 
 export const PET_SITE_URL = "https://satoshipet.com"
 
-/** Columns the order code reads (requires migrations 20261125100000, 20261224010000 and 20261225040000). */
+/** Columns the order code reads (requires migrations 20261125100000, 20261224010000, 20261225040000 and 20261226000000). */
 export const PET_ORDER_COLUMNS = [
   "id", "order_number", "email", "full_name",
   "address_line1", "address_line2", "city", "state", "postal_code",
@@ -35,7 +35,17 @@ export const PET_ORDER_COLUMNS = [
   "tracking_number", "tracking_carrier", "shipped_at", "created_at",
   "referrer_id", "referral_discount_sats", "amount_paid_sats",
   "price_usd_cents", "shipping_usd_cents", "bitcoin_price_usd", "referral_reward_sats",
+  "payment_method", "referral_discount_usd_cents", "amount_paid_usd_cents", "tax_usd_cents",
+  "stripe_checkout_session_id", "stripe_payment_intent_id",
+  "refunded_usd_cents", "refunded_at", "dispute_status", "disputed_at",
 ].join(", ")
+
+export type PetPaymentMethod = "lightning" | "card"
+
+/** "card" for a card order; everything else (including rows from before card payments) is Lightning */
+export function orderPaymentMethod(order: { payment_method?: unknown } | null | undefined): PetPaymentMethod {
+  return order?.payment_method === "card" ? "card" : "lightning"
+}
 
 /** An order's total in US cents (device + shipping), or null for an order priced in sats */
 export function orderTotalUsdCents(order: { price_usd_cents?: unknown; shipping_usd_cents?: unknown }): number | null {
@@ -129,26 +139,88 @@ export function amountPaidSats(inv: { amountPaid?: unknown } | null | undefined)
 }
 
 /**
- * Atomically mark the order paid. Only the caller whose UPDATE actually moves
- * the row from pending/expired to paid sends the emails and asks for the
- * referral reward. Callers must have confirmed with the node that this
- * payment_hash is settled, and pass the amount the node reports paid (it is
- * recorded, and a referral is only rewarded when it covers the order total).
+ * A confirmed payment, as markPetOrderPaid records it.
+ *  - lightning: the node confirmed this order's payment_hash settled; `sats`
+ *    is the amount it reports paid (null when it doesn't say).
+ *  - card: a Stripe Checkout Session for this order completed and was checked
+ *    (lib/pet-card-checkout.ts): `usdCents` is what was paid for the order
+ *    (price and shipping, tax excluded), `taxCents` the tax on top.
+ */
+export type PetOrderPayment =
+  | { method: "lightning"; sats: number | null }
+  | {
+      method: "card"
+      checkoutSessionId: string
+      usdCents: number
+      paymentIntentId: string | null
+      taxCents: number | null
+    }
+
+/** The fields a payment writes, beside the status */
+function paymentFields(payment: PetOrderPayment): Record<string, unknown> {
+  if (payment.method === "lightning") {
+    return payment.sats !== null ? { amount_paid_sats: payment.sats } : {}
+  }
+  return {
+    amount_paid_usd_cents: payment.usdCents,
+    tax_usd_cents: payment.taxCents ?? 0,
+    ...(payment.paymentIntentId ? { stripe_payment_intent_id: payment.paymentIntentId } : {}),
+  }
+}
+
+/**
+ * Restrict a query to this order and the payment's own key: the order's
+ * invoice (payment_hash) for Lightning, its Checkout Session for card. A
+ * payment for one order can never match another.
+ */
+function matchOrderPayment(query: any, order: PetOrderRow, payment: PetOrderPayment): any {
+  if (payment.method === "lightning") {
+    // A card order has no payment_hash (the database's method CHECK), so this only matches Lightning
+    return query.eq("id", order.id).eq("payment_hash", order.payment_hash)
+  }
+  return query.eq("id", order.id).eq("payment_method", "card").eq("stripe_checkout_session_id", payment.checkoutSessionId)
+}
+
+function paymentIsUsable(order: PetOrderRow, payment: PetOrderPayment): boolean {
+  if (!order?.id) return false
+  if (payment.method === "lightning") return typeof order.payment_hash === "string" && order.payment_hash.length > 0
+  return (
+    typeof payment.checkoutSessionId === "string" &&
+    payment.checkoutSessionId.length > 0 &&
+    Number.isInteger(payment.usdCents) &&
+    payment.usdCents >= 0 &&
+    (payment.taxCents == null || (Number.isInteger(payment.taxCents) && payment.taxCents >= 0))
+  )
+}
+
+/**
+ * Atomically mark the order paid, by its id and the payment's own key. Only
+ * the caller whose UPDATE actually moves the row from pending/expired to paid
+ * sends the emails and asks for the referral reward (a card order's reward is
+ * decided later, when it ships: the database answers 'not_shipped' here).
+ * Callers must have confirmed the payment: for Lightning, with the node that
+ * this payment_hash settled; for card, the checked Stripe session. The amount
+ * paid is recorded, and a referral is only rewarded when it covers the total.
  */
 export async function markPetOrderPaid(
   supabase: any,
   order: PetOrderRow,
-  amountPaid: number | null = null
+  payment: PetOrderPayment
 ): Promise<PaymentSyncResult> {
-  const { data, error } = await supabase
-    .from("pet_orders")
-    .update({
+  if (!paymentIsUsable(order, payment)) {
+    console.error(`[pet-orders] Refusing to record an unusable ${payment.method} payment for ${order?.order_number}`)
+    return { status: "error", error: "Failed to record payment" }
+  }
+  const { data, error } = await matchOrderPayment(
+    supabase.from("pet_orders").update({
       payment_status: "paid",
       paid_at: new Date().toISOString(),
       order_status: "confirmed",
-      ...(amountPaid !== null ? { amount_paid_sats: amountPaid } : {}),
-    })
-    .eq("payment_hash", order.payment_hash)
+      ...paymentFields(payment),
+    }),
+    order,
+    payment
+  )
     .in("payment_status", ["pending", "expired"])
     .neq("order_status", "cancelled")
     .select(PET_ORDER_COLUMNS)
@@ -160,13 +232,10 @@ export async function markPetOrderPaid(
 
   if (!data || data.length === 0) {
     // Another check got there first, or the admin cancelled the order. Look at what's stored.
-    const { data: current } = await supabase
-      .from("pet_orders")
-      .select(PET_ORDER_COLUMNS)
-      .eq("payment_hash", order.payment_hash)
+    const { data: current } = await matchOrderPayment(supabase.from("pet_orders").select(PET_ORDER_COLUMNS), order, payment)
       .maybeSingle()
     if (current?.payment_status === "paid") return { status: "paid", order: current, newlyPaid: false }
-    if (current?.order_status === "cancelled") return markCancelledOrderPaid(supabase, current, amountPaid)
+    if (current?.order_status === "cancelled") return markCancelledOrderPaid(supabase, current, payment)
     console.error(`[pet-orders] Paid update matched no row for ${order.order_number}`)
     return { status: "error", error: "Failed to record payment" }
   }
@@ -180,19 +249,20 @@ export async function markPetOrderPaid(
 }
 
 /**
- * The invoice settled after the admin cancelled the order. Record the money
+ * The payment arrived after the admin cancelled the order. Record the money
  * (so it can be refunded) but keep the order cancelled: no customer
  * confirmation, no referral reward, and the admin is told a refund is due.
  */
-async function markCancelledOrderPaid(supabase: any, order: PetOrderRow, amountPaid: number | null): Promise<PaymentSyncResult> {
-  const { data, error } = await supabase
-    .from("pet_orders")
-    .update({
+async function markCancelledOrderPaid(supabase: any, order: PetOrderRow, payment: PetOrderPayment): Promise<PaymentSyncResult> {
+  const { data, error } = await matchOrderPayment(
+    supabase.from("pet_orders").update({
       payment_status: "paid",
       paid_at: new Date().toISOString(),
-      ...(amountPaid !== null ? { amount_paid_sats: amountPaid } : {}),
-    })
-    .eq("payment_hash", order.payment_hash)
+      ...paymentFields(payment),
+    }),
+    order,
+    payment
+  )
     .in("payment_status", ["pending", "expired"])
     .eq("order_status", "cancelled")
     .select(PET_ORDER_COLUMNS)
@@ -201,10 +271,7 @@ async function markCancelledOrderPaid(supabase: any, order: PetOrderRow, amountP
     return { status: "error", error: "Failed to record payment" }
   }
   if (!data || data.length === 0) {
-    const { data: current } = await supabase
-      .from("pet_orders")
-      .select(PET_ORDER_COLUMNS)
-      .eq("payment_hash", order.payment_hash)
+    const { data: current } = await matchOrderPayment(supabase.from("pet_orders").select(PET_ORDER_COLUMNS), order, payment)
       .maybeSingle()
     if (current?.payment_status === "paid") return { status: "paid", order: current, newlyPaid: false }
     return { status: "error", error: "Failed to record payment" }
@@ -228,6 +295,7 @@ export async function syncPetOrderPayment(
   if (order.payment_status !== "pending" && order.payment_status !== "expired") {
     return { status: "error", error: "Order is not payable", order }
   }
+  if (orderPaymentMethod(order) !== "lightning") return { status: "error", error: "Order has no invoice", order }
   if (!order.payment_hash) return { status: "error", error: "Order has no invoice", order }
 
   const inv = (await checkInvoice(order.payment_hash)) as InvoiceStatus
@@ -241,7 +309,7 @@ export async function syncPetOrderPayment(
       )
       return { status: "error", error: "Payment amount mismatch", order }
     }
-    return markPetOrderPaid(supabase, order, amountPaidSats(inv))
+    return markPetOrderPaid(supabase, order, { method: "lightning", sats: amountPaidSats(inv) })
   }
 
   if (order.payment_status === "expired") return { status: "expired", order }

@@ -12,7 +12,8 @@
  */
 import { Resend } from "resend"
 import { escapeHtml, renderEmail } from "@/lib/email-layout"
-import { PET_ORDER_COLUMNS, PET_SITE_URL, orderPageUrl, type PetOrderRow } from "@/lib/pet-orders"
+import { PET_ORDER_COLUMNS, PET_SITE_URL, orderPageUrl, orderPaymentMethod, type PetOrderRow } from "@/lib/pet-orders"
+import { payReferralReward } from "@/lib/referrals"
 import { SUPPORT_EMAIL } from "@/lib/pet-order-constants"
 import {
   DEFAULT_SHIPPING_CARRIER,
@@ -239,6 +240,13 @@ export async function shipPetOrder(
   if (updateError) return { success: false, error: updateError.message }
   const order: PetOrderRow | undefined = updated?.[0]
   if (!order) return { success: false, error: "The order changed while saving. Refresh and try again." }
+
+  // A card order's referral reward is decided when it ships (skipped if it was
+  // refunded or disputed first). Idempotent in the database; never throws; the
+  // sweep in the reconcile cron retries a failure.
+  if (order.referrer_id && orderPaymentMethod(order) === "card") {
+    await payReferralReward(supabase, order as PetOrderRow & { id: string })
+  }
 
   const sent = await sendUnderClaim(supabase, order, "first")
   if (sent.sent) {
