@@ -69,7 +69,8 @@ beforeEach(() => {
   fake = createFakeSupabase({
     pet_orders: [],
     // $100,000: $5 = 5,000 sats
-    bitcoin_prices: [{ id: 'p1', currency: 'USD', price: '100000.00', created_at: new Date().toISOString() }],
+    // Newest first; the earlier reading passes the price feed jump check
+    bitcoin_prices: [{ id: 'p1', currency: 'USD', price: '100000.00', created_at: new Date().toISOString() }, { id: 'p0', currency: 'USD', price: '100000.00', created_at: new Date(Date.now() - 30 * 60_000).toISOString() }],
     profiles: [{ id: KID, username: 'kiddo', name: 'Robin Smith', email: 'child-1@ganamos.app', status: 'active' }],
     devices: [{ id: 'dev-1', user_id: KID, pet_name: 'Chewy', pet_type: 'dog', status: 'paired', created_at: '2026-12-01T00:00:00Z' }],
     pet_outfits: [],
@@ -139,6 +140,13 @@ describe('createPetCardCheckout: price', () => {
 
   it('no usable BTC/USD rate: the card order still goes ahead, the reward amount is left for shipping time', async () => {
     fake.tables.bitcoin_prices = []
+    const r = await createPetCardCheckout({ ...shipping, referral: 'kiddo' })
+    expect(r.success).toBe(true)
+    expect(fake.tables.pet_orders[0]).toMatchObject({ referrer_id: KID, referral_reward_sats: null, bitcoin_price_usd: null })
+  })
+
+  it('a bitcoin price jump of more than 10%: no reward is stored at that rate (left for shipping time)', async () => {
+    fake.tables.bitcoin_prices[0].price = '150000.00'
     const r = await createPetCardCheckout({ ...shipping, referral: 'kiddo' })
     expect(r.success).toBe(true)
     expect(fake.tables.pet_orders[0]).toMatchObject({ referrer_id: KID, referral_reward_sats: null, bitcoin_price_usd: null })

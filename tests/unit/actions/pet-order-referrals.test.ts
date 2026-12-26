@@ -69,7 +69,8 @@ beforeEach(() => {
   })
   fake = createFakeSupabase({
     pet_orders: [],
-    bitcoin_prices: [RATE_ROW()],
+    // Newest first; the earlier reading passes the price feed jump check
+    bitcoin_prices: [RATE_ROW(), { ...RATE_ROW(), id: 'p0', created_at: new Date(Date.now() - 30 * 60_000).toISOString() }],
     profiles: profiles(),
     devices: [{ id: 'dev-1', user_id: KID, pet_name: 'Chewy', pet_type: 'dog', status: 'paired', created_at: '2026-12-01T00:00:00Z' }],
     pet_outfits: [{ user_id: KID, item_id: 'cowboy' }],

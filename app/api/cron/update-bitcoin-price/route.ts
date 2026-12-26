@@ -1,9 +1,14 @@
 import { isAuthorizedCronRequest } from "@/lib/cron-auth"
 import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@supabase/supabase-js"
+import { checkIncomingBtcUsdPrice } from "@/lib/pet-pricing"
 
 // This endpoint is called by Vercel Cron every 30 minutes
-// It fetches the current Bitcoin price from CoinMarketCap and stores it in the database
+// It fetches the current Bitcoin price from DIA Data and stores it in the database.
+// Price feed sanity check: a price that is not finite, is outside the sane
+// range ($10k to $500k), or is more than 25% from the previous stored reading
+// is not stored (checkIncomingBtcUsdPrice in lib/pet-pricing.ts); an ALERT is
+// logged instead.
 
 // Force dynamic rendering
 export const dynamic = 'force-dynamic'
@@ -34,7 +39,8 @@ export async function GET(request: NextRequest) {
     const data = await response.json()
     const btcPrice = data.Price
 
-    if (!btcPrice || typeof btcPrice !== 'number') {
+    if (!btcPrice || typeof btcPrice !== 'number' || !Number.isFinite(btcPrice)) {
+      console.error(`[bitcoin-price] ALERT: invalid price from DIA Data, not stored: ${btcPrice}`)
       throw new Error(`Invalid price data received: ${btcPrice}`)
     }
 
@@ -58,6 +64,36 @@ export async function GET(request: NextRequest) {
         persistSession: false,
       },
     })
+
+    // The previous stored reading, to catch a bad price before it is stored.
+    // If it can't be read the price is still stored when it is in range: the
+    // pricing-time check (lib/pet-pricing.ts) still guards orders.
+    let previous: { price: string | number; created_at: string } | null = null
+    try {
+      const { data: prevRows, error: prevError } = await supabase
+        .from("bitcoin_prices")
+        .select("price, created_at")
+        .eq("currency", "USD")
+        .order("created_at", { ascending: false })
+        .limit(1)
+      if (prevError) console.warn("Could not read the previous Bitcoin price:", prevError)
+      else if (Array.isArray(prevRows) && prevRows.length) previous = prevRows[0]
+    } catch (prevError) {
+      console.warn("Could not read the previous Bitcoin price:", prevError)
+    }
+
+    const sanity = checkIncomingBtcUsdPrice(btcPrice, previous)
+    if (!sanity.ok) {
+      const detail =
+        sanity.reason === "jump"
+          ? `$${btcPrice} is ${((sanity.change ?? 0) * 100).toFixed(1)}% from the previous reading $${sanity.previous}`
+          : `$${btcPrice} is ${sanity.reason === "out_of_range" ? "outside the sane range" : "not a finite number"}`
+      console.error(`[bitcoin-price] ALERT: price rejected by the sanity check, not stored: ${detail}`)
+      return NextResponse.json(
+        { error: "Price rejected by sanity check", reason: sanity.reason, details: detail },
+        { status: 502 }
+      )
+    }
 
     // Insert the new price record
     const { data: insertedPrice, error: insertError } = await supabase

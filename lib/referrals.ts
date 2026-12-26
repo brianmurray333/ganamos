@@ -16,7 +16,8 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { getWornItem } from "@/lib/pet-shop/device"
 import { getShopItem } from "@/lib/pet-shop/catalog"
 import { REFERRAL_DISCOUNT_USD_CENTS, REFERRAL_REWARD_USD_CENTS } from "@/lib/pet-order-constants"
-import { MAX_REFERRAL_REWARD_SATS, MIN_REFERRAL_REWARD_SATS, latestOrderBtcUsdRate, usdCentsToSats } from "@/lib/pet-pricing"
+import { MAX_REFERRAL_REWARD_SATS, MIN_REFERRAL_REWARD_SATS, usdCentsToSats } from "@/lib/pet-pricing"
+import { orderBtcUsdRate } from "@/lib/pet-order-rate"
 import type { PublicReferral } from "@/lib/referral-types"
 import { petWearingArt } from "@/lib/pet-shop/pet-art"
 import { normalizeReferralUsername } from "@/lib/referral-username"
@@ -128,7 +129,7 @@ async function ensureCardReferralRewardSats(supabase: any, orderId: string): Pro
   if (error || !o) return false
   // Not a card order, already has an amount, or not shipped (undecided either way)
   if (o.payment_method !== "card" || o.referral_reward_sats != null || !o.shipped_at) return true
-  const rate = await latestOrderBtcUsdRate(supabase)
+  const rate = await orderBtcUsdRate(supabase)
   if (rate === null) return false
   const sats = usdCentsToSats(REFERRAL_REWARD_USD_CENTS, rate)
   if (sats < MIN_REFERRAL_REWARD_SATS || sats > MAX_REFERRAL_REWARD_SATS) return false
