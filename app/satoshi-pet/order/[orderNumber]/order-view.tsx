@@ -14,7 +14,7 @@ import {
   type FullOrderView,
   type PublicOrderView,
 } from "@/app/actions/pet-order-actions"
-import { GANAMOS_SIGNUP_FOR_PET_URL, SUPPORT_EMAIL, formatUsdCents } from "@/lib/pet-order-constants"
+import { GANAMOS_SIGNUP_FOR_PET_URL, SHIPS_NOTICE_TEXT, SUPPORT_EMAIL, formatUsdCents } from "@/lib/pet-order-constants"
 import { CoinSpinner, PetStage } from "./pet-stage"
 
 const POLL_INTERVAL_MS = 4000
@@ -49,6 +49,10 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [cardSlow, setCardSlow] = useState(false)
+  // Confetti plays once: when this page sees the order turn paid, or the first
+  // time this browser opens the paid order (remembered per order number)
+  const [celebrate, setCelebrate] = useState(false)
+  const sawUnpaidRef = useRef(false)
 
   const loadOrder = useCallback(async () => {
     try {
@@ -70,6 +74,25 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
   useEffect(() => {
     loadOrder()
   }, [loadOrder])
+
+  useEffect(() => {
+    if (!order) return
+    if (order.paymentStatus !== "paid") {
+      sawUnpaidRef.current = true
+      return
+    }
+    if (order.orderStatus === "cancelled" || order.orderStatus === "shipped" || order.orderStatus === "delivered") return
+    const key = `satoshipet:order-celebrated:${order.orderNumber}`
+    let seenBefore = false
+    try {
+      seenBefore = window.localStorage.getItem(key) === "1"
+      window.localStorage.setItem(key, "1")
+    } catch {
+      // Storage blocked (private mode etc.): celebrate only on a live flip
+      seenBefore = true
+    }
+    if (sawUnpaidRef.current || !seenBefore) setCelebrate(true)
+  }, [order])
 
   const awaitingCard = !!order && order.paymentMethod === "card" && order.paymentStatus === "pending"
   useEffect(() => {
@@ -153,7 +176,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
           {celebrating ? (
             <PetStage
               mood="happy"
-              celebrate={!isShipped}
+              celebrate={celebrate && !isShipped}
               note={order.orderStatus === "delivered" ? "Delivered!" : isShipped ? "On its way to you!" : "Yay, your pet is coming!"}
               noteIcon={isShipped ? "box" : "heart"}
             />
@@ -300,7 +323,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
                       ? full?.shippedAt
                         ? `Shipped ${new Date(full.shippedAt).toLocaleDateString()}`
                         : "Shipped"
-                      : "We'll email you when it ships"}
+                      : SHIPS_NOTICE_TEXT}
                   </dd>
                 </div>
               )}
