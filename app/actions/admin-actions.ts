@@ -4,6 +4,8 @@ import { createServerSupabaseClient } from "@/lib/supabase"
 import { cookies } from "next/headers"
 import { getReferralAdminData, notifyPetOrderRefund, resolveHeldReferralReward } from "@/lib/referral-admin"
 import { resendPetOrderShippedEmail, shipPetOrder, type ShipResult } from "@/lib/pet-order-shipping"
+import { refundPetCardOrder, type AdminRefundResult } from "@/lib/pet-card-refund"
+import { getStripe } from "@/lib/stripe"
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL
 
@@ -22,7 +24,7 @@ async function verifyAdmin() {
 
   // Admin-only tables (e.g. pet_orders) are service-role only at the DB.
   const adminClient = createServerSupabaseClient({ supabaseKey: process.env.SUPABASE_SECRET_API_KEY })
-  return { authorized: true, supabase: adminClient, adminEmail: user.email }
+  return { authorized: true, supabase: adminClient, adminEmail: user.email, adminUserId: user.id }
 }
 
 // ==================== ORDERS ====================
@@ -146,6 +148,24 @@ export async function resendShippedEmail(orderId: string): Promise<ShipResult> {
   } catch (error) {
     console.error("Error in resendShippedEmail:", error)
     return { success: false, error: "Failed to resend the shipping email" }
+  }
+}
+
+/**
+ * Refund the rest of a paid card order in Stripe (full refunds only). The
+ * order and the amount come from the database, never from the browser. The
+ * order's refund fields are recorded by the charge.refunded webhook, not here.
+ */
+export async function refundCardOrder(orderId: string): Promise<AdminRefundResult> {
+  const { authorized, supabase, adminUserId } = await verifyAdmin()
+  if (!authorized || !supabase || !adminUserId) {
+    return { success: false, error: "Unauthorized" }
+  }
+  try {
+    return await refundPetCardOrder(supabase, getStripe(), orderId, adminUserId)
+  } catch (error) {
+    console.error("Error in refundCardOrder:", error instanceof Error ? error.message : error)
+    return { success: false, error: "Failed to refund the order" }
   }
 }
 
