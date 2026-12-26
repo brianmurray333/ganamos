@@ -15,6 +15,7 @@ import { PET_ECONOMY } from "@/lib/pet-economy"
 import { listOpenJobPosts, petJobText, PET_NEW_JOB_CHARS } from "@/lib/device-jobs"
 import { currentWeeklyItem } from "@/lib/pet-shop/catalog"
 import { releasedNewGames } from "@/lib/game-types"
+import { gameBestsForDevice, type GameBests } from "@/lib/game-bests"
 import { parseReferralSeen, referralStateForDevice, type ReferralNotice } from "@/lib/referrals"
 import { featherStateForDevice, parseFeatherSeen, type FeatherAwardNotice, type FeatherState } from "@/lib/feather"
 
@@ -635,6 +636,17 @@ export async function GET(request: NextRequest) {
       console.warn("[Device Config] Could not load the feather:", error)
     }
 
+    // Leaderboard standing per game (lib/game-bests.ts has the shape): the
+    // pet's best, its rank among pets and the next few pets above it, for
+    // "close to your best" cues during play. One query for all games; left
+    // out if it fails (the pet keeps what it had).
+    let bests: GameBests | undefined
+    try {
+      bests = await gameBestsForDevice(supabase, device.id)
+    } catch (error) {
+      console.warn("[Device Config] Could not load game bests:", error)
+    }
+
     // Build config object - only include rejection fields if there's an actual rejection
     const config: Record<string, any> = {
       deviceId: device.id,
@@ -689,6 +701,7 @@ export async function GET(request: NextRequest) {
       ...(referralNotice ? { referral: referralNotice } : {}),
       feather,
       ...(featherAward ? { featherAward } : {}),
+      ...(bests ? { bests } : {}),
     }
     
     // Always send rejection fields - empty strings when no rejection to clear Arduino's cached state

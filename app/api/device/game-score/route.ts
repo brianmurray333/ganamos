@@ -4,6 +4,7 @@ import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter"
 import { getDeviceIdFromRequest, maskDeviceId } from "@/lib/device-identity"
 import { GAME_TYPES, parseGameType } from "@/lib/game-types"
 import type { GameType } from "@/lib/game-types"
+import { gameBestsForDevice, type GameBest } from "@/lib/game-bests"
 
 export const dynamic = "force-dynamic"
 
@@ -275,6 +276,15 @@ export async function POST(request: NextRequest) {
 
     const currentScoreRank = ((currentScoreRankCount as number) || 0) + 1
 
+    // This game's entry of the check-in's `bests` (lib/game-bests.ts), fresh
+    // after this score, so the pet can update its cues right away
+    let bests: GameBest | null = null
+    try {
+      bests = (await gameBestsForDevice(supabase, deviceId, game))[game] ?? null
+    } catch (error) {
+      console.error("[game-score] Failed to load bests:", error)
+    }
+
     return NextResponse.json({
       success: true,
       isPersonalBest,
@@ -282,6 +292,7 @@ export async function POST(request: NextRequest) {
       personalBest: leaderboardPayload.personalBest ?? score,
       yourRank: leaderboardPayload.yourRank,
       currentScoreRank, // Rank of the score just submitted
+      ...(bests ? { bests } : {}),
       leaderboard: leaderboardPayload.leaderboard.map((entry) => ({
         rank: entry.rank,
         petName: entry.petName,

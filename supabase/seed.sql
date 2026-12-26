@@ -681,6 +681,12 @@ REVOKE INSERT, UPDATE ON connected_accounts FROM anon, authenticated;
 -- Game scores are written only by the server (see 20261223040000).
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.flappy_bird_game FROM anon, authenticated;
 REVOKE ALL ON FUNCTION public.flappy_bird_game_set_pet_name() FROM PUBLIC, anon, authenticated;
+-- Per-pet bests are server-only (see 20261226010000_game_pet_bests).
+REVOKE ALL ON public.game_pet_bests FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._game_pet_best_refresh(TEXT, UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._game_pet_best_lock(TEXT, UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.flappy_bird_game_track_best() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.device_game_bests(UUID, TEXT) FROM PUBLIC, anon, authenticated;
 
 -- group_members: the browser may only change role (see 20261223050000).
 REVOKE UPDATE ON public.group_members FROM anon, authenticated;
