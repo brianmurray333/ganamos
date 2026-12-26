@@ -11,7 +11,7 @@
  * enabled (`cardCheckout`, from lib/stripe.ts); bitcoin stays the default and
  * the headline price.
  */
-import { useState, useEffect, useCallback, type ReactNode } from "react"
+import { useState, useEffect, type ReactNode } from "react"
 import { RETURNS_POLICY_HREF, STORE_POLICY_LINKS } from "@/lib/store-policies"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -43,7 +43,7 @@ import {
   GANAMOS_SIGNUP_FOR_PET_URL,
 } from "@/lib/pet-order-constants"
 import type { PublicReferral } from "@/lib/referral-types"
-import { isSaneBtcUsdRate, usdCentsToSats } from "@/lib/pet-pricing"
+import { petBitcoinPriceSats, shippingRoundSats } from "@/lib/pet-pricing"
 import {
   PET_ORDER_FIELD_LIMITS,
   US_ZIP_REGEX,
@@ -182,11 +182,14 @@ export function SatoshiPetStore({
     return () => clearInterval(interval)
   }, [])
 
-  // About how many sats a dollar amount is at the live rate (display only)
-  const approxSats = useCallback((cents: number): string | null => {
-    if (!isSaneBtcUsdRate(bitcoinPrice)) return null
-    return usdCentsToSats(cents, bitcoinPrice).toLocaleString("en-US")
-  }, [bitcoinPrice])
+  // The bitcoin prices in round sats at the live rate, as the order will be
+  // charged (lib/pet-pricing.ts; the server prices the order itself). Null
+  // while the rate is unknown: the dollars are shown instead.
+  const fmtSats = (n: number) => n.toLocaleString("en-US")
+  const deviceSats = petBitcoinPriceSats(discountUsdCents > 0, bitcoinPrice)
+  const regularSats = petBitcoinPriceSats(false, bitcoinPrice)
+  const shippingSats = shippingUsdCents !== null ? shippingRoundSats(shippingUsdCents, bitcoinPrice) : null
+  const friendDiscountSats = deviceSats !== null && regularSats !== null && discountUsdCents > 0 ? regularSats - deviceSats : null
 
   // Calculate shipping once the state and a valid ZIP are entered
   useEffect(() => {
@@ -297,9 +300,11 @@ export function SatoshiPetStore({
   const faqs: { q: string; a: ReactNode }[] = [
     {
       q: "How much is it?",
-      a: cardEnabled
-        ? `${formatUsdCents(BITCOIN_PRICE_USD_CENTS)} when you pay in bitcoin, or ${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} by card. Shipping is ${formatUsdCents(SHIPPING_US_USD_CENTS)}, or ${formatUsdCents(SHIPPING_AK_HI_USD_CENTS)} to Alaska and Hawaii. In bitcoin you pay in sats at the live rate when you order.`
-        : `${formatUsdCents(BITCOIN_PRICE_USD_CENTS)} when you pay in bitcoin (${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} regular price). Shipping is ${formatUsdCents(SHIPPING_US_USD_CENTS)}, or ${formatUsdCents(SHIPPING_AK_HI_USD_CENTS)} to Alaska and Hawaii. You pay in sats at the live rate when you order.`,
+      a: `${regularSats !== null
+          ? `About ${fmtSats(regularSats)} sats (≈ ${formatUsdCents(BITCOIN_PRICE_USD_CENTS)}) in bitcoin`
+          : `${formatUsdCents(BITCOIN_PRICE_USD_CENTS)} in bitcoin`}${cardEnabled
+          ? `, or ${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} by card.`
+          : ` (${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} regular price).`} Shipping is ${formatUsdCents(SHIPPING_US_USD_CENTS)}, or ${formatUsdCents(SHIPPING_AK_HI_USD_CENTS)} to Alaska and Hawaii. In bitcoin it's the live rate when you order, rounded to the nearest 1,000 sats.`,
     },
     {
       q: "Does my kid get a share link?",
@@ -342,6 +347,7 @@ export function SatoshiPetStore({
       petType={referral.petType}
       wearing={referral.wearing}
       discountUsdCents={referral.discountUsdCents}
+      discountSats={friendDiscountSats}
       petArt={referral.petArt}
     />
   ) : null
@@ -353,12 +359,13 @@ export function SatoshiPetStore({
         orderWord="Order"
         price={formatUsdCents(DEVICE_PRICE_USD_CENTS)}
         wasPrice={discountUsdCents > 0 ? formatUsdCents(BITCOIN_PRICE_USD_CENTS) : undefined}
+        wasSats={discountUsdCents > 0 && regularSats !== null ? fmtSats(regularSats) : null}
         priceNote={cardEnabled
           ? `or ${formatUsdCents(CARD_DEVICE_PRICE_USD_CENTS)} by card`
           : `${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} regular price · ${formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)} off when you pay in bitcoin`}
         payLine={cardEnabled ? "Pay with Bitcoin Lightning or card" : undefined}
         banner={banner}
-        sats={approxSats(DEVICE_PRICE_USD_CENTS)}
+        sats={deviceSats !== null ? fmtSats(deviceSats) : null}
         faqs={faqs}
         firmwareHref="https://github.com/brianmurray333/satoshipet-firmware/archive/refs/heads/main.zip"
         stlHref="https://github.com/brianmurray333/satoshipet-firmware/raw/main/hardware/3d-models/case-v1.stl"
@@ -418,17 +425,21 @@ export function SatoshiPetStore({
                     <h2 className="m-0 whitespace-nowrap text-[24px] font-extrabold leading-tight" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>Satoshi Pet</h2>
                     <p className="m-0 text-[15px] font-bold text-[#a35400]">{IN_STOCK_TEXT}</p>
                   </div>
-                  <div className="ml-auto text-right">
-                    {discountUsdCents > 0 && (
-                      <p className="m-0 text-sm font-bold text-[#6B6680] line-through" aria-label={`Was ${formatUsdCents(payingByCard ? PET_LIST_PRICE_USD_CENTS : BITCOIN_PRICE_USD_CENTS)}`}>
-                        {formatUsdCents(payingByCard ? PET_LIST_PRICE_USD_CENTS : BITCOIN_PRICE_USD_CENTS)}
-                      </p>
-                    )}
-                    <p className="m-0 inline-flex items-center gap-1.5 whitespace-nowrap text-[22px] font-extrabold" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>
-                      {!payingByCard && <img src="/satoshi-pet/v2/coin.png" alt="" width={20} height={20} className="h-5 w-5" />}
-                      {formatUsdCents(devicePriceForMethod)}
+                  <div className="ml-auto text-right" data-checkout-price="">
+                    {discountUsdCents > 0 && (() => {
+                      const was = !payingByCard && regularSats !== null
+                        ? `${fmtSats(regularSats)} sats`
+                        : formatUsdCents(payingByCard ? PET_LIST_PRICE_USD_CENTS : BITCOIN_PRICE_USD_CENTS)
+                      return <p className="m-0 text-sm font-bold text-[#6B6680] line-through" aria-label={`Was ${was}`}>{was}</p>
+                    })()}
+                    <p className={`m-0 inline-flex items-center gap-1.5 whitespace-nowrap font-extrabold ${!payingByCard && deviceSats !== null ? 'text-[20px] sm:text-[22px]' : 'text-[22px]'}`} style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>
+                      {/* On a phone the sats need the room the coin takes */}
+                      {!payingByCard && <img src="/satoshi-pet/v2/coin.png" alt="" width={20} height={20} className={`h-5 w-5 ${deviceSats !== null ? 'hidden sm:inline' : ''}`} />}
+                      {!payingByCard && deviceSats !== null ? <span>{fmtSats(deviceSats)}<span className="text-[15px]"> sats</span></span> : formatUsdCents(devicePriceForMethod)}
                     </p>
-                    <p className="m-0 text-sm font-bold text-[#6B6680]">{payingByCard ? "by card" : "in bitcoin"}</p>
+                    <p className="m-0 text-sm font-bold text-[#6B6680]">
+                      {payingByCard ? "by card" : deviceSats !== null ? `≈ ${formatUsdCents(DEVICE_PRICE_USD_CENTS)}` : "in bitcoin"}
+                    </p>
                   </div>
                 </div>
 
@@ -577,7 +588,7 @@ export function SatoshiPetStore({
                         <legend className="mb-2 text-[15px] font-extrabold text-[#1F1A3D]">How would you like to pay?</legend>
                         <div className="grid gap-3">
                           {([
-                            ['bitcoin', 'Bitcoin (Lightning)', `${formatUsdCents(DEVICE_PRICE_USD_CENTS)}`, `Save ${formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)}: pay in sats at the live rate`],
+                            ['bitcoin', 'Bitcoin (Lightning)', deviceSats !== null ? `${fmtSats(deviceSats)} sats` : formatUsdCents(DEVICE_PRICE_USD_CENTS), deviceSats !== null ? `≈ ${formatUsdCents(DEVICE_PRICE_USD_CENTS)}: save ${formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)} on the card price` : `Save ${formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)}: pay in sats at the live rate`],
                             ['card', 'Card', `${formatUsdCents(CARD_DEVICE_PRICE_USD_CENTS)}`, 'Credit or debit card, on Stripe\'s secure checkout'],
                           ] as const).map(([value, label, price, note]) => (
                             <label
@@ -603,7 +614,43 @@ export function SatoshiPetStore({
                       </fieldset>
                     )}
 
-                    {/* Order Summary (dollars; for bitcoin the sats are set when the order is placed) */}
+                    {/* Order Summary. In bitcoin: the round sats the order will be charged
+                        (lib/pet-pricing.ts), with the dollars beside them; by card (or
+                        before the rate is known): the dollars. */}
+                    {!payingByCard && deviceSats !== null ? (
+                    <div className={`${cardEnabled ? 'mt-5' : 'mt-8'} rounded-3xl bg-[#FFF7E8] p-5 space-y-3`} data-order-summary="" data-summary-sats="">
+                      <div className="flex justify-between gap-3 text-[15px] font-bold text-[#1F1A3D]">
+                        <span>Satoshi Pet{discountUsdCents > 0 ? ' (friend price)' : ''}</span>
+                        <span className="text-right">{fmtSats(deviceSats)} sats <span className="text-[#6B6680]">≈ {formatUsdCents(DEVICE_PRICE_USD_CENTS)}</span></span>
+                      </div>
+                      <p className="text-sm font-bold text-[#15803d]">
+                        {formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)} off for paying in bitcoin{discountUsdCents > 0 && referral ? `, plus ${formatUsdCents(discountUsdCents)} off from ${referral.friendName}` : ''}
+                      </p>
+                      <p className="text-sm text-[#6B6680]">{IN_STOCK_TEXT}</p>
+                      <div className="flex justify-between gap-3 text-[15px] font-bold text-[#1F1A3D]">
+                        <span>Shipping (US)</span>
+                        {isCalculatingShipping ? (
+                          <span className="flex items-center text-[#6B6680]">
+                            <Loader2 className="h-3 w-3 animate-spin mr-1" aria-hidden="true" />
+                            Calculating...
+                          </span>
+                        ) : shippingUsdCents !== null && shippingSats !== null ? (
+                          <span className="text-right">{fmtSats(shippingSats)} sats <span className="text-[#6B6680]">≈ {formatUsdCents(shippingUsdCents)}</span></span>
+                        ) : (
+                          <span className="text-[#6B6680]">Enter address</span>
+                        )}
+                      </div>
+                      <div className="flex justify-between pt-3 border-t-2 border-dashed border-[#EADFCB] text-xl font-extrabold text-[#1F1A3D] [font-family:var(--spv-baloo),sans-serif]">
+                        <span>Total</span>
+                        <div className="text-right" data-summary-total="">
+                          <span>{fmtSats(deviceSats + (shippingSats ?? 0))} sats</span>
+                          <p className="text-sm font-bold text-[#6B6680] [font-family:var(--spv-nunito),sans-serif]">
+                            ≈ {formatUsdCents(DEVICE_PRICE_USD_CENTS + (shippingUsdCents ?? 0))}{shippingSats === null ? ' plus shipping' : ''}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                    ) : (
                     <div className={`${cardEnabled ? 'mt-5' : 'mt-8'} rounded-3xl bg-[#FFF7E8] p-5 space-y-3`} data-order-summary="">
                       <div className="flex justify-between text-[15px] font-bold text-[#1F1A3D]">
                         <span>Satoshi Pet</span>
@@ -642,14 +689,10 @@ export function SatoshiPetStore({
                           {payingByCard && cardCheckout.taxEnabled && (
                             <p className="text-sm font-bold text-[#6B6680] [font-family:var(--spv-nunito),sans-serif]">plus sales tax, if any</p>
                           )}
-                          {!payingByCard && shippingUsdCents !== null && approxSats(DEVICE_PRICE_USD_CENTS + shippingUsdCents) && (
-                            <p className="text-sm font-bold text-[#6B6680] [font-family:var(--spv-nunito),sans-serif]">
-                              ≈ {approxSats(DEVICE_PRICE_USD_CENTS + shippingUsdCents)} sats
-                            </p>
-                          )}
                         </div>
                       </div>
                     </div>
+                    )}
 
                     <Button
                       type="submit"

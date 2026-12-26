@@ -18,6 +18,8 @@ export interface ReferralBannerProps {
   wearing: string | null
   /** The friend discount, in US cents */
   discountUsdCents: number
+  /** The friend discount in round sats at the live rate (the regular bitcoin price less the friend one); null while unknown */
+  discountSats?: number | null
   /** The pet drawn like the device (server-made); null when the friend has no pet yet */
   petArt?: PetArt | null
 }
@@ -88,8 +90,9 @@ function frameCycleCss(n: number): string {
   return `@keyframes spr-cyc${n}{0%{opacity:1}${end}%{opacity:0}100%{opacity:0}}`
 }
 
-export function ReferralBanner({ friendName, petName, petType, wearing, discountUsdCents, petArt }: ReferralBannerProps) {
+export function ReferralBanner({ friendName, petName, petType, wearing, discountUsdCents, discountSats, petArt }: ReferralBannerProps) {
   const amount = formatUsdCents(discountUsdCents)
+  const offLine = discountSats ? `${discountSats.toLocaleString("en-US")} sats (≈ ${amount})` : amount
   return (
     <div
       className="spr"
@@ -130,7 +133,7 @@ export function ReferralBanner({ friendName, petName, petType, wearing, discount
         <div className="spr-main">
           <small>A rare ticket from {friendName}</small>
           <h2 className="spr-big">You&apos;re invited!</h2>
-          <p>{amount} off your SatoshiPet.</p>
+          <p>{offLine} off your SatoshiPet.</p>
           <div className="spr-seal" aria-hidden="true">
             <div>
               <b>{amount}</b>off

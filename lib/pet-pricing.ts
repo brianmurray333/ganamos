@@ -7,6 +7,11 @@
  * the order action has always recorded). The server prices every order;
  * nothing here takes an amount from the browser.
  *
+ * The bitcoin price is charged in round sats: the device and the shipping
+ * are each rounded to the nearest 1,000 sats (half up; shipping at least
+ * 1,000), so the number on the page is the number on the invoice. The
+ * referrer's reward is not rounded: it is exactly $5 at the rate.
+ *
  * No rate, no order: a missing, stale or implausible rate refuses the order.
  * There is no fallback price.
  */
@@ -54,6 +59,44 @@ export function usdCentsToSats(cents: number, btcUsdRate: number): number {
   return Math.round((cents * (SATS_PER_BTC / 100)) / btcUsdRate)
 }
 
+/** Bitcoin prices are charged in steps of this many sats */
+export const SATS_PRICE_STEP = 1_000
+
+/** The rate an order is priced at: the BTC/USD rate rounded to cents */
+export function orderRate(btcUsdRate: number): number {
+  return Math.round(btcUsdRate * 100) / 100
+}
+
+/**
+ * US cents to sats at a BTC/USD rate, rounded to the nearest 1,000 sats
+ * (exactly x,500 rounds up), and never less than 1,000. Rounded once, from
+ * the exact amount, not from an already rounded sat count. What an order in
+ * bitcoin is charged; the store shows the same numbers.
+ */
+export function usdCentsToRoundSats(cents: number, btcUsdRate: number): number {
+  if (!Number.isInteger(cents) || cents < 0) throw new Error("usdCentsToRoundSats: cents must be a non-negative integer")
+  if (!(btcUsdRate > 0) || !Number.isFinite(btcUsdRate)) throw new Error("usdCentsToRoundSats: bad rate")
+  // sats / 1,000 = cents * 1e6 / rate / 1e3 = cents * 1e3 / rate
+  const steps = Math.floor((cents * (SATS_PER_BTC / 100 / SATS_PRICE_STEP)) / btcUsdRate + 0.5)
+  return Math.max(SATS_PRICE_STEP, steps * SATS_PRICE_STEP)
+}
+
+/**
+ * The bitcoin device price in round sats at a (raw) BTC/USD rate, as the
+ * order will be charged; null when the rate isn't usable. For display: the
+ * order itself is priced by pricePetOrder on the server.
+ */
+export function petBitcoinPriceSats(referred: boolean, btcUsdRate: number | null | undefined): number | null {
+  if (btcUsdRate == null || !isSaneBtcUsdRate(btcUsdRate)) return null
+  return usdCentsToRoundSats(petDevicePriceUsdCents(referred), orderRate(btcUsdRate))
+}
+
+/** Shipping in round sats at a (raw) BTC/USD rate; null when the rate isn't usable. For display. */
+export function shippingRoundSats(shippingUsdCents: number, btcUsdRate: number | null | undefined): number | null {
+  if (btcUsdRate == null || !isSaneBtcUsdRate(btcUsdRate)) return null
+  return usdCentsToRoundSats(shippingUsdCents, orderRate(btcUsdRate))
+}
+
 /** Flat shipping in US cents for a US state, or null when we don't ship there */
 export function shippingUsdCentsFor(state: string): number | null {
   const s = String(state || "").toUpperCase()
@@ -68,11 +111,13 @@ export interface PetOrderPrice {
   devicePriceUsdCents: number
   shippingUsdCents: number
   totalUsdCents: number
+  /** The device price in round sats (nearest 1,000): what is charged */
   devicePriceSats: number
+  /** Shipping in round sats (nearest 1,000, at least 1,000) */
   shippingSats: number
   /** device + shipping, so the line items add up to the invoice */
   totalSats: number
-  /** The friend discount in sats (0 when not referred) */
+  /** The friend discount in sats: the regular round sats price less the friend one (0 when not referred) */
   referralDiscountSats: number
   /** The referrer's reward in sats ($5 at this rate); null when not referred */
   referralRewardSats: number | null
@@ -84,13 +129,13 @@ export interface PetOrderPrice {
  */
 export function pricePetOrder(opts: { referred: boolean; state: string; btcUsdRate: number | null | undefined }): PetOrderPrice | null {
   if (opts.btcUsdRate == null || !isSaneBtcUsdRate(opts.btcUsdRate)) return null
-  const rate = Math.round(opts.btcUsdRate * 100) / 100
+  const rate = orderRate(opts.btcUsdRate)
   const shippingUsdCents = shippingUsdCentsFor(opts.state)
   if (shippingUsdCents === null) return null
 
   const devicePriceUsdCents = petDevicePriceUsdCents(opts.referred)
-  const devicePriceSats = usdCentsToSats(devicePriceUsdCents, rate)
-  const shippingSats = usdCentsToSats(shippingUsdCents, rate)
+  const devicePriceSats = usdCentsToRoundSats(devicePriceUsdCents, rate)
+  const shippingSats = usdCentsToRoundSats(shippingUsdCents, rate)
   return {
     btcUsdRate: rate,
     listPriceUsdCents: PET_LIST_PRICE_USD_CENTS,
@@ -100,7 +145,8 @@ export function pricePetOrder(opts: { referred: boolean; state: string; btcUsdRa
     devicePriceSats,
     shippingSats,
     totalSats: devicePriceSats + shippingSats,
-    referralDiscountSats: opts.referred ? usdCentsToSats(REFERRAL_DISCOUNT_USD_CENTS, rate) : 0,
+    // What the strike-through shows: the regular round price less the friend one
+    referralDiscountSats: opts.referred ? usdCentsToRoundSats(petDevicePriceUsdCents(false), rate) - devicePriceSats : 0,
     referralRewardSats: opts.referred ? usdCentsToSats(REFERRAL_REWARD_USD_CENTS, rate) : null,
   }
 }
@@ -131,7 +177,7 @@ export function pricePetCardOrder(opts: { referred: boolean; state: string; btcU
   const shippingUsdCents = shippingUsdCentsFor(opts.state)
   if (shippingUsdCents === null) return null
   const devicePriceUsdCents = petCardDevicePriceUsdCents(opts.referred)
-  const rate = opts.btcUsdRate != null && isSaneBtcUsdRate(opts.btcUsdRate) ? Math.round(opts.btcUsdRate * 100) / 100 : null
+  const rate = opts.btcUsdRate != null && isSaneBtcUsdRate(opts.btcUsdRate) ? orderRate(opts.btcUsdRate) : null
   return {
     devicePriceUsdCents,
     shippingUsdCents,

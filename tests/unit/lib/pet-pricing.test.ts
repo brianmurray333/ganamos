@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   usdCentsToSats,
+  usdCentsToRoundSats,
+  petBitcoinPriceSats,
+  shippingRoundSats,
   pricePetOrder,
   shippingUsdCentsFor,
   isSaneBtcUsdRate,
@@ -66,15 +69,62 @@ describe('usdCentsToSats', () => {
   })
 })
 
+describe('usdCentsToRoundSats (what a bitcoin order is charged)', () => {
+  it.each([
+    // [cents, rate, round sats]
+    [4500, 97_250, 46_000], // 46,272 sats
+    [4000, 97_250, 41_000], // 41,131
+    [4500, 60_000, 75_000],
+    [4500, 150_000, 30_000],
+    [4500, 120_000, 38_000], // 37,500 exactly: half rounds up
+    [4500, 72_000, 63_000], // 62,500 exactly: half rounds up
+    [4500, 71_999.99, 63_000], // 62,500.009
+    [4500, 72_000.01, 62_000], // 62,499.991
+    [4500, 96_775, 46_000], // 46,499.6: rounded once, not via 46,500 sats
+    [4500, MIN_ORDER_BTC_USD_RATE, 450_000],
+    [4500, MAX_ORDER_BTC_USD_RATE, 9_000],
+  ])('%i cents at $%d is %i sats', (cents, rate, sats) => {
+    expect(usdCentsToRoundSats(cents, rate)).toBe(sats)
+  })
+
+  it('rounds once from the exact amount (rounding the nearest-sat figure again would say 47,000)', () => {
+    expect(usdCentsToSats(4500, 96_775)).toBe(46_500)
+    expect(usdCentsToRoundSats(4500, 96_775)).toBe(46_000)
+  })
+
+  it.each([
+    // [shipping cents, rate, round sats]
+    [600, 97_250, 6_000], // 6,170
+    [1100, 97_250, 11_000], // 11,311
+    [600, 80_000, 8_000], // 7,500: half rounds up
+    [1100, 250_000, 4_000], // 4,400
+    [600, 400_000, 2_000], // 1,500: half rounds up
+    [600, MAX_ORDER_BTC_USD_RATE, 1_000], // 1,200
+    [100, MAX_ORDER_BTC_USD_RATE, 1_000], // 200: never less than 1,000
+    [0, 100_000, 1_000],
+  ])('shipping: %i cents at $%d is %i sats (at least 1,000)', (cents, rate, sats) => {
+    expect(usdCentsToRoundSats(cents, rate)).toBe(sats)
+  })
+
+  it('refuses nonsense input', () => {
+    expect(() => usdCentsToRoundSats(44.5, 100_000)).toThrow()
+    expect(() => usdCentsToRoundSats(-1, 100_000)).toThrow()
+    expect(() => usdCentsToRoundSats(4500, 0)).toThrow()
+    expect(() => usdCentsToRoundSats(4500, NaN)).toThrow()
+  })
+})
+
 describe('pricePetOrder', () => {
   it.each([
-    // [rate, referred, state, device sats, shipping sats, reward]
-    [100_000, false, 'TX', 45_000, 6_000, null],
-    [100_000, true, 'TX', 40_000, 6_000, 5_000],
-    [50_000, true, 'AK', 80_000, 22_000, 10_000],
-    [250_000, false, 'HI', 18_000, 4_400, null],
-    [97_123.456, true, 'CA', 41_185, 6_178, 5_148], // rate rounded to $97,123.46
-  ])('at $%d (referred: %s, %s)', (rate, referred, state, deviceSats, shipSats, reward) => {
+    // [rate, referred, state, device sats, shipping sats, reward, friend discount sats]
+    [100_000, false, 'TX', 45_000, 6_000, null, 0],
+    [100_000, true, 'TX', 40_000, 6_000, 5_000, 5_000],
+    [97_250, false, 'TX', 46_000, 6_000, null, 0],
+    [97_250, true, 'TX', 41_000, 6_000, 5_141, 5_000], // reward exact ($5), not rounded
+    [50_000, true, 'AK', 80_000, 22_000, 10_000, 10_000],
+    [250_000, false, 'HI', 18_000, 4_000, null, 0],
+    [97_123.456, true, 'CA', 41_000, 6_000, 5_148, 5_000], // rate rounded to $97,123.46
+  ])('at $%d (referred: %s, %s)', (rate, referred, state, deviceSats, shipSats, reward, discountSats) => {
     const p = pricePetOrder({ referred, state, btcUsdRate: rate })!
     expect(p).not.toBeNull()
     expect(p.devicePriceUsdCents).toBe(referred ? 4000 : 4500)
@@ -84,9 +134,31 @@ describe('pricePetOrder', () => {
     expect(p.shippingSats).toBe(shipSats)
     // The line items add up to the invoice
     expect(p.totalSats).toBe(deviceSats + shipSats)
+    expect(p.totalSats % 1000).toBe(0)
     expect(p.referralRewardSats).toBe(reward)
-    expect(p.referralDiscountSats).toBe(reward ?? 0)
+    // The friend discount is what the strike-through shows: regular round price less the friend one
+    expect(p.referralDiscountSats).toBe(discountSats)
     expect(p.btcUsdRate).toBe(Math.round(rate * 100) / 100)
+  })
+
+  it('charges exactly what the store displays at the same rate (device, shipping, total)', () => {
+    for (const rate of [MIN_ORDER_BTC_USD_RATE, 60_000, 72_000, 96_775, 97_123.456, 97_250, 120_000, 333_333.333, MAX_ORDER_BTC_USD_RATE]) {
+      for (const referred of [false, true]) {
+        for (const state of ['TX', 'AK']) {
+          const p = pricePetOrder({ referred, state, btcUsdRate: rate })!
+          const shown = petBitcoinPriceSats(referred, rate)! + shippingRoundSats(shippingUsdCentsFor(state)!, rate)!
+          expect(p.devicePriceSats).toBe(petBitcoinPriceSats(referred, rate))
+          expect(p.totalSats).toBe(shown)
+          expect(p.referralDiscountSats).toBe(referred ? petBitcoinPriceSats(false, rate)! - p.devicePriceSats : 0)
+        }
+      }
+    }
+  })
+
+  it('the display helpers show nothing without a usable rate', () => {
+    expect(petBitcoinPriceSats(false, null)).toBeNull()
+    expect(petBitcoinPriceSats(false, 100)).toBeNull()
+    expect(shippingRoundSats(600, undefined)).toBeNull()
   })
 
   it('the $5 reward is inside the payout\'s sane range across the whole rate range', () => {

@@ -220,8 +220,8 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
                     </>
                   ) : order.totalUsdCents != null ? (
                     <>
-                      {formatUsdCents(order.totalUsdCents)}
-                      <span className="block text-sm font-bold text-[#6B6680]">{order.totalPriceSats.toLocaleString()} sats</span>
+                      {order.totalPriceSats.toLocaleString()} sats
+                      <span className="block text-sm font-bold text-[#6B6680]">≈ {formatUsdCents(order.totalUsdCents)}</span>
                     </>
                   ) : (
                     <>{order.totalPriceSats.toLocaleString()} sats</>
@@ -243,10 +243,19 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
                       ? full.referralDiscountUsdCents > 0 ? "Friend price, by card" : "Price, by card"
                       : full.referralDiscountSats > 0 ? "Friend price, in bitcoin" : "Price, in bitcoin"}
                   </dt>
-                  <dd className="font-semibold">
-                    {formatUsdCents(full.devicePriceUsdCents)} + {formatUsdCents(full.shippingUsdCents)} shipping
-                    {isCard && (full.taxUsdCents ?? 0) > 0 ? ` + ${formatUsdCents(full.taxUsdCents!)} tax` : ""}
-                  </dd>
+                  {isCard ? (
+                    <dd className="font-semibold">
+                      {formatUsdCents(full.devicePriceUsdCents)} + {formatUsdCents(full.shippingUsdCents)} shipping
+                      {(full.taxUsdCents ?? 0) > 0 ? ` + ${formatUsdCents(full.taxUsdCents!)} tax` : ""}
+                    </dd>
+                  ) : (
+                    <dd className="font-semibold">
+                      {full.devicePriceSats.toLocaleString()} sats + {full.shippingPriceSats.toLocaleString()} sats shipping
+                      <span className="block text-sm font-bold text-[#6B6680]">
+                        ≈ {formatUsdCents(full.devicePriceUsdCents)} + {formatUsdCents(full.shippingUsdCents)}
+                      </span>
+                    </dd>
+                  )}
                 </div>
               )}
               {full && full.devicePriceUsdCents == null && full.referralDiscountSats > 0 && (
@@ -562,7 +571,7 @@ function PaymentPanel(props: {
         <p className="text-[#3d3760] mb-1">Order #{orderNumber}</p>
         <p className={`text-[28px] font-extrabold [font-family:var(--spv-baloo),sans-serif] ${totalUsdCents != null ? "mb-0" : "mb-6"}`}>{totalSats.toLocaleString()} sats</p>
         {totalUsdCents != null && (
-          <p className="text-sm font-bold text-[#6B6680] mb-6">{formatUsdCents(totalUsdCents)} at the rate when you ordered</p>
+          <p className="text-sm font-bold text-[#6B6680] mb-6">≈ {formatUsdCents(totalUsdCents)} at the rate when you ordered</p>
         )}
 
         {expired ? (
