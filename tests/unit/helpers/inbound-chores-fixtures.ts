@@ -1,7 +1,8 @@
 /**
  * A family on the in-memory Supabase fake for the text / email chore tests,
- * plus create_post_atomic with the SQL's balance semantics and the UNIQUE
- * (channel, external_id) constraint on inbound_chore_messages.
+ * plus create_post_atomic with the SQL's balance semantics (and posts.id as
+ * the key), and the UNIQUE (channel, external_id) constraint on
+ * inbound_chore_messages.
  * Made-up people only (the repo is public).
  */
 import { vi } from 'vitest'
@@ -61,6 +62,7 @@ export function setupFamily(opts: { parentBalance?: number; priceAgeMs?: number 
       { id: 'bp1', currency: 'USD', price: String(PRICE_USD), created_at: new Date(Date.now() - (opts.priceAgeMs ?? 60_000)).toISOString() },
     ],
     inbound_chore_messages: [],
+    inbound_chore_drafts: [],
     posts: [],
     transactions: [],
   }).install()
@@ -80,6 +82,7 @@ export function setupFamily(opts: { parentBalance?: number; priceAgeMs?: number 
     if (role !== 'admin') return { data: null, error: { code: '42501', message: 'Unauthorized account' } }
     const profile = db.row('profiles', args.p_user_id)
     if (!profile) return { data: null, error: { code: 'P0002', message: 'User profile not found' } }
+    if (db.row('posts', args.p_post_id)) return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "posts_pkey"' } }
     if (profile.balance < args.p_reward) return { data: null, error: { code: 'P0001', message: 'Insufficient balance' } }
     profile.balance -= args.p_reward
     const txId = `tx-${db.tables.transactions.length + 1}`

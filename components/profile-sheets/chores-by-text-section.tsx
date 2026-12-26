@@ -92,10 +92,20 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
     <section className="space-y-phi-2">
       <Label>Text or email a chore</Label>
       <p className="text-phi-sm text-muted-foreground">
-        Send a chore like &ldquo;Clean your room&rdquo; or &ldquo;Ava: feed the dog&rdquo; and it posts to your family right away with the
-        default reward, paid from your balance.
-        {status.textNumber && <> Text it to <span className="font-medium text-foreground">{status.textNumber}</span>.</>}
-        {status.choresEmail && <> Or email it from your account email to <span className="font-medium text-foreground">{status.choresEmail}</span>.</>}
+        Send a chore like &ldquo;Clean your room&rdquo; or &ldquo;Ava: feed the dog&rdquo; and it posts to your family, paid from your
+        balance.
+        {status.textNumber && (
+          <>
+            {" "}Text it to <span className="font-medium text-foreground">{status.textNumber}</span>; we&rsquo;ll ask how many sats, and you
+            reply 1, 2, 3 or 4.
+          </>
+        )}
+        {status.choresEmail && (
+          <>
+            {" "}Or email it from your account email to <span className="font-medium text-foreground">{status.choresEmail}</span> to post it
+            right away with the default reward.
+          </>
+        )}
       </p>
 
       {status.phone && !codeSent ? (

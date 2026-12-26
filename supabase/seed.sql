@@ -724,6 +724,8 @@ REVOKE ALL ON FUNCTION public.weekly_digest_game_bests(UUID[], TIMESTAMPTZ, TIME
 REVOKE ALL ON public.parent_phones FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.phone_verifications FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.inbound_chore_messages FROM PUBLIC, anon, authenticated;
+-- Texted chores waiting for a reward (20261226050000_inbound_chore_drafts.sql): server-only
+REVOKE ALL ON public.inbound_chore_drafts FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.reserve_phone_verification(UUID, UUID, TEXT, TEXT, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
 
 -- Coin spends are server-only (see 20261225000000_coin_rules).
