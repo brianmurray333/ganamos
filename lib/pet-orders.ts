@@ -18,7 +18,7 @@ import {
   GANAMOS_SIGNUP_FOR_PET_URL,
   PET_INVOICE_EXPIRY_SECONDS,
   formatUsdCents,
-  IN_STOCK_TEXT,
+  SHIPS_NOTICE_TEXT,
   SUPPORT_EMAIL,
 } from "@/lib/pet-order-constants"
 import { payReferralReward, sweepReferralRewards } from "@/lib/referrals"
@@ -472,7 +472,7 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
       <table style="width:100%;border-collapse:collapse;font-size:15px;">
         ${priceRows}
         ${row("Status", '<strong style="color:#15803d;">Confirmed</strong>')}
-        <tr><td colspan="2" style="padding:8px 0;color:#374151;">${escapeHtml(IN_STOCK_TEXT)}</td></tr>
+        <tr><td colspan="2" style="padding:8px 0;color:#374151;">${escapeHtml(SHIPS_NOTICE_TEXT)}</td></tr>
       </table>
       <p style="margin:16px 0 4px;color:#6b7280;">Shipping to</p>
       <p style="margin:0;color:#1a1a1a;">${addressLinesHtml(order)}</p>

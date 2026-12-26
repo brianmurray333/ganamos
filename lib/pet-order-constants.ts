@@ -42,9 +42,10 @@ export function formatUsdCents(cents: number): string {
   return `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 })}`
 }
 
-// Devices are in stock. Shipping timing is kept non-committal on purpose
-// (no "ships right away" or day counts); the shipping email says when it's sent.
-export const IN_STOCK_TEXT = "In stock and ready to ship"
+// Before an order ships (order page and confirmation email). Shipping timing is
+// kept non-committal on purpose (no "ships right away" or day counts); the
+// shipping email says when it's sent.
+export const SHIPS_NOTICE_TEXT = "We'll email you when it ships"
 
 // Flat US shipping, in US cents, added at checkout (converted to sats with the device price)
 export const SHIPPING_US_USD_CENTS = 600

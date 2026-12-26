@@ -513,7 +513,7 @@ describe('renewPetOrderInvoice', () => {
 })
 
 describe('order emails', () => {
-  it('escape user fields and include address, "in stock" wording and the token link', () => {
+  it('escape user fields and include address, the shipping notice and the token link', () => {
     const order = orderRow({ full_name: '<script>x</script>', address_line1: '<a href="evil">1</a>' })
     const { html } = renderOrderConfirmationEmail(order)
     expect(html).not.toContain('<script>x</script>')
@@ -522,7 +522,8 @@ describe('order emails', () => {
     expect(html).toContain(`https://satoshipet.com/order/SP-ABC234?t=${TOKEN}`)
     expect(html).toContain('https://ganamos.earth/auth/register')
     expect(html).not.toMatch(/pre-order/i)
-    expect(html).toMatch(/in stock and ready to ship/i)
+    expect(html).toContain('We&#39;ll email you when it ships')
+    expect(html).not.toMatch(/in stock and ready to ship/i)
     expect(html).not.toMatch(/right away|business days/i)
     expect(html).not.toContain('#ffffff !important')
 
