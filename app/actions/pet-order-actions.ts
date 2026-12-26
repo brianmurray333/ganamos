@@ -6,7 +6,8 @@ import { createInvoice, checkInvoice } from "@/lib/lightning"
 import { checkRateLimit } from "@/lib/rate-limiter"
 import { PET_INVOICE_EXPIRY_SECONDS } from "@/lib/pet-order-constants"
 import { randomUUID } from "crypto"
-import { PRICE_UNAVAILABLE_ERROR, latestOrderBtcUsdRate, pricePetCardOrder, pricePetOrder, shippingUsdCentsFor } from "@/lib/pet-pricing"
+import { PRICE_UNAVAILABLE_ERROR, pricePetCardOrder, pricePetOrder, shippingUsdCentsFor } from "@/lib/pet-pricing"
+import { orderBtcUsdRate } from "@/lib/pet-order-rate"
 import { buildCheckoutSessionParams, syncCardOrderFromStripe } from "@/lib/pet-card-checkout"
 import { cardCheckoutEnabled, getStripe, stripeTaxEnabled } from "@/lib/stripe"
 import { validatePetOrderShipping, type NormalizedShipping, type PetOrderShippingInput } from "@/lib/pet-order-validation"
@@ -174,7 +175,7 @@ export async function createPetOrder(params: CreateOrderParams): Promise<CreateO
     const price = pricePetOrder({
       referred: !!referrer,
       state: ship.state,
-      btcUsdRate: await latestOrderBtcUsdRate(adminSupabase, now),
+      btcUsdRate: await orderBtcUsdRate(adminSupabase, now),
     })
     if (!price) {
       console.error("[pet-orders] No usable BTC/USD rate: order refused")
@@ -290,7 +291,7 @@ export async function createPetCardCheckout(params: CreateOrderParams): Promise<
     const price = pricePetCardOrder({
       referred: !!referrer,
       state: ship.state,
-      btcUsdRate: await latestOrderBtcUsdRate(adminSupabase, now),
+      btcUsdRate: await orderBtcUsdRate(adminSupabase, now),
     })
     if (!price) return { success: false, error: "Invalid US state. We currently only ship within the United States." }
 

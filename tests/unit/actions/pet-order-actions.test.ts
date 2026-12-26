@@ -96,7 +96,8 @@ beforeEach(() => {
   // A fresh BTC/USD rate of $80,000 (12.5 sats a cent)
   fake = createFakeSupabase({
     pet_orders: [],
-    bitcoin_prices: [{ id: 'p1', currency: 'USD', price: '80000.00', created_at: new Date().toISOString() }],
+    // Newest first; the earlier reading passes the price feed jump check
+    bitcoin_prices: [{ id: 'p1', currency: 'USD', price: '80000.00', created_at: new Date().toISOString() }, { id: 'p0', currency: 'USD', price: '80000.00', created_at: new Date(Date.now() - 30 * 60_000).toISOString() }],
   }).install()
 })
 
@@ -407,6 +408,8 @@ describe('createPetOrder', () => {
     ['no price at all', () => { fake.tables.bitcoin_prices.length = 0 }],
     ['a stale price', () => { fake.tables.bitcoin_prices[0].created_at = new Date(Date.now() - 3 * 3600_000).toISOString() }],
     ['an implausible price', () => { fake.tables.bitcoin_prices[0].price = '100' }],
+    ['a jump of more than 10% from the reading before it', () => { fake.tables.bitcoin_prices[0].price = '89000.00' }],
+    ['only one reading', () => { fake.tables.bitcoin_prices.length = 1 }],
   ])('refuses the order, with a friendly error, on %s (no invoice, no row)', async (_label, setup) => {
     setup()
     const result = await createPetOrder(validShipping)

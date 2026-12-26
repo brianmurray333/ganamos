@@ -189,25 +189,160 @@ export function pricePetCardOrder(opts: { referred: boolean; state: string; btcU
 }
 
 /**
- * The latest cached BTC/USD rate, or null when there is none, it is older
- * than MAX_ORDER_RATE_AGE_MS, or it is outside the sane range.
+ * Price feed sanity checks (the feed is one source, so one bad reading must
+ * not set a price). At pricing time the newest reading must also agree with
+ * the readings before it:
+ *   - it must be within ORDER_RATE_MAX_JUMP (10%) of the median of the
+ *     readings from the ORDER_RATE_JUMP_WINDOW_MS (6 hours) before it;
+ *   - with fewer than 2 readings in that window, it must be within 10% of the
+ *     one reading before it (and with no reading before it, it is refused).
+ * A refusal refuses the order with PRICE_UNAVAILABLE_ERROR, as a missing rate
+ * does. A genuine move of 10% or more is refused too, but only for a while:
+ * as new readings arrive the median catches up, so within about 6 hours (the
+ * window) orders are priced again without anyone stepping in.
+ * The update-bitcoin-price cron also refuses to store a reading outside the
+ * sane range or more than INGEST_MAX_JUMP (25%) from the median of the
+ * readings stored in the last 6 hours (checkIncomingBtcUsdPrice).
  */
-export async function latestOrderBtcUsdRate(db: any, now: number = Date.now()): Promise<number | null> {
+export const ORDER_RATE_JUMP_WINDOW_MS = 6 * 60 * 60 * 1000
+export const ORDER_RATE_MAX_JUMP = 0.1
+export const ORDER_RATE_MIN_EARLIER_READINGS = 2
+/** Readings read at pricing time: 6 hours at one per 30 minutes is 12, plus room for extra runs */
+const ORDER_RATE_READINGS_LIMIT = 48
+
+export const INGEST_MAX_JUMP = 0.25
+/**
+ * The cron compares a new price with the median of the readings stored in
+ * this window (with fewer than INGEST_MIN_MEDIAN_READINGS of them, with the
+ * newest one). A median, so one accepted outlier can't become the baseline
+ * and block the correct price after it. With no reading in the window the
+ * price is stored: otherwise a genuine move of 25% or more while the feed
+ * was down (or held back by this check) would block the feed for good.
+ * Orders are protected anyway: the pricing-time check wants readings that
+ * agree.
+ */
+export const INGEST_COMPARE_WINDOW_MS = 6 * 60 * 60 * 1000
+export const INGEST_MIN_MEDIAN_READINGS = 3
+
+/** |a - b| / b */
+export function relativeDifference(a: number, b: number): number {
+  return Math.abs(a - b) / b
+}
+
+export function median(values: number[]): number {
+  const v = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(v.length / 2)
+  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2
+}
+
+function toPrice(p: unknown): number {
+  return typeof p === "number" ? p : parseFloat(String(p))
+}
+
+export type OrderRateCheck =
+  | { ok: true; rate: number }
+  | {
+      ok: false
+      /**
+       * unavailable: no reading or a query error; implausible: outside the
+       * sane range; stale: too old (or in the future); unconfirmed: the only
+       * reading there is; jump: too far from the readings before it
+       */
+      reason: "unavailable" | "implausible" | "stale" | "unconfirmed" | "jump"
+      newest?: number
+      /** For a jump: the median (or the one reading) it was compared with */
+      reference?: number
+      /** For a jump: how many earlier readings were in the window */
+      earlierCount?: number
+    }
+
+/**
+ * The latest cached BTC/USD rate with the reason when there is no usable one:
+ * missing, older than MAX_ORDER_RATE_AGE_MS, outside the sane range, or
+ * failing the jump check above.
+ */
+export async function checkOrderBtcUsdRate(db: any, now: number = Date.now()): Promise<OrderRateCheck> {
   try {
     const { data, error } = await db
       .from("bitcoin_prices")
       .select("price, created_at")
       .eq("currency", "USD")
       .order("created_at", { ascending: false })
-      .limit(1)
-    if (error || !Array.isArray(data) || !data.length) return null
-    const row = data[0] as { price: string | number; created_at: string }
-    const price = typeof row.price === "number" ? row.price : parseFloat(String(row.price))
-    if (!isSaneBtcUsdRate(price)) return null
-    const at = new Date(row.created_at).getTime()
-    if (!Number.isFinite(at) || now - at > MAX_ORDER_RATE_AGE_MS || at - now > 5 * 60 * 1000) return null
-    return price
+      .limit(ORDER_RATE_READINGS_LIMIT)
+    if (error || !Array.isArray(data) || !data.length) return { ok: false, reason: "unavailable" }
+    const rows = data as Array<{ price: string | number; created_at: string }>
+    const price = toPrice(rows[0].price)
+    if (!isSaneBtcUsdRate(price)) return { ok: false, reason: "implausible" }
+    const at = new Date(rows[0].created_at).getTime()
+    if (!Number.isFinite(at) || now - at > MAX_ORDER_RATE_AGE_MS || at - now > 5 * 60 * 1000) return { ok: false, reason: "stale", newest: price }
+
+    // The readings from the 6 hours before the newest one (not the newest)
+    const earlier = rows
+      .slice(1)
+      .filter((r) => {
+        const t = new Date(r.created_at).getTime()
+        return Number.isFinite(t) && t <= at && at - t <= ORDER_RATE_JUMP_WINDOW_MS
+      })
+      .map((r) => toPrice(r.price))
+      .filter(isSaneBtcUsdRate)
+
+    if (earlier.length >= ORDER_RATE_MIN_EARLIER_READINGS) {
+      const reference = median(earlier)
+      if (relativeDifference(price, reference) > ORDER_RATE_MAX_JUMP) {
+        return { ok: false, reason: "jump", newest: price, reference, earlierCount: earlier.length }
+      }
+      return { ok: true, rate: price }
+    }
+
+    // Too few readings in the window: the last two readings must agree
+    if (rows.length < 2) return { ok: false, reason: "unconfirmed", newest: price, earlierCount: 0 }
+    const previous = toPrice(rows[1].price)
+    if (!isSaneBtcUsdRate(previous) || relativeDifference(price, previous) > ORDER_RATE_MAX_JUMP) {
+      return { ok: false, reason: "jump", newest: price, reference: Number.isFinite(previous) ? previous : undefined, earlierCount: earlier.length }
+    }
+    return { ok: true, rate: price }
   } catch {
-    return null
+    return { ok: false, reason: "unavailable" }
   }
+}
+
+/**
+ * The latest cached BTC/USD rate, or null when there is none, it is older
+ * than MAX_ORDER_RATE_AGE_MS, it is outside the sane range, or it fails the
+ * jump check (checkOrderBtcUsdRate). Server code pricing an order uses
+ * orderBtcUsdRate (lib/pet-order-rate.ts), which also emails the admin when a
+ * jump refuses it.
+ */
+export async function latestOrderBtcUsdRate(db: any, now: number = Date.now()): Promise<number | null> {
+  const check = await checkOrderBtcUsdRate(db, now)
+  return check.ok ? check.rate : null
+}
+
+export type IncomingPriceCheck =
+  | { ok: true }
+  | { ok: false; reason: "non_finite" | "out_of_range" | "jump"; reference?: number; referenceCount?: number; change?: number }
+
+/**
+ * Whether the update-bitcoin-price cron may store a fetched price: finite,
+ * within the sane range, and within INGEST_MAX_JUMP (25%) of the median of
+ * the stored readings from the last INGEST_COMPARE_WINDOW_MS (sane ones
+ * only). With fewer than INGEST_MIN_MEDIAN_READINGS such readings it is
+ * compared with the newest of them; with none, it is stored.
+ */
+export function checkIncomingBtcUsdPrice(
+  price: unknown,
+  recent: Array<{ price: string | number; created_at: string }> | null | undefined,
+  now: number = Date.now()
+): IncomingPriceCheck {
+  if (typeof price !== "number" || !Number.isFinite(price)) return { ok: false, reason: "non_finite" }
+  if (!isSaneBtcUsdRate(price)) return { ok: false, reason: "out_of_range" }
+  const inWindow = (recent ?? [])
+    .map((r) => ({ price: toPrice(r.price), at: new Date(r.created_at).getTime() }))
+    .filter((r) => isSaneBtcUsdRate(r.price) && Number.isFinite(r.at) && now - r.at <= INGEST_COMPARE_WINDOW_MS)
+    .sort((x, y) => y.at - x.at)
+  if (!inWindow.length) return { ok: true }
+  const reference = inWindow.length >= INGEST_MIN_MEDIAN_READINGS ? median(inWindow.map((r) => r.price)) : inWindow[0].price
+  const change = relativeDifference(price, reference)
+  if (change > INGEST_MAX_JUMP) return { ok: false, reason: "jump", reference, referenceCount: inWindow.length, change }
+  return { ok: true }
 }

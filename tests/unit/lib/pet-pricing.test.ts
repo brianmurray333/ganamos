@@ -8,6 +8,11 @@ import {
   shippingUsdCentsFor,
   isSaneBtcUsdRate,
   latestOrderBtcUsdRate,
+  checkOrderBtcUsdRate,
+  checkIncomingBtcUsdPrice,
+  median,
+  ORDER_RATE_JUMP_WINDOW_MS,
+  INGEST_COMPARE_WINDOW_MS,
   MAX_ORDER_RATE_AGE_MS,
   MIN_REFERRAL_REWARD_SATS,
   MAX_REFERRAL_REWARD_SATS,
@@ -198,8 +203,12 @@ describe('latestOrderBtcUsdRate (bitcoin_prices, the cron-refreshed cache)', () 
   })
 
   it('a stale price: null', async () => {
-    expect(await rate([{ id: 'a', currency: 'USD', price: '90000', created_at: at(MAX_ORDER_RATE_AGE_MS + 1000) }])).toBeNull()
-    expect(await rate([{ id: 'a', currency: 'USD', price: '90000', created_at: at(MAX_ORDER_RATE_AGE_MS - 1000) }])).toBe(90000)
+    const earlier = [
+      { id: 'y', currency: 'USD', price: '90100', created_at: at(MAX_ORDER_RATE_AGE_MS + 31 * 60_000) },
+      { id: 'z', currency: 'USD', price: '89900', created_at: at(MAX_ORDER_RATE_AGE_MS + 61 * 60_000) },
+    ]
+    expect(await rate([{ id: 'a', currency: 'USD', price: '90000', created_at: at(MAX_ORDER_RATE_AGE_MS + 1000) }, ...earlier])).toBeNull()
+    expect(await rate([{ id: 'a', currency: 'USD', price: '90000', created_at: at(MAX_ORDER_RATE_AGE_MS - 1000) }, ...earlier])).toBe(90000)
   })
 
   it('an implausible price: null (never a fallback)', async () => {
@@ -211,5 +220,187 @@ describe('latestOrderBtcUsdRate (bitcoin_prices, the cron-refreshed cache)', () 
   it('a query error: null', async () => {
     const db = { from: () => ({ select: () => ({ eq: () => ({ order: () => ({ limit: async () => ({ data: null, error: { message: 'down' } }) }) }) }) }) }
     expect(await latestOrderBtcUsdRate(db, NOW)).toBeNull()
+  })
+})
+
+describe('price feed sanity: the jump check at pricing time', () => {
+  const NOW = Date.parse('2026-12-25T12:00:00Z')
+  const MIN = 60_000
+  const at = (msAgo: number) => new Date(NOW - msAgo).toISOString()
+  // Newest first, every 30 minutes, the newest 5 minutes ago
+  const series = (newest: number, earlier: number[]) => [
+    { id: 'n', currency: 'USD', price: String(newest), created_at: at(5 * MIN) },
+    ...earlier.map((p, i) => ({ id: `e${i}`, currency: 'USD', price: String(p), created_at: at(5 * MIN + (i + 1) * 30 * MIN) })),
+  ]
+  const check = (rows: any[]) => checkOrderBtcUsdRate(createFakeSupabase({ bitcoin_prices: rows }).adminClient, NOW)
+  const rate = (rows: any[]) => latestOrderBtcUsdRate(createFakeSupabase({ bitcoin_prices: rows }).adminClient, NOW)
+  // Median 50,000
+  const EARLIER = [49_800, 50_000, 50_200, 49_900, 50_100, 50_000]
+
+  it('median', () => {
+    expect(median([3, 1, 2])).toBe(2)
+    expect(median([4, 1, 2, 3])).toBe(2.5)
+  })
+
+  it('a normal reading passes', async () => {
+    expect(await rate(series(49_971, EARLIER))).toBe(49_971)
+  })
+
+  it('+9% from the median passes', async () => {
+    expect(await rate(series(54_500, EARLIER))).toBe(54_500)
+  })
+
+  it('+11% and -11% from the median are refused (a jump)', async () => {
+    for (const p of [55_500, 44_500]) {
+      expect(await rate(series(p, EARLIER))).toBeNull()
+      const c = await check(series(p, EARLIER))
+      expect(c).toMatchObject({ ok: false, reason: 'jump', newest: p, reference: 50_000, earlierCount: EARLIER.length })
+    }
+  })
+
+  it('uses the median, so one bad earlier reading does not refuse a good one', async () => {
+    expect(await rate(series(50_000, [50_000, 49_900, 90_000, 50_100]))).toBe(50_000)
+  })
+
+  it('only readings from the 6 hours before the newest count', async () => {
+    const rows = [
+      { id: 'n', currency: 'USD', price: '60000', created_at: at(5 * MIN) },
+      // Inside the window: they agree with the newest
+      { id: 'a', currency: 'USD', price: '59800', created_at: at(35 * MIN) },
+      { id: 'b', currency: 'USD', price: '60200', created_at: at(65 * MIN) },
+      // Outside the window: far off, but ignored
+      ...[1, 2, 3, 4, 5].map((i) => ({ id: `o${i}`, currency: 'USD', price: '40000', created_at: at(5 * MIN + ORDER_RATE_JUMP_WINDOW_MS + i * MIN) })),
+    ]
+    expect(await rate(rows)).toBe(60_000)
+  })
+
+  it('too few readings: the last two must agree within 10%', async () => {
+    // One earlier reading in the window
+    expect(await rate(series(50_000, [47_000]))).toBe(50_000)
+    expect(await rate(series(56_000, [50_000]))).toBeNull()
+    expect(await check(series(56_000, [50_000]))).toMatchObject({ ok: false, reason: 'jump', reference: 50_000, earlierCount: 1 })
+    // None in the window: the one before it, however old
+    const old = [{ id: 'n', currency: 'USD', price: '50000', created_at: at(5 * MIN) }, { id: 'o', currency: 'USD', price: '49000', created_at: at(ORDER_RATE_JUMP_WINDOW_MS + 60 * MIN) }]
+    expect(await rate(old)).toBe(50_000)
+    old[1].price = '40000'
+    expect(await rate(old)).toBeNull()
+  })
+
+  it('only one reading in all: refused', async () => {
+    expect(await check(series(50_000, []))).toMatchObject({ ok: false, reason: 'unconfirmed' })
+    expect(await rate(series(50_000, []))).toBeNull()
+  })
+
+  it('a stale newest reading is refused, even when it agrees', async () => {
+    const rows = series(50_000, EARLIER)
+    rows[0].created_at = at(MAX_ORDER_RATE_AGE_MS + 1000)
+    expect(await check(rows)).toMatchObject({ ok: false, reason: 'stale' })
+  })
+
+  it('a newest reading out of range is refused before the jump check', async () => {
+    expect(await check(series(5_000, EARLIER))).toMatchObject({ ok: false, reason: 'implausible' })
+  })
+
+  it('a genuine move self-heals as the median catches up', async () => {
+    // The price moved 20% and stayed: refused while most of the window is at the old price
+    expect(await rate(series(60_000, [60_000, 60_000, 50_000, 50_000, 50_000, 50_000]))).toBeNull()
+    // Once most of the window is at the new price, the median is the new price
+    expect(await rate(series(60_000, [60_000, 60_000, 60_000, 60_000, 50_000, 50_000]))).toBe(60_000)
+  })
+})
+
+describe('price feed sanity: the cron ingestion check', () => {
+  const NOW = Date.parse('2026-12-25T12:00:00Z')
+  const MIN = 60_000
+  const prev = (price: number | string, msAgo = 30 * MIN) => [{ price, created_at: new Date(NOW - msAgo).toISOString() }]
+  // Stored readings, newest first, every 30 minutes before `at`
+  const readings = (prices: number[], at = NOW) => prices.map((p, i) => ({ price: String(p), created_at: new Date(at - (i + 1) * 30 * MIN).toISOString() }))
+
+  it('a normal price passes; the first price passes', () => {
+    expect(checkIncomingBtcUsdPrice(50_500, prev('50000.00'), NOW)).toEqual({ ok: true })
+    expect(checkIncomingBtcUsdPrice(50_500, readings([50_000, 50_000, 50_000, 50_000]), NOW)).toEqual({ ok: true })
+    expect(checkIncomingBtcUsdPrice(50_500, null, NOW)).toEqual({ ok: true })
+    expect(checkIncomingBtcUsdPrice(50_500, [], NOW)).toEqual({ ok: true })
+  })
+
+  it('a 30% jump either way from the median is rejected; 20% passes', () => {
+    const r = readings([50_000, 49_900, 50_100, 50_000])
+    expect(checkIncomingBtcUsdPrice(65_000, r, NOW)).toMatchObject({ ok: false, reason: 'jump', reference: 50_000, referenceCount: 4 })
+    expect(checkIncomingBtcUsdPrice(35_000, r, NOW)).toMatchObject({ ok: false, reason: 'jump' })
+    expect(checkIncomingBtcUsdPrice(60_000, r, NOW)).toEqual({ ok: true })
+  })
+
+  it('one accepted outlier cannot become the baseline', () => {
+    // A simulated feed: each accepted price is stored, newest first
+    let stored = readings([50_000, 50_000, 50_000, 50_000, 50_000, 50_000])
+    let t = NOW
+    const feed = (price: number) => {
+      const c = checkIncomingBtcUsdPrice(price, stored, t)
+      if (c.ok) stored = [{ price: String(price), created_at: new Date(t).toISOString() }, ...stored]
+      t += 30 * MIN
+      return c.ok
+    }
+    expect(feed(38_000)).toBe(true) // 24% below: accepted
+    expect(feed(50_000)).toBe(true) // the correct price is not blocked (31.6% above the outlier)
+    expect(feed(38_000)).toBe(true) // still 24% from the median of 50k
+    expect(feed(50_000)).toBe(true)
+    expect(feed(36_000)).toBe(false) // 28% below the median: the outliers did not drag it down
+    expect(feed(50_500)).toBe(true)
+  })
+
+  it('a sustained genuine move of more than 25% is accepted once the window has no readings', () => {
+    let stored = readings([50_000, 50_000, 50_000, 50_000, 50_000, 50_000])
+    let t = NOW
+    let accepted = false
+    let tries = 0
+    while (!accepted && tries < 20) {
+      const c = checkIncomingBtcUsdPrice(70_000, stored, t)
+      if (c.ok) { accepted = true; stored = [{ price: '70000', created_at: new Date(t).toISOString() }, ...stored] }
+      t += 30 * MIN
+      tries++
+    }
+    expect(accepted).toBe(true)
+    // About 6 hours after the last stored reading
+    expect(tries).toBeGreaterThan(10)
+    expect(tries).toBeLessThanOrEqual(13)
+    // And the next one compares with the new price
+    expect(checkIncomingBtcUsdPrice(70_500, stored, t)).toEqual({ ok: true })
+  })
+
+  it('a move of up to 25% is accepted at once, and the median follows it', () => {
+    let stored = readings([50_000, 50_000, 50_000])
+    let t = NOW
+    for (let i = 0; i < 8; i++) {
+      expect(checkIncomingBtcUsdPrice(60_000, stored, t)).toEqual({ ok: true })
+      stored = [{ price: '60000', created_at: new Date(t).toISOString() }, ...stored]
+      t += 30 * MIN
+    }
+    // The median is now 60k: 72k (+20%) passes, though it is 44% above the old price
+    expect(checkIncomingBtcUsdPrice(72_000, stored, t)).toEqual({ ok: true })
+  })
+
+  it('fewer than 3 readings in the window: compared with the newest of them', () => {
+    const two = [{ price: '40000', created_at: new Date(NOW - 30 * MIN).toISOString() }, { price: '50000', created_at: new Date(NOW - 60 * MIN).toISOString() }]
+    expect(checkIncomingBtcUsdPrice(52_000, two, NOW)).toMatchObject({ ok: false, reason: 'jump', reference: 40_000, referenceCount: 2 })
+    expect(checkIncomingBtcUsdPrice(45_000, two, NOW)).toEqual({ ok: true })
+    // Readings outside the window or out of range don't count towards the median
+    const mixed = [...two, { price: '5', created_at: new Date(NOW - 90 * MIN).toISOString() }, { price: '50000', created_at: new Date(NOW - INGEST_COMPARE_WINDOW_MS - MIN).toISOString() }]
+    expect(checkIncomingBtcUsdPrice(52_000, mixed, NOW)).toMatchObject({ ok: false, reference: 40_000, referenceCount: 2 })
+  })
+
+  it('non-finite values are rejected', () => {
+    for (const p of [NaN, Infinity, -Infinity, '50000', null, undefined]) {
+      expect(checkIncomingBtcUsdPrice(p, prev(50_000), NOW)).toMatchObject({ ok: false, reason: 'non_finite' })
+    }
+  })
+
+  it('out-of-range values are rejected', () => {
+    for (const p of [0, -1000, 9_999, 500_001, 5_000_000]) {
+      expect(checkIncomingBtcUsdPrice(p, null, NOW)).toMatchObject({ ok: false, reason: 'out_of_range' })
+    }
+  })
+
+  it('no reading in the compare window: stored (the feed can recover)', () => {
+    expect(checkIncomingBtcUsdPrice(65_000, prev(50_000, INGEST_COMPARE_WINDOW_MS + 60_000), NOW)).toEqual({ ok: true })
   })
 })

@@ -463,10 +463,10 @@ describe('Bitcoin Price Cron Endpoint Integration Tests', () => {
       expect(data.price).toBe(highPrice)
     })
 
-    it('should handle very low Bitcoin prices correctly', async () => {
+    it('should reject (not store) a price below the sane range', async () => {
       const mockRequest = createMockRequestWithAuth('test-cron-secret-12345')
       const lowPrice = 0.01
-      
+
       mockDIAApiSuccess(lowPrice)
       mockDatabaseInsertSuccess(mockSupabaseClient, {
         id: 'test-id',
@@ -480,8 +480,35 @@ describe('Bitcoin Price Cron Endpoint Integration Tests', () => {
       const response = await GET(mockRequest)
       const data = await response.json()
 
-      expect(response.status).toBe(200)
-      expect(data.price).toBe(lowPrice)
+      expect(response.status).toBe(502)
+      expect(data.reason).toBe('out_of_range')
+    })
+
+    it('should not store a price more than 25% from the median of recent readings', async () => {
+      const mockRequest = createMockRequestWithAuth('test-cron-secret-12345')
+      mockDIAApiSuccess(65000)
+      const insert = vi.fn()
+      const chain: any = {
+        select: vi.fn(() => chain),
+        eq: vi.fn(() => chain),
+        gte: vi.fn(() => chain),
+        order: vi.fn(() => chain),
+        limit: vi.fn(async () => ({
+          data: [10, 40, 70].map((m) => ({ price: '50000.00', created_at: new Date(Date.now() - m * 60_000).toISOString() })),
+          error: null,
+        })),
+        insert,
+      }
+      mockSupabaseClient.from.mockReturnValue(chain)
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      const response = await GET(mockRequest)
+      const data = await response.json()
+
+      expect(response.status).toBe(502)
+      expect(data.reason).toBe('jump')
+      expect(insert).not.toHaveBeenCalled()
+      expect(errorSpy.mock.calls.some((c) => String(c[0]).includes('ALERT'))).toBe(true)
     })
 
     it('should reject zero price values', async () => {
@@ -495,13 +522,8 @@ describe('Bitcoin Price Cron Endpoint Integration Tests', () => {
       expect(data.details).toContain('Invalid price data received: 0')
     })
 
-    // REAL BUG? (low severity) app/api/cron/update-bitcoin-price/route.ts only checks
-    // `!btcPrice || typeof btcPrice !== 'number'`, so a negative price from the upstream API
-    // is stored in bitcoin_prices (used for USD display in emails, /api/bitcoin-price,
-    // device config and pet order records). The DB insert is mocked to succeed so this
-    // fails on the missing validation, not on the mock. Remove `.fails` once prices <= 0
-    // are rejected.
-    it.fails('should reject negative price values', async () => {
+    // A negative price is outside the sane range: rejected by the price feed sanity check
+    it('should reject negative price values', async () => {
       const mockRequest = createMockRequestWithAuth('test-cron-secret-12345')
       mockDIAApiInvalidData(-1000)
       mockDatabaseInsertSuccess(mockSupabaseClient, {
@@ -516,8 +538,8 @@ describe('Bitcoin Price Cron Endpoint Integration Tests', () => {
       const response = await GET(mockRequest)
       const data = await response.json()
 
-      expect(response.status).toBe(500)
-      expect(data.details).toContain('Invalid price data received')
+      expect(response.status).toBe(502)
+      expect(data.reason).toBe('out_of_range')
     })
 
     it('should maintain decimal precision for financial calculations', async () => {

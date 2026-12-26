@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { GET } from '@/app/api/cron/update-bitcoin-price/route'
 import { getPool } from '../setup-db'
 import { NextRequest } from 'next/server'
@@ -164,6 +164,8 @@ async function cleanupBitcoinPrices() {
       `DELETE FROM bitcoin_prices 
        WHERE created_at > NOW() - INTERVAL '1 minute'`
     )
+    // Baseline readings seeded by these tests
+    await client.query(`DELETE FROM bitcoin_prices WHERE source = $1`, [BASELINE_SOURCE])
     // Also clean up old seeded test data (more than 1 day old with test source)
     await client.query(
       `DELETE FROM bitcoin_prices 
@@ -199,6 +201,64 @@ async function seedOldBitcoinPrices(count: number = 3) {
 }
 
 /**
+ * The cron compares a new price with the readings stored in the last 6 hours
+ * (price feed sanity check). Readings already in that window (e.g. from
+ * supabase/seed.sql) would be the baseline for these tests, so they are set
+ * aside for this file and put back afterwards.
+ */
+const BASELINE_SOURCE = 'integration-test-baseline'
+let stashedWindowRows: any[] = []
+
+async function stashWindowReadings() {
+  const pool = getPool()
+  const client = await pool.connect()
+  try {
+    const result = await client.query(
+      `DELETE FROM bitcoin_prices WHERE created_at > NOW() - INTERVAL '7 hours' RETURNING *`
+    )
+    stashedWindowRows = result.rows
+  } finally {
+    client.release()
+  }
+}
+
+async function restoreWindowReadings() {
+  const pool = getPool()
+  const client = await pool.connect()
+  try {
+    for (const r of stashedWindowRows) {
+      await client.query(
+        `INSERT INTO bitcoin_prices (id, price, currency, source, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`,
+        [r.id, r.price, r.currency, r.source, r.created_at, r.updated_at]
+      )
+    }
+    stashedWindowRows = []
+  } finally {
+    client.release()
+  }
+}
+
+/**
+ * Seed stored readings in the compare window: one every 30 minutes before now
+ */
+async function seedBaselineReadings(prices: number[]) {
+  const pool = getPool()
+  const client = await pool.connect()
+  try {
+    for (let i = 0; i < prices.length; i++) {
+      await client.query(
+        `INSERT INTO bitcoin_prices (price, currency, source, created_at, updated_at)
+         VALUES ($1, 'USD', $2, NOW() - make_interval(mins => $3), NOW() - make_interval(mins => $3))`,
+        [prices[i], BASELINE_SOURCE, (i + 1) * 30]
+      )
+    }
+  } finally {
+    client.release()
+  }
+}
+
+/**
  * Helper to count total bitcoin prices in database
  */
 async function countAllBitcoinPrices() {
@@ -214,6 +274,15 @@ async function countAllBitcoinPrices() {
 
 describe('Integration: /api/cron/update-bitcoin-price', () => {
   let savedCronSecret: string | undefined
+
+  beforeAll(async () => {
+    await stashWindowReadings()
+  })
+
+  afterAll(async () => {
+    await cleanupBitcoinPrices()
+    await restoreWindowReadings()
+  })
 
   beforeEach(async () => {
     // Only `Authorization: Bearer ${CRON_SECRET}` authorizes (lib/cron-auth.ts)
@@ -581,42 +650,56 @@ describe('Integration: /api/cron/update-bitcoin-price', () => {
   })
 
   describe('Edge Cases', () => {
-    it('should handle very large price values', async () => {
-      const largePrice = 999999999.99
-      mockDIAApiSuccess(largePrice)
+    it('should reject (not store) a price above the sane range', async () => {
+      const before = await countAllBitcoinPrices()
+      mockDIAApiSuccess(999999999.99)
       const request = createMockRequestWithAuth()
 
       const response = await GET(request)
+      const data = await response.json()
 
-      expect(response.status).toBe(200)
-      const latestPrice = await getLatestBitcoinPrice()
-      expect(latestPrice.price).toBe(largePrice)
+      expect(response.status).toBe(502)
+      expect(data.reason).toBe('out_of_range')
+      expect(await countAllBitcoinPrices()).toBe(before)
     })
 
-    it('should handle very small price values', async () => {
-      const smallPrice = 0.000001
-      mockDIAApiSuccess(smallPrice)
+    it('should reject (not store) a price below the sane range', async () => {
+      const before = await countAllBitcoinPrices()
+      mockDIAApiSuccess(0.000001)
       const request = createMockRequestWithAuth()
 
       const response = await GET(request)
+      const data = await response.json()
 
-      expect(response.status).toBe(200)
-      const latestPrice = await getLatestBitcoinPrice()
-      expect(latestPrice.price).toBe(smallPrice)
+      expect(response.status).toBe(502)
+      expect(data.reason).toBe('out_of_range')
+      expect(await countAllBitcoinPrices()).toBe(before)
     })
 
-    it('should handle typical bitcoin price range', async () => {
-      const typicalPrices = [30000, 45000, 60000, 75000]
+    it('should store typical prices within 25% of the recent median, and reject a >25% jump from it', async () => {
+      // Readings from the last few hours: the median is 50,000
+      await seedBaselineReadings([50000, 49800, 50200, 50000])
       const request = createMockRequestWithAuth()
 
-      for (const price of typicalPrices) {
+      // Within 25% of the median (which stays near 50,000 as these are stored)
+      for (const price of [45000, 55000, 60000]) {
         mockDIAApiSuccess(price)
         const response = await GET(request)
         expect(response.status).toBe(200)
-        
+
         const latestPrice = await getLatestBitcoinPrice()
         expect(latestPrice.price).toBe(price)
       }
+
+      // 75,000 is 50% above the median: rejected, nothing stored
+      const before = await countAllBitcoinPrices()
+      mockDIAApiSuccess(75000)
+      const response = await GET(request)
+      const data = await response.json()
+      expect(response.status).toBe(502)
+      expect(data.reason).toBe('jump')
+      expect(await countAllBitcoinPrices()).toBe(before)
+      expect((await getLatestBitcoinPrice()).price).toBe(60000)
     })
   })
 
