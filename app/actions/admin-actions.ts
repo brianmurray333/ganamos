@@ -4,7 +4,7 @@ import { createServerSupabaseClient } from "@/lib/supabase"
 import { cookies } from "next/headers"
 import { getReferralAdminData, notifyPetOrderRefund, resolveHeldReferralReward } from "@/lib/referral-admin"
 import { resendPetOrderShippedEmail, shipPetOrder, type ShipResult } from "@/lib/pet-order-shipping"
-import { refundPetCardOrder, type AdminRefundResult } from "@/lib/pet-card-refund"
+import { cardPaymentRefundState, refundPetCardOrder, type AdminRefundResult } from "@/lib/pet-card-refund"
 import { getStripe } from "@/lib/stripe"
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL
@@ -77,6 +77,29 @@ export async function updateOrderStatus(orderId: string, status: string) {
   }
 
   try {
+    // Reopening a cancelled card order: refuse if its payment has any refund,
+    // including one sent to Stripe whose webhook hasn't arrived (an admin
+    // refund cancels the order first), so it can't then be shipped
+    if (status !== "cancelled") {
+      const { data: existing, error: readError } = await supabase
+        .from("pet_orders")
+        .select("id, order_status, payment_method, stripe_payment_intent_id, refunded_usd_cents")
+        .eq("id", orderId)
+        .maybeSingle()
+      if (readError) return { success: false, error: readError.message }
+      if (!existing) return { success: false, error: "Order not found" }
+      if (existing.payment_method === "card" && existing.order_status === "cancelled") {
+        if ((Number(existing.refunded_usd_cents) || 0) > 0) {
+          return { success: false, error: "This card payment was refunded, so the order can't be reopened." }
+        }
+        const state = await cardPaymentRefundState(getStripe(), existing.stripe_payment_intent_id)
+        if (!state.ok) return { success: false, error: state.error }
+        if (state.refunded) {
+          return { success: false, error: "This card payment has a refund in Stripe, so the order can't be reopened." }
+        }
+      }
+    }
+
     const updates = { order_status: status }
 
     let query = supabase

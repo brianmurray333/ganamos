@@ -111,6 +111,9 @@ export default function AdminOrdersPage() {
   const [pendingRefunds, setPendingRefunds] = useState<Record<string, number>>({})
 
   const usd = (cents: unknown) => `$${((Number(cents) || 0) / 100).toFixed(2)}`
+  // A refund is pending until the webhook records more refunded than before
+  const isRefundPending = (o: Order) =>
+    o.id in pendingRefunds && (Number(o.refunded_usd_cents) || 0) <= pendingRefunds[o.id]
 
   const fetchOrders = async () => {
     setIsLoading(true)
@@ -134,6 +137,7 @@ export default function AdminOrdersPage() {
   }, [])
 
   const openShipDialog = (order: Order) => {
+    if (isRefundPending(order)) return
     setShipOrder(order)
     setTrackingInput(order.tracking_number || "")
     setCarrierInput(order.tracking_carrier || DEFAULT_SHIPPING_CARRIER)
@@ -195,6 +199,8 @@ export default function AdminOrdersPage() {
         await fetchOrders()
       } else {
         toast.error(result.error || "Refund failed")
+        // The order may have been cancelled for the refund: show its current state
+        await fetchOrders()
       }
     } catch {
       toast.error("Error refunding the order")
@@ -204,6 +210,10 @@ export default function AdminOrdersPage() {
   }
 
   const handleStatusChange = async (order: Order, newStatus: OrderStatus) => {
+    if (isRefundPending(order)) {
+      toast.error("A refund is pending for this order. Wait for Stripe to confirm it.")
+      return
+    }
     if (PAID_ONLY_STATUSES.includes(newStatus) && order.payment_status !== "paid") {
       toast.error("Only paid orders can be marked shipped or delivered")
       return
@@ -249,9 +259,6 @@ export default function AdminOrdersPage() {
   const totalRevenue = revenue.sats
   const cardRevenueCents = revenue.cardUsdCents
   const toShipCount = paidOrders.filter(countsAsPaidOrder).filter(o => ["pending", "confirmed", "processing"].includes(o.order_status)).length
-  // A refund is pending until the webhook records more refunded than before
-  const isRefundPending = (o: Order) =>
-    o.id in pendingRefunds && (Number(o.refunded_usd_cents) || 0) <= pendingRefunds[o.id]
 
   return (
     <div className="space-y-6">
@@ -459,7 +466,7 @@ export default function AdminOrdersPage() {
                           <Select
                             value={order.order_status}
                             onValueChange={(value) => handleStatusChange(order, value as OrderStatus)}
-                            disabled={updatingOrderId === order.id}
+                            disabled={updatingOrderId === order.id || refundPending}
                           >
                             <SelectTrigger className="w-32 h-8 text-xs bg-gray-800 border-gray-700">
                               <SelectValue />
@@ -484,7 +491,7 @@ export default function AdminOrdersPage() {
                                 variant="outline"
                                 className="h-8 w-32 justify-start gap-1.5 text-xs"
                                 onClick={() => openShipDialog(order)}
-                                disabled={updatingOrderId === order.id}
+                                disabled={updatingOrderId === order.id || refundPending}
                               >
                                 <Truck className="w-3.5 h-3.5" />
                                 {order.order_status === "shipped" ? "Edit tracking" : "Mark shipped"}

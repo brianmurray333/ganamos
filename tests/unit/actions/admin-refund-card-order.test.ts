@@ -11,6 +11,7 @@ const h = vi.hoisted(() => {
   process.env.ADMIN_EMAIL = 'admin@example.com'
   return {
     create: null as any,
+    list: null as any,
     stripeOn: true,
     rateAllowed: true,
   }
@@ -21,10 +22,15 @@ vi.mock('next/headers', () => ({
   headers: vi.fn(() => new Map()),
 }))
 
+vi.mock('resend', () => ({
+  Resend: vi.fn().mockImplementation(() => ({ emails: { send: vi.fn(async () => ({ data: { id: 'email-1' }, error: null })) } })),
+}))
+
 vi.mock('@/lib/stripe', () => {
   h.create = vi.fn()
+  h.list = vi.fn()
   return {
-    getStripe: vi.fn(() => (h.stripeOn ? { refunds: { create: h.create } } : null)),
+    getStripe: vi.fn(() => (h.stripeOn ? { refunds: { create: h.create }, charges: { list: h.list } } : null)),
     stripePaymentDashboardUrl: vi.fn(() => null),
     stripeConfigured: vi.fn(() => true),
   }
@@ -34,9 +40,10 @@ vi.mock('@/lib/rate-limiter', () => ({
   checkRateLimit: vi.fn(() => ({ allowed: h.rateAllowed, remaining: 0, resetTime: 0, totalRequests: 0 })),
 }))
 
-import { refundCardOrder } from '@/app/actions/admin-actions'
+import { markOrderShipped, refundCardOrder, updateOrderStatus } from '@/app/actions/admin-actions'
 import {
   refundIdempotencyKey,
+  stripeErrorMeansNoRefund,
   stripeRefundErrorMessage,
   STRIPE_REFUND_PERMISSION_MESSAGE,
 } from '@/lib/pet-card-refund'
@@ -50,6 +57,8 @@ const ID = {
   unpaid: '55555555-5555-4555-8555-555555555555',
   noPi: '66666666-6666-4666-8666-666666666666',
   disputed: '77777777-7777-4777-8777-777777777777',
+  shipped: '88888888-8888-4888-8888-888888888888',
+  cancelledLn: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   missing: '99999999-9999-4999-8999-999999999999',
 }
 
@@ -77,6 +86,8 @@ beforeEach(() => {
   h.rateAllowed = true
   h.create.mockReset()
   h.create.mockImplementation(async () => ({ id: 're_1', status: 'succeeded' }))
+  h.list.mockReset()
+  h.list.mockImplementation(async () => ({ data: [{ id: 'ch_1', refunded: false, amount_refunded: 0 }] }))
   fake = createFakeSupabase({
     pet_orders: [
       order(ID.paid),
@@ -86,6 +97,8 @@ beforeEach(() => {
       order(ID.unpaid, { payment_status: 'pending', amount_paid_usd_cents: null, stripe_payment_intent_id: null }),
       order(ID.noPi, { stripe_payment_intent_id: null }),
       order(ID.disputed, { dispute_status: 'needs_response' }),
+      order(ID.shipped, { order_status: 'shipped', shipped_at: '2026-12-20T00:00:00Z', shipped_email_sent_at: '2026-12-20T00:00:01Z' }),
+      order(ID.cancelledLn, { payment_method: 'lightning', order_status: 'cancelled', stripe_payment_intent_id: null, amount_paid_usd_cents: null }),
     ],
   }).install()
   fake.user = { id: 'admin-user', email: 'admin@example.com' }
@@ -141,11 +154,87 @@ describe('refundCardOrder: the refund', () => {
     expect(params.payment_intent).toBe('pi_11111111')
   })
 
-  it('does not write to the order (the charge.refunded webhook records the refund)', async () => {
-    const before = JSON.stringify(fake.row('pet_orders', ID.paid))
-    await refundCardOrder(ID.paid)
-    expect(JSON.stringify(fake.row('pet_orders', ID.paid))).toBe(before)
+  it('cancels an unshipped order before calling Stripe, and leaves the refund fields to the webhook', async () => {
+    let statusAtStripeCall: string | undefined
+    h.create.mockImplementation(async () => {
+      statusAtStripeCall = fake.row('pet_orders', ID.paid)!.order_status
+      return { id: 're_1', status: 'succeeded' }
+    })
+    expect(await refundCardOrder(ID.paid)).toMatchObject({ success: true })
+    expect(statusAtStripeCall).toBe('cancelled')
+    const row = fake.row('pet_orders', ID.paid)!
+    expect(row).toMatchObject({ order_status: 'cancelled', refunded_usd_cents: null, refunded_at: null, payment_status: 'paid' })
+    const writes = fake.log.filter(op => op.op !== 'select')
+    expect(writes).toHaveLength(1)
+    expect(writes[0].payload).toEqual({ order_status: 'cancelled' })
+  })
+
+  it('refunds a shipped order without changing it', async () => {
+    expect(await refundCardOrder(ID.shipped)).toMatchObject({ success: true, amountCents: 5600 })
+    expect(fake.row('pet_orders', ID.shipped)!.order_status).toBe('shipped')
     expect(fake.log.filter(op => op.op !== 'select')).toEqual([])
+  })
+
+  it('after a refund, before its webhook: Mark shipped is refused (no shipping email, no reward)', async () => {
+    await refundCardOrder(ID.paid)
+    const r = await markOrderShipped(ID.paid, '9400 1000', 'USPS')
+    expect(r).toMatchObject({ success: false })
+    expect((r as any).error).toContain('cancelled')
+    expect(fake.row('pet_orders', ID.paid)!.order_status).toBe('cancelled')
+    expect(fake.row('pet_orders', ID.paid)!.shipped_at).toBeFalsy()
+  })
+
+  it('after a refund, before its webhook: reopening the order is refused (Stripe shows the refund)', async () => {
+    await refundCardOrder(ID.paid)
+    h.list.mockImplementation(async () => ({ data: [{ id: 'ch_1', refunded: true, amount_refunded: 5600 }] }))
+    const r = await updateOrderStatus(ID.paid, 'confirmed')
+    expect(r).toEqual({ success: false, error: 'This card payment has a refund in Stripe, so the order can\'t be reopened.' })
+    expect(h.list).toHaveBeenCalledWith({ payment_intent: 'pi_11111111', limit: 10 })
+    expect(fake.row('pet_orders', ID.paid)!.order_status).toBe('cancelled')
+  })
+
+  it('if shipping wins the race, the claim fails and Stripe is never called', async () => {
+    let first = true
+    fake.beforeOp = (op) => {
+      if (first && op.op === 'update' && op.table === 'pet_orders') {
+        first = false
+        fake.row('pet_orders', ID.paid)!.order_status = 'shipped'
+      }
+    }
+    const r = await refundCardOrder(ID.paid)
+    expect(r).toMatchObject({ success: false })
+    expect((r as any).error).toContain('order changed')
+    expect(h.create).not.toHaveBeenCalled()
+    expect(fake.row('pet_orders', ID.paid)!.order_status).toBe('shipped')
+  })
+
+  it('a concurrent second request for the same order is refused by the claim', async () => {
+    const [a, b] = await Promise.all([refundCardOrder(ID.paid), refundCardOrder(ID.paid)])
+    expect([a.success, b.success].sort()).toEqual([false, true])
+    expect(h.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('puts the order back when Stripe definitely made no refund (permission error)', async () => {
+    h.create.mockImplementation(async () => {
+      throw Object.assign(new Error('no permission'), { type: 'StripePermissionError', statusCode: 403 })
+    })
+    expect(await refundCardOrder(ID.paid)).toEqual({ success: false, error: STRIPE_REFUND_PERMISSION_MESSAGE })
+    expect(fake.row('pet_orders', ID.paid)!.order_status).toBe('confirmed')
+  })
+
+  it('puts the order back when the refund comes back failed', async () => {
+    h.create.mockImplementation(async () => ({ id: 're_2', status: 'failed' }))
+    await refundCardOrder(ID.paid)
+    expect(fake.row('pet_orders', ID.paid)!.order_status).toBe('confirmed')
+  })
+
+  it('keeps the order cancelled when the outcome is unknown (network error)', async () => {
+    h.create.mockImplementation(async () => {
+      throw Object.assign(new Error('socket hang up'), { type: 'StripeConnectionError' })
+    })
+    const r = await refundCardOrder(ID.paid)
+    expect((r as any).error).toContain('left cancelled')
+    expect(fake.row('pet_orders', ID.paid)!.order_status).toBe('cancelled')
   })
 
   it('a double click sends the same idempotency key, so Stripe returns the same refund', async () => {
@@ -210,6 +299,63 @@ describe('refundCardOrder: the refund', () => {
     const r = await refundCardOrder(ID.paid)
     expect(r).toEqual({ success: false, error: STRIPE_REFUND_PERMISSION_MESSAGE })
     expect(JSON.stringify(r)).not.toContain('rk_live')
+  })
+})
+
+describe('updateOrderStatus: reopening a cancelled card order', () => {
+  beforeEach(() => {
+    fake.row('pet_orders', ID.paid)!.order_status = 'cancelled'
+  })
+
+  it('is allowed when Stripe shows no refund', async () => {
+    expect(await updateOrderStatus(ID.paid, 'confirmed')).toEqual({ success: true })
+    expect(fake.row('pet_orders', ID.paid)!.order_status).toBe('confirmed')
+  })
+
+  it('is refused when the webhook already recorded a refund (no Stripe call)', async () => {
+    const r = await updateOrderStatus(ID.refunded, 'processing')
+    expect((r as any).error).toContain('was refunded')
+    expect(h.list).not.toHaveBeenCalled()
+    expect(fake.row('pet_orders', ID.refunded)!.order_status).toBe('cancelled')
+  })
+
+  it('is refused (fails closed) when Stripe can\'t be checked', async () => {
+    h.list.mockImplementation(async () => { throw Object.assign(new Error('down'), { type: 'StripeConnectionError' }) })
+    const r = await updateOrderStatus(ID.paid, 'confirmed')
+    expect((r as any).error).toContain("Couldn't check")
+    expect(fake.row('pet_orders', ID.paid)!.order_status).toBe('cancelled')
+  })
+
+  it('is refused when Stripe is not configured', async () => {
+    h.stripeOn = false
+    expect((await updateOrderStatus(ID.paid, 'confirmed') as any).error).toContain("Stripe isn't configured")
+  })
+
+  it('does not touch Lightning orders or other status changes', async () => {
+    expect(await updateOrderStatus(ID.cancelledLn, 'confirmed')).toEqual({ success: true })
+    expect(await updateOrderStatus(ID.partial, 'processing')).toEqual({ success: true })
+    expect(h.list).not.toHaveBeenCalled()
+  })
+
+  it('still requires the admin', async () => {
+    fake.user = { id: 'someone', email: 'someone@example.com' }
+    expect(await updateOrderStatus(ID.paid, 'confirmed')).toEqual({ success: false, error: 'Unauthorized' })
+  })
+})
+
+describe('stripeErrorMeansNoRefund', () => {
+  it.each([
+    [{ type: 'StripePermissionError', statusCode: 403 }, true],
+    [{ type: 'StripeAuthenticationError', statusCode: 401 }, true],
+    [{ type: 'StripeInvalidRequestError', code: 'charge_disputed' }, true],
+    [{ type: 'StripeInvalidRequestError', code: 'charge_already_refunded' }, false],
+    [{ type: 'StripeIdempotencyError' }, false],
+    [{ type: 'StripeConnectionError' }, false],
+    [{ type: 'StripeAPIError', statusCode: 500 }, false],
+    [{ type: 'StripeRateLimitError', statusCode: 429 }, false],
+    [null, false],
+  ])('%o -> %s', (err, expected) => {
+    expect(stripeErrorMeansNoRefund(err)).toBe(expected)
   })
 })
 
