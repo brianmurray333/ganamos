@@ -9,6 +9,7 @@ import QRCode from "@/components/qr-code"
 import {
   getOrderByNumber,
   checkOrderPaymentStatus,
+  checkPetCardPayment,
   renewPetOrderInvoice,
   type FullOrderView,
   type PublicOrderView,
@@ -16,6 +17,11 @@ import {
 import { GANAMOS_SIGNUP_FOR_PET_URL, IN_STOCK_TEXT, SUPPORT_EMAIL, formatUsdCents } from "@/lib/pet-order-constants"
 
 const POLL_INTERVAL_MS = 4000
+// A card payment is usually confirmed within seconds (Stripe's webhook); check
+// often for the first minutes, then slowly
+const CARD_POLL_FAST_MS = 3000
+const CARD_POLL_SLOW_MS = 15000
+const CARD_POLL_FAST_FOR_MS = 3 * 60_000
 
 type OrderData = PublicOrderView | FullOrderView
 
@@ -95,14 +101,21 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
   const isExpired = order.paymentStatus === "expired"
   const isShipped = isPaid && (order.orderStatus === "shipped" || order.orderStatus === "delivered")
   const full = hasAccess && isFull(order) ? order : null
-  const canPay = !!full && !isPaid && (order.paymentStatus === "pending" || isExpired) && !!full.paymentRequest
+  const isCard = order.paymentMethod === "card"
+  const canPay = !isCard && !!full && !isPaid && (order.paymentStatus === "pending" || isExpired) && !!full.paymentRequest
+  // Back from Stripe: the payment is being confirmed (the webhook, or the check below)
+  const confirmingCard = isCard && !!full && order.paymentStatus === "pending"
+  const cardExpired = isCard && isExpired
+  const refunded = isCard && !!full && (full.refundedUsdCents ?? 0) > 0
 
   const statusLabel = isPaid
     ? order.orderStatus === "shipped" ? "Shipped"
       : order.orderStatus === "delivered" ? "Delivered"
-      : order.orderStatus === "cancelled" ? "Cancelled"
+      : order.orderStatus === "cancelled" ? (refunded ? "Refunded" : "Cancelled")
       : "Confirmed"
+    : cardExpired ? "Checkout expired"
     : isExpired ? "Invoice expired"
+    : confirmingCard ? "Confirming payment"
     : order.paymentStatus === "pending" ? "Awaiting payment"
     : "Not paid"
 
@@ -127,22 +140,40 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
             <div className="w-20 h-20 bg-[#DCF5E5] rounded-full flex items-center justify-center mx-auto mb-4">
               <CheckCircle2 className="h-10 w-10 text-[#16a34a]" aria-hidden="true" />
             </div>
+          ) : confirmingCard ? (
+            <div className="w-20 h-20 bg-[#EDE6FF] rounded-full flex items-center justify-center mx-auto mb-4">
+              <Loader2 className="h-10 w-10 animate-spin text-[#6d28d9] motion-reduce:animate-none" aria-hidden="true" />
+            </div>
           ) : (
             <div className="w-20 h-20 bg-[#FFE9CC] rounded-full flex items-center justify-center mx-auto mb-4">
               <Clock className="h-10 w-10 text-[#c26a00]" aria-hidden="true" />
             </div>
           )}
           <h1 className="text-[40px] leading-tight font-extrabold mb-2 [font-family:var(--spv-baloo),sans-serif]">
-            {isPaid ? "Order Confirmed!" : canPay ? "Complete Your Payment" : statusLabel}
-          </h1>
-          <p className="text-[#3d3760]">
             {isPaid
-              ? "Thank you for your order! We'll email you when your Satoshi Pet is on its way."
+              ? order.orderStatus === "cancelled" ? statusLabel : "Order Confirmed!"
+              : canPay ? "Complete Your Payment"
+              : confirmingCard ? "Confirming payment\u2026"
+              : statusLabel}
+          </h1>
+          <p className="text-[#3d3760]" role={confirmingCard ? "status" : undefined}>
+            {isPaid
+              ? order.orderStatus === "cancelled"
+                ? refunded ? "This order was cancelled and your card was refunded." : "This order was cancelled."
+                : "Thank you for your order! We'll email you when your Satoshi Pet is on its way."
               : canPay
                 ? "Pay the Lightning invoice below to confirm your order."
-                : "This order hasn't been paid yet."}
+                : confirmingCard
+                  ? "Thanks! We're confirming your card payment with Stripe. This usually takes a few seconds; you can keep this page open."
+                  : cardExpired
+                    ? "This card checkout closed before it was paid, so you weren't charged. You can place a new order any time."
+                    : "This order hasn't been paid yet."}
           </p>
         </div>
+
+        {confirmingCard && (
+          <CardPaymentWatcher orderNumber={order.orderNumber} accessToken={accessToken!} onChange={loadOrder} />
+        )}
 
         {canPay && full && (
           <PaymentPanel
@@ -180,7 +211,14 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
               <div>
                 <dt className="text-sm text-[#6B6680] mb-1">Total</dt>
                 <dd className="font-semibold">
-                  {order.totalUsdCents != null ? (
+                  {isCard && order.totalUsdCents != null ? (
+                    <>
+                      {formatUsdCents(order.totalUsdCents + (full?.taxUsdCents ?? 0))}
+                      <span className="block text-sm font-bold text-[#6B6680]">
+                        {isPaid ? "Paid by card" : "By card"}{full && (full.taxUsdCents ?? 0) > 0 ? ", including tax" : ""}
+                      </span>
+                    </>
+                  ) : order.totalUsdCents != null ? (
                     <>
                       {formatUsdCents(order.totalUsdCents)}
                       <span className="block text-sm font-bold text-[#6B6680]">{order.totalPriceSats.toLocaleString()} sats</span>
@@ -200,9 +238,14 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
               </div>
               {full && full.devicePriceUsdCents != null && full.shippingUsdCents != null && (
                 <div>
-                  <dt className="text-sm text-[#6B6680] mb-1">{full.referralDiscountSats > 0 ? "Friend price, in bitcoin" : "Price, in bitcoin"}</dt>
+                  <dt className="text-sm text-[#6B6680] mb-1">
+                    {isCard
+                      ? full.referralDiscountUsdCents > 0 ? "Friend price, by card" : "Price, by card"
+                      : full.referralDiscountSats > 0 ? "Friend price, in bitcoin" : "Price, in bitcoin"}
+                  </dt>
                   <dd className="font-semibold">
                     {formatUsdCents(full.devicePriceUsdCents)} + {formatUsdCents(full.shippingUsdCents)} shipping
+                    {isCard && (full.taxUsdCents ?? 0) > 0 ? ` + ${formatUsdCents(full.taxUsdCents!)} tax` : ""}
                   </dd>
                 </div>
               )}
@@ -305,6 +348,14 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
           </Card>
         )}
 
+        {cardExpired && (
+          <div className="mb-8">
+            <Button asChild size="lg" className="w-full h-14 rounded-full bg-[#f7931a] text-lg font-extrabold text-white hover:bg-[#e8850f]">
+              <a href="/">Start a new order</a>
+            </Button>
+          </div>
+        )}
+
         <div className="flex flex-col sm:flex-row gap-4">
           {isPaid && (
             <Button asChild size="lg" className="sm:flex-1 h-14 rounded-full bg-[#f7931a] text-lg font-extrabold text-white hover:bg-[#e8850f]">
@@ -328,6 +379,60 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
       </main>
     </div>
   )
+}
+
+/**
+ * While a card payment is being confirmed: ask the server to look the
+ * Stripe session up (it records the payment with the same checks as the
+ * webhook) and reload the order once it is paid or expired. A setTimeout
+ * chain, never overlapping; paused while the tab is hidden.
+ */
+function CardPaymentWatcher({ orderNumber, accessToken, onChange }: { orderNumber: string; accessToken: string; onChange: () => void }) {
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+
+  useEffect(() => {
+    let cancelled = false
+    let inFlight = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const started = Date.now()
+
+    const tick = async () => {
+      if (cancelled || inFlight) return
+      if (typeof document !== "undefined" && document.hidden) return
+      inFlight = true
+      try {
+        const result = await checkPetCardPayment(orderNumber, accessToken)
+        if (cancelled) return
+        if (result.success && (result.paid || result.expired)) {
+          if (result.paid) toast.success("Payment Received!", { description: "Your order has been confirmed" })
+          onChangeRef.current()
+          return
+        }
+      } catch (err) {
+        console.error("Error checking card payment:", err)
+      } finally {
+        inFlight = false
+      }
+      if (!cancelled) timer = setTimeout(tick, Date.now() - started < CARD_POLL_FAST_FOR_MS ? CARD_POLL_FAST_MS : CARD_POLL_SLOW_MS)
+    }
+
+    const onVisibility = () => {
+      if (!document.hidden && !cancelled && !inFlight) {
+        clearTimeout(timer)
+        tick()
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibility)
+    timer = setTimeout(tick, 1500)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      document.removeEventListener("visibilitychange", onVisibility)
+    }
+  }, [orderNumber, accessToken])
+
+  return null
 }
 
 function PaymentPanel(props: {

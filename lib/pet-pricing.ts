@@ -17,6 +17,7 @@ import {
   SHIPPING_US_USD_CENTS,
   SHIPPING_AK_HI_USD_CENTS,
   VALID_US_STATES,
+  petCardDevicePriceUsdCents,
   petDevicePriceUsdCents,
 } from "@/lib/pet-order-constants"
 
@@ -101,6 +102,43 @@ export function pricePetOrder(opts: { referred: boolean; state: string; btcUsdRa
     totalSats: devicePriceSats + shippingSats,
     referralDiscountSats: opts.referred ? usdCentsToSats(REFERRAL_DISCOUNT_USD_CENTS, rate) : 0,
     referralRewardSats: opts.referred ? usdCentsToSats(REFERRAL_REWARD_USD_CENTS, rate) : null,
+  }
+}
+
+export interface PetCardOrderPrice {
+  devicePriceUsdCents: number
+  shippingUsdCents: number
+  totalUsdCents: number
+  /** The friend discount in US cents (0 when not referred) */
+  referralDiscountUsdCents: number
+  /** The rate used for the reward, rounded to cents; null when no usable rate */
+  btcUsdRate: number | null
+  /**
+   * The referrer's reward in sats ($5 at this rate); null when not referred,
+   * or when there is no usable rate (it is then set at the rate when the
+   * order ships: lib/referrals.ts)
+   */
+  referralRewardSats: number | null
+}
+
+/**
+ * Price a card order: the list price in US cents, less the friend discount
+ * for a referred order, plus shipping. The rate only sets the referrer's
+ * reward in sats; a card order is priced without it. Null when we don't ship
+ * to the state.
+ */
+export function pricePetCardOrder(opts: { referred: boolean; state: string; btcUsdRate: number | null | undefined }): PetCardOrderPrice | null {
+  const shippingUsdCents = shippingUsdCentsFor(opts.state)
+  if (shippingUsdCents === null) return null
+  const devicePriceUsdCents = petCardDevicePriceUsdCents(opts.referred)
+  const rate = opts.btcUsdRate != null && isSaneBtcUsdRate(opts.btcUsdRate) ? Math.round(opts.btcUsdRate * 100) / 100 : null
+  return {
+    devicePriceUsdCents,
+    shippingUsdCents,
+    totalUsdCents: devicePriceUsdCents + shippingUsdCents,
+    referralDiscountUsdCents: opts.referred ? REFERRAL_DISCOUNT_USD_CENTS : 0,
+    btcUsdRate: rate,
+    referralRewardSats: opts.referred && rate !== null ? usdCentsToSats(REFERRAL_REWARD_USD_CENTS, rate) : null,
   }
 }
 

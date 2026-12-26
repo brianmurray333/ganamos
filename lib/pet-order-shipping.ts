@@ -14,6 +14,7 @@ import { Resend } from "resend"
 import { escapeHtml, renderEmail } from "@/lib/email-layout"
 import { PET_ORDER_COLUMNS, PET_SITE_URL, orderPageUrl, orderPaymentMethod, type PetOrderRow } from "@/lib/pet-orders"
 import { payReferralReward } from "@/lib/referrals"
+import { disputeAllowsShipping } from "@/lib/pet-card-checkout"
 import { SUPPORT_EMAIL } from "@/lib/pet-order-constants"
 import {
   DEFAULT_SHIPPING_CARRIER,
@@ -222,6 +223,10 @@ export async function shipPetOrder(
   if (!SHIPPABLE_STATUSES.includes(current.order_status)) {
     return { success: false, error: `This order is ${current.order_status} and can't be marked shipped.` }
   }
+  // A card payment under dispute (or lost): don't ship. Won, or an inquiry closed without a chargeback, can ship.
+  if (!disputeAllowsShipping(current.dispute_status)) {
+    return { success: false, error: `This card payment is disputed (${current.dispute_status}). Resolve it in Stripe before shipping.` }
+  }
 
   const updates = {
     order_status: "shipped",
@@ -229,13 +234,14 @@ export async function shipPetOrder(
     tracking_number: tracking.value,
     tracking_carrier: tracking.value ? carrier : null,
   }
-  // Same conditions in the UPDATE, so a concurrent cancel/refund isn't overwritten
+  // Same conditions in the UPDATE, so a concurrent cancel/refund/dispute isn't overwritten
   const { data: updated, error: updateError } = await supabase
     .from("pet_orders")
     .update(updates)
     .eq("id", orderId)
     .eq("payment_status", "paid")
     .in("order_status", SHIPPABLE_STATUSES)
+    .or("dispute_status.is.null,dispute_status.eq.won,dispute_status.eq.warning_closed")
     .select(SHIPPING_COLUMNS)
   if (updateError) return { success: false, error: updateError.message }
   const order: PetOrderRow | undefined = updated?.[0]

@@ -56,6 +56,15 @@ interface Order {
   order_status: OrderStatus
   is_preorder: boolean
   referral_discount_sats?: number | null
+  /** "card" for Stripe card orders; Lightning otherwise (rows from before card payments have none) */
+  payment_method?: "lightning" | "card" | null
+  price_usd_cents?: number | null
+  shipping_usd_cents?: number | null
+  referral_discount_usd_cents?: number | null
+  amount_paid_usd_cents?: number | null
+  tax_usd_cents?: number | null
+  refunded_usd_cents?: number | null
+  dispute_status?: string | null
   created_at: string
   tracking_number?: string | null
   tracking_carrier?: string | null
@@ -203,7 +212,12 @@ export default function AdminOrdersPage() {
   })
 
   const paidOrders = orders.filter(o => o.payment_status === "paid")
-  const totalRevenue = paidOrders.reduce((sum, order) => sum + (order.total_price_sats || 0), 0)
+  const isCard = (o: Order) => o.payment_method === "card"
+  // Lightning revenue in sats; card revenue in dollars (paid, before refunds)
+  const totalRevenue = paidOrders.filter(o => !isCard(o)).reduce((sum, order) => sum + (order.total_price_sats || 0), 0)
+  const cardRevenueCents = paidOrders.filter(isCard)
+    .reduce((sum, o) => sum + (Number(o.amount_paid_usd_cents) || 0) + (Number(o.tax_usd_cents) || 0), 0)
+  const usd = (cents: unknown) => `$${((Number(cents) || 0) / 100).toFixed(2)}`
   const toShipCount = paidOrders.filter(o => ["pending", "confirmed", "processing"].includes(o.order_status)).length
 
   return (
@@ -252,6 +266,7 @@ export default function AdminOrdersPage() {
             <div>
               <p className="text-sm text-gray-400">Revenue (paid)</p>
               <p className="text-2xl font-bold text-white">{totalRevenue.toLocaleString()} sats</p>
+              {cardRevenueCents > 0 && <p className="text-sm font-semibold text-white">+ {usd(cardRevenueCents)} by card</p>}
             </div>
           </CardContent>
         </Card>
@@ -331,13 +346,23 @@ export default function AdminOrdersPage() {
                           {Number(order.referral_discount_sats) > 0 && (
                             <p className="text-xs text-gray-500">Referral (-{Number(order.referral_discount_sats).toLocaleString()} sats)</p>
                           )}
+                          {isCard(order) && Number(order.referral_discount_usd_cents) > 0 && (
+                            <p className="text-xs text-gray-500">Referral (-{usd(order.referral_discount_usd_cents)})</p>
+                          )}
                         </td>
                         <td className="p-4">
                           <Badge className={`${paymentColors[order.payment_status] || ""} uppercase font-bold`}>
                             {isPaid ? "Paid" : order.payment_status === "pending" ? "Unpaid" : order.payment_status}
                           </Badge>
+                          <p className="text-xs text-gray-400 mt-1">{isCard(order) ? "Card" : "Lightning"}</p>
                           {isPaid && order.paid_at && (
                             <p className="text-xs text-gray-500 mt-1">{new Date(order.paid_at).toLocaleString()}</p>
+                          )}
+                          {Number(order.refunded_usd_cents) > 0 && (
+                            <p className="text-xs text-red-400 mt-1">Refunded {usd(order.refunded_usd_cents)}</p>
+                          )}
+                          {order.dispute_status && (
+                            <p className="text-xs text-red-400 mt-1">Dispute: {order.dispute_status}</p>
                           )}
                         </td>
                         <td className="p-4">
@@ -350,7 +375,21 @@ export default function AdminOrdersPage() {
                           <p>{order.city}, {order.state} {order.postal_code}</p>
                         </td>
                         <td className="p-4">
-                          <p className="text-white">{(order.total_price_sats || 0).toLocaleString()} sats</p>
+                          {isCard(order) ? (
+                            <>
+                              <p className="text-white">
+                                {usd(order.amount_paid_usd_cents != null
+                                  ? Number(order.amount_paid_usd_cents) + (Number(order.tax_usd_cents) || 0)
+                                  : (Number(order.price_usd_cents) || 0) + (Number(order.shipping_usd_cents) || 0))}
+                              </p>
+                              <p className="text-xs text-gray-500">
+                                {usd(order.price_usd_cents)} + {usd(order.shipping_usd_cents)} shipping
+                                {Number(order.tax_usd_cents) > 0 ? ` + ${usd(order.tax_usd_cents)} tax` : ""}
+                              </p>
+                            </>
+                          ) : (
+                            <p className="text-white">{(order.total_price_sats || 0).toLocaleString()} sats</p>
+                          )}
                         </td>
                         <td className="p-4">
                           <Badge className={statusColors[order.order_status] || ""}>

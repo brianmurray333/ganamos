@@ -16,7 +16,8 @@
  */
 import { sendEmail } from "@/lib/email"
 import { renderEmail, escapeHtml, EMAIL_BASE_URL } from "@/lib/email-layout"
-import { REFERRAL_DAILY_CAP } from "@/lib/pet-order-constants"
+import { REFERRAL_DAILY_CAP, formatUsdCents } from "@/lib/pet-order-constants"
+import { stripePaymentDashboardUrl } from "@/lib/stripe"
 
 export const ADMIN_REFERRALS_URL = `${EMAIL_BASE_URL}/admin/referrals`
 export const ADMIN_ORDERS_URL = `${EMAIL_BASE_URL}/admin/orders`
@@ -176,10 +177,15 @@ export function renderPetOrderRefundEmail(opts: {
 }): { subject: string; html: string } {
   const o = opts.order
   const isReferral = Boolean(o.referrer_id)
-  const amount = o.amount_paid_sats ?? o.total_price_sats
+  const isCard = o.payment_method === "card"
+  const amountText = isCard
+    ? `${escapeHtml(formatUsdCents((Number(o.amount_paid_usd_cents) || 0) + (Number(o.tax_usd_cents) || 0)))} by card`
+    : sats(o.amount_paid_sats ?? o.total_price_sats)
+  const stripeUrl = isCard ? stripePaymentDashboardUrl(o.stripe_payment_intent_id) : null
+  const refundedInStripe = isCard && Number(o.refunded_usd_cents) > 0
   const details: Array<[string, string]> = [
     ["Order", `<strong>${escapeHtml(o.order_number)}</strong>`],
-    ["Amount", sats(amount)],
+    ["Amount", amountText],
     ["Buyer", `${escapeHtml(o.full_name || "")}<br>${escapeHtml(o.email || "")}`],
     ["Paid", o.paid_at ? escapeHtml(new Date(o.paid_at).toLocaleString("en-US", { timeZone: "America/New_York" })) : "Unknown"],
     ["Cancelled", escapeHtml(new Date().toLocaleString("en-US", { timeZone: "America/New_York" }))],
@@ -194,16 +200,28 @@ export function renderPetOrderRefundEmail(opts: {
       ? { tone: "warning", title: "The referral reward stays paid", html: "Refunds don't claw back referral rewards. Nothing was taken back from the referrer." }
       : { tone: "neutral", title: "No referral reward was paid", html: "Nothing to take back." }
   }
+  if (isCard) details.push(["Refunded in Stripe", refundedInStripe ? escapeHtml(formatUsdCents(Number(o.refunded_usd_cents))) : "Not yet"])
+  const plainAmount = isCard
+    ? `${formatUsdCents((Number(o.amount_paid_usd_cents) || 0) + (Number(o.tax_usd_cents) || 0))} by card`
+    : `${Number(o.amount_paid_sats ?? o.total_price_sats ?? 0).toLocaleString("en-US")} sats`
   const html = renderEmail({
     theme: "amber",
     title: "Pet Order Refund",
-    preheader: `${o.order_number}: ${sats(amount)}${isReferral ? " · referral order" : ""}`,
-    paragraphs: ["A paid Satoshi Pet order was cancelled. Make sure the buyer has been refunded."],
+    preheader: `${o.order_number}: ${plainAmount}${isReferral ? " · referral order" : ""}`,
+    paragraphs: [
+      isCard
+        ? refundedInStripe
+          ? "A paid Satoshi Pet card order was refunded in Stripe and cancelled."
+          : "A paid Satoshi Pet card order was cancelled. Refund it in Stripe: card refunds aren't automatic."
+        : "A paid Satoshi Pet order was cancelled. Make sure the buyer has been refunded.",
+    ],
     details,
     callout,
-    button: { label: isReferral ? "Open Referrals" : "Open Orders", href: isReferral ? ADMIN_REFERRALS_URL : ADMIN_ORDERS_URL },
+    button: stripeUrl && !refundedInStripe
+      ? { label: "Refund it in Stripe", href: escapeHtml(stripeUrl) }
+      : { label: isReferral ? "Open Referrals" : "Open Orders", href: isReferral ? ADMIN_REFERRALS_URL : ADMIN_ORDERS_URL },
   })
-  return { subject: `Refund: ${o.order_number} - ${sats(amount)}${isReferral ? " (referral order)" : ""}`, html }
+  return { subject: `Refund: ${o.order_number} - ${plainAmount}${isReferral ? " (referral order)" : ""}`, html }
 }
 
 /**
@@ -226,7 +244,7 @@ export async function notifyPetOrderRefund(supabase: any, orderId: string): Prom
       .eq("payment_status", "paid")
       .eq("order_status", "cancelled")
       .is("refund_alerted_at", null)
-      .select("id, order_number, email, full_name, total_price_sats, amount_paid_sats, paid_at, referrer_id")
+      .select("id, order_number, email, full_name, total_price_sats, amount_paid_sats, paid_at, referrer_id, payment_method, amount_paid_usd_cents, tax_usd_cents, refunded_usd_cents, stripe_payment_intent_id")
     if (error) throw error
     const order = claimed?.[0]
     if (!order) return "skipped"

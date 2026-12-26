@@ -124,6 +124,7 @@ export function SatoshiPetLanding({
   price,
   wasPrice,
   priceNote,
+  payLine,
   banner,
   sats,
   faqs,
@@ -141,6 +142,8 @@ export function SatoshiPetLanding({
   wasPrice?: string
   /** A line under the price (the regular price and the bitcoin discount) */
   priceNote?: string
+  /** How to pay, under the order button (default "Pay with Bitcoin Lightning") */
+  payLine?: string
   /** Shown above everything (the referral banner) */
   banner?: React.ReactNode
   /** The price in sats at the live rate ("45,300"), shown small; null while unknown */
@@ -232,7 +235,7 @@ export function SatoshiPetLanding({
 
   const v: any = {
     order: (e: React.MouseEvent) => { e.preventDefault(); onOrder() },
-    orderWord, price, wasPrice, priceNote, sats, faqs,
+    orderWord, price, wasPrice, priceNote, payLine, sats, faqs,
     firmwareHref, stlHref, signupHref, connectHref, leaderboardHref,
     scoreBoards: shown.length <= 3 ? (
       <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: "20px"}}>
@@ -341,7 +344,7 @@ export function SatoshiPetLanding({
             <a href="#order" onClick={v.order} style={{background: "#f7931a", color: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px"}}>{v.orderWord} now</a>
             <a href="#diy" style={{background: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px", boxShadow: "inset 0 0 0 3px #1F1A3D"}}>Build your own</a>
           </div>
-          <p style={{margin: "16px 0 0", fontSize: "15px", color: "#6B6680"}}>Pay with Bitcoin Lightning · In stock and ready to ship within the US</p>
+          <p style={{margin: "16px 0 0", fontSize: "15px", color: "#6B6680"}}>{v.payLine ?? "Pay with Bitcoin Lightning"} · In stock and ready to ship within the US</p>
         </div>
 
         <div className="spv-art" style={{flex: "1 1 520px", minWidth: "0", position: "relative", height: "470px"}} role="img" aria-label="Three SatoshiPets in a cluster, the big gold one on a keyring switching between a smile and +500 sats, with pop-up alerts: new job, sats earned, new high score and hungry">

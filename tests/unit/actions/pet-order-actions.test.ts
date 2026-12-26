@@ -250,6 +250,7 @@ describe('getOrderByNumber access-token gating', () => {
     expect(result.hasAccess).toBe(false)
     expect(result.order).toEqual({
       orderNumber: 'SP-ABC234',
+      paymentMethod: 'lightning',
       paymentStatus: 'pending',
       orderStatus: 'pending',
       totalPriceSats: 45000,
