@@ -69,6 +69,14 @@ body:has(.spv){background:#FFF7E8}
 .sp-case{background-image:url(/satoshi-pet/v2/case-spin.png);background-size:7200% 100%;background-repeat:no-repeat;cursor:grab;touch-action:none}
 @media (prefers-reduced-motion: reduce){.sp-bob,.sp-bob-a,.sp-bob-b,.sp-coin,.sp-swap,.sp-eye,.sp-face,.sp-alt,.sp-ab,.sp-ba,.sp-ball,.sp-padl,.sp-padr,.sp-chomp,.sp-bite{animation:none}.sp-alt,.sp-ba{opacity:0}.sp-note{animation:none;opacity:1}}
 
+/* The chore demo (parents.tsx ChoreDemo): each step takes a turn in front; a video replaces the art */
+@keyframes dm-step{0%,22%{transform:translateY(-6px);box-shadow:0 0 0 4px #1F1A3D}28%,100%{transform:none;box-shadow:0 0 0 0 rgba(31,26,61,0)}}
+@keyframes dm-pop{0%,6%{opacity:0;transform:translateY(10px) scale(.92)}12%,100%{opacity:1;transform:none}}
+.spv-demo-step{animation:dm-step 8s ease-in-out infinite}
+.spv-demo-pop{animation:dm-pop 8s ease-out infinite}
+.spv-demo-captions .spv-demo-step{animation:none}
+@media (prefers-reduced-motion: reduce){.spv-demo-step,.spv-demo-pop{animation:none}}
+
 /* Header: the hamburger and its menu show on phones only */
 .spv-menu-btn{display:none;width:46px;height:46px;border-radius:50%;border:3px solid #1F1A3D;background:#fff;color:#1F1A3D;place-items:center;cursor:pointer;padding:0}
 .spv-menu{display:none}

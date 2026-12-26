@@ -12,6 +12,7 @@ import { GameIcon, PetAvatar } from "./leaderboard-icons"
 import { shownGames, type SiteGame } from "./games"
 import { BoardScroller } from "./board-scroller"
 import { HowItWorksEconomy } from "./how-it-works"
+import { ChoreDemo, ForParents, SavingsVsCoins } from "./parents"
 import type { GameType } from "@/lib/game-types"
 import { STORE_POLICY_LINKS } from "@/lib/store-policies"
 import "./landing.css"
@@ -34,10 +35,11 @@ const BOARD_TITLE: React.CSSProperties = { margin: "0", display: "flex", alignIt
 
 /** Header links: short labels, so they fit one row on desktop */
 const NAV: [string, string][] = [
-  ["#how", "How it works"],
+  ["#demo", "How it works"],
+  ["#story", "Story"],
+  ["#parents", "Parents"],
   ["#scores", "Scores"],
   ["#diy", "DIY"],
-  ["#story", "Story"],
   ["#faq", "FAQ"],
 ]
 
@@ -319,8 +321,8 @@ export function SatoshiPetLanding({
 
       <section className="spv-hero" style={{maxWidth: "1200px", margin: "0 auto", padding: "28px 24px 24px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "32px"}}>
         <div style={{flex: "1 1 460px", minWidth: "0", maxWidth: "560px"}}>
-          <h1 className="spv-h1" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "72px", lineHeight: "0.98", margin: "0 0 18px"}}>A pocket pet that lives <span style={{color: "#f7931a"}}>on Bitcoin.</span></h1>
-          <p className="spv-lede" style={{fontSize: "21px", lineHeight: "1.5", margin: "0 0 28px"}}>Earn sats to feed your pet, play games to keep it happy, and watch your savings grow.</p>
+          <h1 className="spv-h1" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "72px", lineHeight: "0.98", margin: "0 0 18px"}}>A <span style={{color: "#f7931a"}}>Bitcoin pet</span> that makes earning and saving fun.</h1>
+          <p className="spv-lede" style={{fontSize: "21px", lineHeight: "1.5", margin: "0 0 28px"}}>Kids earn real sats for chores, care for a virtual pet, and watch their savings grow.</p>
           <div style={{display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 12px", marginBottom: "24px"}}>
             {v.wasPrice ? (
               <>
@@ -347,7 +349,7 @@ export function SatoshiPetLanding({
           </div>
           <div className="spv-hero-ctas" style={{display: "flex", flexWrap: "wrap", gap: "12px"}}>
             <a href="#order" onClick={v.order} style={{background: "#f7931a", color: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px"}}>{v.orderWord} now</a>
-            <a href="#diy" style={{background: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px", boxShadow: "inset 0 0 0 3px #1F1A3D"}}>Build your own</a>
+            <a href="#demo" style={{background: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px", boxShadow: "inset 0 0 0 3px #1F1A3D"}}>How it works</a>
           </div>
           <p style={{margin: "16px 0 0", fontSize: "15px", color: "#6B6680"}}>{v.payLine ?? "Pay with Bitcoin Lightning"} · In stock and ready to ship within the US</p>
         </div>
@@ -393,8 +395,75 @@ export function SatoshiPetLanding({
         </div>
       </section>
 
-      <section id="how" style={{background: "#FFFFFF", borderRadius: "56px 56px 0 0", marginTop: "32px", padding: "72px 24px"}}>
+      <SavingsVsCoins />
+
+      <ChoreDemo />
+
+      <section id="story" style={{background: "#FFFFFF", padding: "8px 24px 80px"}}>
+        <div className="spv-story" style={{maxWidth: "1200px", margin: "0 auto", background: "#F6F1FF", borderRadius: "48px", padding: "56px", display: "flex", flexDirection: "column", gap: "36px"}}>
+          <div style={{display: "flex", flexWrap: "wrap", gap: "32px", alignItems: "end"}}>
+            <div style={{flex: "1 1 420px", minWidth: "0"}}>
+              <span style={{fontWeight: "800", color: "#6d28d9"}}>Our story · Made for families</span>
+              <h2 className="spv-h2" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "48px", lineHeight: "1.02", margin: "6px 0 14px"}}>You love Bitcoin. Give your kids a <span style={{color: "#8b5cf6"}}>fun way to discover it.</span></h2>
+              <h3 style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "28px", lineHeight: "1.15", margin: "0 0 10px"}}>We built it so kids could hold bitcoin, not just hear about it</h3>
+              <p style={{fontSize: "19px", lineHeight: "1.55", margin: "0"}}>Bitcoin is hard to see. SatoshiPet makes it something kids carry, earn and look after, so saving clicks early.</p>
+            </div>
+            <div style={{flex: "1 1 360px", display: "grid", gap: "10px"}}>
+              <div style={{display: "flex", gap: "14px", alignItems: "center", background: "#fff", borderRadius: "22px", padding: "14px 18px"}}><img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px"}} /><span><b style={{fontSize: "18px"}}>Make it physical.</b> Bitcoin they can hold.</span></div>
+              <div style={{display: "flex", gap: "14px", alignItems: "center", background: "#fff", borderRadius: "22px", padding: "14px 18px"}}><span style={{width: "34px", height: "34px", borderRadius: "50%", background: "#16a34a", display: "grid", placeItems: "center", flex: "none"}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></span><span><b style={{fontSize: "18px"}}>Connect it to earning.</b> Sats come from real work.</span></div>
+              <div style={{display: "flex", gap: "14px", alignItems: "center", background: "#fff", borderRadius: "22px", padding: "14px 18px"}}><span style={{width: "34px", height: "34px", borderRadius: "50%", background: "#8b5cf6", display: "grid", placeItems: "center", flex: "none"}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z" /></svg></span><span><b style={{fontSize: "18px"}}>Make it fun.</b> A pet worth saving for.</span></div>
+            </div>
+          </div>
+          <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "22px"}}>
+            <figure style={{margin: "0", display: "flex", flexDirection: "column", gap: "10px"}}>
+              <div style={{position: "relative", width: "100%", aspectRatio: "1.618 / 1", borderRadius: "30px", overflow: "hidden"}}>
+                <img src="/satoshi-pet/v2/planb-talk.jpg" alt="Brian presenting Bitcoin for Families at the Plan B Forum in El Salvador" style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover"}} />
+                <a href="https://rumble.com/v75u176-bitcoin-for-families-brian-murray-and-paul-itoi-plan-forum.html" target="_blank" rel="noopener" aria-label="Watch Bitcoin for Families at the Plan B Forum on Rumble" style={{position: "absolute", inset: "0", display: "grid", placeItems: "center", textDecoration: "none"}}><span style={{width: "76px", height: "76px", borderRadius: "50%", background: "rgba(31, 26, 61, 0.82)", display: "grid", placeItems: "center", boxShadow: "0 6px 20px rgba(31, 26, 61, 0.3)"}}><svg width="34" height="34" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg></span><span style={{position: "absolute", left: "16px", bottom: "14px", background: "#fff", color: "#1F1A3D", fontWeight: "800", fontSize: "14px", padding: "6px 12px", borderRadius: "999px"}}>Watch the talk</span></a>
+              </div>
+              <figcaption style={{fontSize: "16px", fontWeight: "700"}}>&quot;Bitcoin for Families&quot; with Paul Itoi at the Plan B Forum</figcaption>
+            </figure>
+            <figure style={{margin: "0", display: "flex", flexDirection: "column", gap: "10px"}}>
+              <div style={{position: "relative", width: "100%", aspectRatio: "1.618 / 1", borderRadius: "30px", overflow: "hidden"}}>
+                <img src="/satoshi-pet/v2/bitcoin2025-stage.jpg" alt="Brian and Elizabeth Stark on stage at Bitcoin 2025 in Las Vegas" style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover"}} />
+                <a href="https://www.youtube.com/watch?v=fOUEiNAwiDE&t=22129s" target="_blank" rel="noopener" aria-label="Watch on YouTube from 6:08:49" style={{position: "absolute", inset: "0", display: "grid", placeItems: "center", textDecoration: "none"}}><span style={{width: "76px", height: "76px", borderRadius: "50%", background: "rgba(31, 26, 61, 0.82)", display: "grid", placeItems: "center", boxShadow: "0 6px 20px rgba(31, 26, 61, 0.3)"}}><svg width="34" height="34" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg></span><span style={{position: "absolute", left: "16px", bottom: "14px", background: "#fff", color: "#1F1A3D", fontWeight: "800", fontSize: "14px", padding: "6px 12px", borderRadius: "999px"}}>Watch from 6:08:49</span></a>
+              </div>
+              <figcaption style={{fontSize: "16px", fontWeight: "700"}}>Sharing the idea with Elizabeth Stark at Bitcoin 2025 in Las Vegas <span style={{fontWeight: "600", color: "#6B6680"}}>(photo: Ryan Gentry)</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="kids" style={{background: "#EDE6FF", padding: "72px 24px"}}>
+        <figure className="spv-quote" style={{maxWidth: "1000px", margin: "0 auto", background: "#fff", borderRadius: "48px", padding: "28px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "36px"}}>
+          <img src="/satoshi-pet/v2/tom.jpg" alt="Tom smiling and holding up his red Satoshi Pet" width={900} height={900} loading="lazy" style={{flex: "1 1 280px", maxWidth: "380px", width: "100%", height: "auto", aspectRatio: "1 / 1", objectFit: "cover", borderRadius: "36px"}} />
+          <div style={{flex: "1 1 340px", minWidth: "0"}}>
+            <span style={{fontWeight: "800", color: "#6d28d9"}}>What kids say</span>
+            <blockquote style={{margin: "8px 0 18px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "34px", lineHeight: "1.15", color: "#1F1A3D"}}>&ldquo;Satoshi Pets are amazing! I love how you can play games on them, and they kind of teach you how to do good deeds.&rdquo;</blockquote>
+            <figcaption style={{display: "flex", alignItems: "center", gap: "10px", fontSize: "18px", fontWeight: "800"}}><img src="/satoshi-pet/v2/coin.png" alt="" width={28} height={28} style={{width: "28px", height: "28px"}} />Tom, Satoshi Pet owner</figcaption>
+          </div>
+        </figure>
+      </section>
+
+      <ForParents onOrder={v.order} orderWord={v.orderWord} />
+
+      <section id="buy" style={{background: "#1F1A3D", color: "#fff", padding: "64px 24px"}}>
+        <div style={{maxWidth: "760px", margin: "0 auto", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "14px"}}>
+          <img src="/satoshi-pet/v2/coin.png" alt="" width={60} height={60} style={{width: "60px", height: "60px"}} />
+          <h2 className="spv-h2" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "48px", lineHeight: "1.05", margin: "0"}}>Start their savings with a pet</h2>
+          <p data-buy-price="" style={{margin: "0", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "34px", color: "#FFE2BD"}}>
+            {v.sats ? <>{v.sats}<span style={satsWord}> sats</span> <span style={{fontFamily: "var(--spv-nunito), Nunito, sans-serif", fontSize: "18px", color: "rgba(255, 255, 255, 0.75)"}}>≈ {v.price}</span></> : <>{v.price} <span style={{fontFamily: "var(--spv-nunito), Nunito, sans-serif", fontSize: "18px"}}>in bitcoin</span></>}
+            {v.wasPrice && <span style={{marginLeft: "10px", verticalAlign: "middle", fontFamily: "var(--spv-nunito), Nunito, sans-serif", fontSize: "15px", color: "#fff", background: "#15803d", borderRadius: "999px", padding: "3px 12px"}}>Friend price</span>}
+          </p>
+          {v.priceNote && <p style={{margin: "0", fontSize: "16px", fontWeight: "700", color: "rgba(255, 255, 255, 0.75)"}}>{v.priceNote}</p>}
+          <a href="#order" onClick={v.order} style={{marginTop: "8px", background: "#f7931a", color: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "20px", padding: "18px 36px", borderRadius: "999px"}}>{v.orderWord} now</a>
+          <p style={{margin: "0", fontSize: "15px", color: "rgba(255, 255, 255, 0.75)"}}>{v.payLine ?? "Pay with Bitcoin Lightning"} · Ships within the US</p>
+          <a href="#diy" style={{color: "#fff", fontWeight: "800", fontSize: "15px"}}>Or build your own</a>
+        </div>
+      </section>
+
+      <section id="how" style={{background: "#FFFFFF", padding: "72px 24px"}}>
         <div style={{maxWidth: "1200px", margin: "0 auto"}}>
+          <p style={{margin: "0 0 6px", textAlign: "center", fontWeight: "800", color: "#c26a00"}}>The details</p>
           <h2 className="spv-h2" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "48px", lineHeight: "1.05", textAlign: "center", margin: "0 auto 40px", maxWidth: "16em"}}>Make Bitcoin physical, fun and rewarding for your kids</h2>
           <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "22px"}}>
             <div style={{background: "#DCF5E5", borderRadius: "36px", padding: "16px 16px 26px", display: "flex", flexDirection: "column", gap: "18px"}}>
@@ -595,50 +664,6 @@ export function SatoshiPetLanding({
             </div>
           </div>
         </div>
-      </section>
-
-      <section id="story" style={{background: "#FFFFFF", padding: "72px 24px 80px"}}>
-        <div className="spv-story" style={{maxWidth: "1200px", margin: "0 auto", background: "#F6F1FF", borderRadius: "48px", padding: "56px", display: "flex", flexDirection: "column", gap: "36px"}}>
-          <div style={{display: "flex", flexWrap: "wrap", gap: "32px", alignItems: "end"}}>
-            <div style={{flex: "1 1 420px", minWidth: "0"}}>
-              <span style={{fontWeight: "800", color: "#6d28d9"}}>Our story · Made for families</span>
-              <h2 className="spv-h2" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "48px", lineHeight: "1.02", margin: "6px 0 14px"}}>We built it so kids could hold bitcoin, not just hear about it</h2>
-              <p style={{fontSize: "19px", lineHeight: "1.55", margin: "0"}}>Bitcoin is hard to see. SatoshiPet makes it something kids carry, earn and look after, so saving clicks early.</p>
-            </div>
-            <div style={{flex: "1 1 360px", display: "grid", gap: "10px"}}>
-              <div style={{display: "flex", gap: "14px", alignItems: "center", background: "#fff", borderRadius: "22px", padding: "14px 18px"}}><img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px"}} /><span><b style={{fontSize: "18px"}}>Make it physical.</b> Bitcoin they can hold.</span></div>
-              <div style={{display: "flex", gap: "14px", alignItems: "center", background: "#fff", borderRadius: "22px", padding: "14px 18px"}}><span style={{width: "34px", height: "34px", borderRadius: "50%", background: "#16a34a", display: "grid", placeItems: "center", flex: "none"}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></span><span><b style={{fontSize: "18px"}}>Connect it to earning.</b> Sats come from real work.</span></div>
-              <div style={{display: "flex", gap: "14px", alignItems: "center", background: "#fff", borderRadius: "22px", padding: "14px 18px"}}><span style={{width: "34px", height: "34px", borderRadius: "50%", background: "#8b5cf6", display: "grid", placeItems: "center", flex: "none"}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z" /></svg></span><span><b style={{fontSize: "18px"}}>Make it fun.</b> A pet worth saving for.</span></div>
-            </div>
-          </div>
-          <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "22px"}}>
-            <figure style={{margin: "0", display: "flex", flexDirection: "column", gap: "10px"}}>
-              <div style={{position: "relative", width: "100%", aspectRatio: "1.618 / 1", borderRadius: "30px", overflow: "hidden"}}>
-                <img src="/satoshi-pet/v2/planb-talk.jpg" alt="Brian presenting Bitcoin for Families at the Plan B Forum in El Salvador" style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover"}} />
-                <a href="https://rumble.com/v75u176-bitcoin-for-families-brian-murray-and-paul-itoi-plan-forum.html" target="_blank" rel="noopener" aria-label="Watch Bitcoin for Families at the Plan B Forum on Rumble" style={{position: "absolute", inset: "0", display: "grid", placeItems: "center", textDecoration: "none"}}><span style={{width: "76px", height: "76px", borderRadius: "50%", background: "rgba(31, 26, 61, 0.82)", display: "grid", placeItems: "center", boxShadow: "0 6px 20px rgba(31, 26, 61, 0.3)"}}><svg width="34" height="34" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg></span><span style={{position: "absolute", left: "16px", bottom: "14px", background: "#fff", color: "#1F1A3D", fontWeight: "800", fontSize: "14px", padding: "6px 12px", borderRadius: "999px"}}>Watch the talk</span></a>
-              </div>
-              <figcaption style={{fontSize: "16px", fontWeight: "700"}}>&quot;Bitcoin for Families&quot; with Paul Itoi at the Plan B Forum</figcaption>
-            </figure>
-            <figure style={{margin: "0", display: "flex", flexDirection: "column", gap: "10px"}}>
-              <div style={{position: "relative", width: "100%", aspectRatio: "1.618 / 1", borderRadius: "30px", overflow: "hidden"}}>
-                <img src="/satoshi-pet/v2/bitcoin2025-stage.jpg" alt="Brian and Elizabeth Stark on stage at Bitcoin 2025 in Las Vegas" style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover"}} />
-                <a href="https://www.youtube.com/watch?v=fOUEiNAwiDE&t=22129s" target="_blank" rel="noopener" aria-label="Watch on YouTube from 6:08:49" style={{position: "absolute", inset: "0", display: "grid", placeItems: "center", textDecoration: "none"}}><span style={{width: "76px", height: "76px", borderRadius: "50%", background: "rgba(31, 26, 61, 0.82)", display: "grid", placeItems: "center", boxShadow: "0 6px 20px rgba(31, 26, 61, 0.3)"}}><svg width="34" height="34" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg></span><span style={{position: "absolute", left: "16px", bottom: "14px", background: "#fff", color: "#1F1A3D", fontWeight: "800", fontSize: "14px", padding: "6px 12px", borderRadius: "999px"}}>Watch from 6:08:49</span></a>
-              </div>
-              <figcaption style={{fontSize: "16px", fontWeight: "700"}}>Sharing the idea with Elizabeth Stark at Bitcoin 2025 in Las Vegas <span style={{fontWeight: "600", color: "#6B6680"}}>(photo: Ryan Gentry)</span></figcaption>
-            </figure>
-          </div>
-        </div>
-      </section>
-
-      <section id="kids" style={{background: "#EDE6FF", padding: "72px 24px"}}>
-        <figure className="spv-quote" style={{maxWidth: "1000px", margin: "0 auto", background: "#fff", borderRadius: "48px", padding: "28px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "36px"}}>
-          <img src="/satoshi-pet/v2/tom.jpg" alt="Tom smiling and holding up his red Satoshi Pet" width={900} height={900} loading="lazy" style={{flex: "1 1 280px", maxWidth: "380px", width: "100%", height: "auto", aspectRatio: "1 / 1", objectFit: "cover", borderRadius: "36px"}} />
-          <div style={{flex: "1 1 340px", minWidth: "0"}}>
-            <span style={{fontWeight: "800", color: "#6d28d9"}}>What kids say</span>
-            <blockquote style={{margin: "8px 0 18px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "34px", lineHeight: "1.15", color: "#1F1A3D"}}>&ldquo;Satoshi Pets are amazing! I love how you can play games on them, and they kind of teach you how to do good deeds.&rdquo;</blockquote>
-            <figcaption style={{display: "flex", alignItems: "center", gap: "10px", fontSize: "18px", fontWeight: "800"}}><img src="/satoshi-pet/v2/coin.png" alt="" width={28} height={28} style={{width: "28px", height: "28px"}} />Tom, Satoshi Pet owner</figcaption>
-          </div>
-        </figure>
       </section>
 
       <section id="faq" style={{background: "#FFF7E8", padding: "72px 24px"}}>
