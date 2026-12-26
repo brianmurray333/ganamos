@@ -251,9 +251,23 @@ describe('card orders: decided when shipped', () => {
     expect(await money(kid.id)).toEqual({ balance: 10000, pet_coins: 10000 })
   })
 
-  it('a card order refunded before shipping is skipped when it ships', async () => {
+  it('a card order with an open or lost dispute cannot be marked shipped; a won one can', async () => {
+    const order = await seedCardOrder(null)
+    await queryDB(`UPDATE pet_orders SET dispute_status = 'needs_response', disputed_at = NOW() WHERE id = $1`, [order.id])
+    const r = await shipPetOrder(getServiceClient(), order.id, { trackingNumber: '', carrier: 'USPS' })
+    expect(r).toMatchObject({ success: false })
+    expect(await queryOne('SELECT order_status FROM pet_orders WHERE id = $1', [order.id])).toEqual({ order_status: 'confirmed' })
+    await queryDB(`UPDATE pet_orders SET dispute_status = 'lost' WHERE id = $1`, [order.id])
+    expect(await shipPetOrder(getServiceClient(), order.id, { trackingNumber: '', carrier: 'USPS' })).toMatchObject({ success: false })
+    await queryDB(`UPDATE pet_orders SET dispute_status = 'won' WHERE id = $1`, [order.id])
+    await shipPetOrder(getServiceClient(), order.id, { trackingNumber: '', carrier: 'USPS' })
+    expect(await queryOne('SELECT order_status FROM pet_orders WHERE id = $1', [order.id])).toEqual({ order_status: 'shipped' })
+  })
+
+  it('a card order partly refunded before shipping is skipped when it ships (a full refund cancels it)', async () => {
     const kid = await seedKid()
-    const order = await seedCardOrder(kid.id, { refunded: true })
+    const order = await seedCardOrder(kid.id)
+    await queryDB(`UPDATE pet_orders SET refunded_usd_cents = 600, refunded_at = NOW() WHERE id = $1`, [order.id])
     await shipPetOrder(getServiceClient(), order.id, { trackingNumber: '', carrier: 'USPS' })
     expect(await rewardRow(order.id)).toMatchObject({ status: 'skipped', reason: 'refunded' })
     expect(await money(kid.id)).toEqual({ balance: 0, pet_coins: 0 })
@@ -363,5 +377,95 @@ describe('card orders: the schema', () => {
     } finally {
       await queryDB('DELETE FROM stripe_events WHERE id = $1', [id])
     }
+  })
+})
+
+describe('card orders: Stripe events against the database', () => {
+  const completed = (o: { id: string; session: string }, eventId: string): any => ({
+    id: eventId,
+    type: 'checkout.session.completed',
+    data: {
+      object: {
+        id: o.session, client_reference_id: o.id, metadata: { order_id: o.id }, mode: 'payment', status: 'complete',
+        payment_status: 'paid', currency: 'usd', amount_total: 5100, total_details: { amount_tax: 0 }, payment_intent: `pi_${eventId}`,
+      },
+    },
+  })
+
+  it('a completed event is applied once through the event log; refund and dispute are recorded', async () => {
+    const { processStripeEvent } = await import('@/lib/pet-card-checkout')
+    const kid = await seedKid()
+    const order = await seedCardOrder(kid.id, { paymentStatus: 'pending' })
+    const evtId = `evt_int_${crypto.randomUUID().replace(/-/g, '')}`
+    try {
+      const results = await Promise.all([1, 2, 3].map(() => processStripeEvent(getServiceClient(), completed(order, evtId))))
+      expect(results.filter((r) => r.outcome === 'paid').length).toBeGreaterThanOrEqual(1)
+      expect(await queryOne('SELECT payment_status, amount_paid_usd_cents, stripe_payment_intent_id FROM pet_orders WHERE id = $1', [order.id]))
+        .toEqual({ payment_status: 'paid', amount_paid_usd_cents: 5100, stripe_payment_intent_id: `pi_${evtId}` })
+      expect(await processStripeEvent(getServiceClient(), completed(order, evtId))).toEqual({ duplicate: true, outcome: 'duplicate' })
+      expect((await queryOne<{ processed_at: string | null }>('SELECT processed_at FROM stripe_events WHERE id = $1', [evtId])).processed_at).toBeTruthy()
+      // Paid, not shipped: undecided
+      expect(await rewardRow(order.id)).toBeUndefined()
+
+      const partial: any = { id: `${evtId}_r1`, type: 'charge.refunded', data: { object: { id: 'ch_1', payment_intent: `pi_${evtId}`, amount: 5100, amount_refunded: 1000, refunded: false } } }
+      await processStripeEvent(getServiceClient(), partial)
+      const older: any = { ...partial, id: `${evtId}_r0`, data: { object: { ...partial.data.object, amount_refunded: 500 } } }
+      await processStripeEvent(getServiceClient(), older)
+      expect(await queryOne('SELECT refunded_usd_cents, order_status FROM pet_orders WHERE id = $1', [order.id]))
+        .toEqual({ refunded_usd_cents: 1000, order_status: 'confirmed' })
+
+      const full: any = { id: `${evtId}_r2`, type: 'charge.refunded', data: { object: { id: 'ch_1', payment_intent: `pi_${evtId}`, amount: 5100, amount_refunded: 5100, refunded: true } } }
+      await processStripeEvent(getServiceClient(), full)
+      const after = await queryOne<any>('SELECT refunded_usd_cents, order_status, refund_alerted_at FROM pet_orders WHERE id = $1', [order.id])
+      expect(after).toMatchObject({ refunded_usd_cents: 5100, order_status: 'cancelled' })
+
+      const dispute: any = { id: `${evtId}_d1`, type: 'charge.dispute.created', data: { object: { id: 'dp_1', payment_intent: `pi_${evtId}`, status: 'needs_response' } } }
+      await processStripeEvent(getServiceClient(), dispute)
+      expect(await queryOne('SELECT dispute_status FROM pet_orders WHERE id = $1', [order.id])).toEqual({ dispute_status: 'needs_response' })
+    } finally {
+      await queryDB(`DELETE FROM stripe_events WHERE id LIKE $1`, [`${evtId}%`])
+    }
+  })
+})
+
+describe('card orders: refunds and disputes arriving out of order', () => {
+  const sessionFor = (o: { id: string; session: string }) => ({
+    id: o.session, client_reference_id: o.id, metadata: { order_id: o.id }, mode: 'payment', status: 'complete',
+    payment_status: 'paid', currency: 'usd', amount_total: 5100, total_details: { amount_tax: 0 }, payment_intent: 'pi_early_test',
+  })
+
+  it('a fully refunded order cannot be marked shipped', async () => {
+    const order = await seedCardOrder(null)
+    await queryDB(`UPDATE pet_orders SET refunded_usd_cents = 5100, refunded_at = NOW() WHERE id = $1`, [order.id])
+    expect(await shipPetOrder(getServiceClient(), order.id, { trackingNumber: '', carrier: 'USPS' })).toMatchObject({ success: false })
+    expect(await queryOne('SELECT order_status FROM pet_orders WHERE id = $1', [order.id])).toEqual({ order_status: 'confirmed' })
+    // A partial refund can still ship
+    await queryDB(`UPDATE pet_orders SET refunded_usd_cents = 600 WHERE id = $1`, [order.id])
+    await shipPetOrder(getServiceClient(), order.id, { trackingNumber: '', carrier: 'USPS' })
+    expect(await queryOne('SELECT order_status FROM pet_orders WHERE id = $1', [order.id])).toEqual({ order_status: 'shipped' })
+  })
+
+  it('a refund before the payment is recorded is matched through the session; the late payment leaves the order cancelled', async () => {
+    const { applyChargeRefunded, applyCheckoutSession } = await import('@/lib/pet-card-checkout')
+    const order = await seedCardOrder(null, { paymentStatus: 'pending' })
+    const stripe = { checkout: { sessions: { list: async () => ({ data: [sessionFor(order)] }) } } } as any
+    const charge: any = { id: 'ch_early', payment_intent: 'pi_early_test', amount: 5100, amount_refunded: 5100, refunded: true }
+    expect(await applyChargeRefunded(getServiceClient(), charge, stripe)).toMatchObject({ detail: 'full_refund_cancelled' })
+    expect(await queryOne('SELECT order_status, payment_status, refunded_usd_cents, stripe_payment_intent_id FROM pet_orders WHERE id = $1', [order.id]))
+      .toEqual({ order_status: 'cancelled', payment_status: 'pending', refunded_usd_cents: 5100, stripe_payment_intent_id: 'pi_early_test' })
+    expect(await applyCheckoutSession(getServiceClient(), sessionFor(order) as any)).toMatchObject({ status: 'paid' })
+    expect(await queryOne('SELECT order_status, payment_status FROM pet_orders WHERE id = $1', [order.id]))
+      .toEqual({ order_status: 'cancelled', payment_status: 'paid' })
+  })
+
+  it('a stale dispute event never replaces a final status', async () => {
+    const { applyDispute } = await import('@/lib/pet-card-checkout')
+    const order = await seedCardOrder(null)
+    await queryDB(`UPDATE pet_orders SET stripe_payment_intent_id = 'pi_dispute_test' WHERE id = $1`, [order.id])
+    const d = (status: string): any => ({ id: 'dp_t', payment_intent: 'pi_dispute_test', status })
+    await applyDispute(getServiceClient(), d('needs_response'), 'created')
+    await applyDispute(getServiceClient(), d('won'), 'closed')
+    expect(await applyDispute(getServiceClient(), d('needs_response'), 'created')).toMatchObject({ status: 'unchanged' })
+    expect(await queryOne('SELECT dispute_status FROM pet_orders WHERE id = $1', [order.id])).toEqual({ dispute_status: 'won' })
   })
 })

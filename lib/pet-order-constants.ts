@@ -5,7 +5,7 @@
 // (lib/pet-pricing.ts) and stores the dollars, the rate and the sats on the
 // order. The invoice is in sats; an order keeps its sats once created.
 //
-//   list price                 $50  (the card price, once card checkout exists)
+//   list price                 $50  (the card price; $45 by card with a friend's link)
 //   paying in bitcoin          $5 off -> $45 (the headline price)
 //   a friend's referral link   another $5 off -> $40 in bitcoin
 //   shipping (added at checkout) $6 US, $11 Alaska/Hawaii
@@ -29,6 +29,11 @@ export const REFERRAL_DAILY_CAP = 20
 /** Device price in bitcoin, in US cents: the list price less the bitcoin discount, less the friend discount for a referred order. Server-decided. */
 export function petDevicePriceUsdCents(referred: boolean): number {
   return PET_LIST_PRICE_USD_CENTS - BITCOIN_DISCOUNT_USD_CENTS - (referred ? REFERRAL_DISCOUNT_USD_CENTS : 0)
+}
+
+/** Device price by card, in US cents: the list price, less the friend discount for a referred order. Server-decided. */
+export function petCardDevicePriceUsdCents(referred: boolean): number {
+  return PET_LIST_PRICE_USD_CENTS - (referred ? REFERRAL_DISCOUNT_USD_CENTS : 0)
 }
 
 /** "$45" from 4500, "$45.50" from 4550 */

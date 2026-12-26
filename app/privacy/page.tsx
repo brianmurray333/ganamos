@@ -31,7 +31,7 @@ export default function PrivacyPage() {
         <Card className="shadow-lg bg-white">
           <CardContent className="p-8 prose prose-lg max-w-none">
             <div className="text-sm text-gray-600 mb-6">
-              <strong>Effective Date:</strong> June 1st, 2025 · <strong>Last updated:</strong> November 25, 2026
+              <strong>Effective Date:</strong> June 1st, 2025 · <strong>Last updated:</strong> December 26, 2026
             </div>
 
             <p className="text-gray-700 mb-6">
@@ -60,7 +60,7 @@ export default function PrivacyPage() {
             </p>
             <ul className="list-disc pl-6 mb-4 text-gray-700 space-y-2">
               <li><strong>Contact and shipping details:</strong> your name, email address and shipping address.</li>
-              <li><strong>Order and payment details:</strong> order number, items, prices in sats, the Lightning invoice and whether it was paid. Payment is made over the Bitcoin Lightning Network; we never receive card or bank details.</li>
+              <li><strong>Order and payment details:</strong> order number, items, prices, and how you paid. If you pay in bitcoin, that is the Lightning invoice and whether it was paid. If you pay by card, your payment is processed by Stripe on its own checkout page: we receive the amounts paid, any refund or dispute, and Stripe's payment reference, and we never see or store your full card number.</li>
               <li><strong>Abuse prevention:</strong> a keyed hash of your IP address (not the address itself), used only to limit how many orders can be placed from one network.</li>
             </ul>
             <p className="text-gray-700 mb-4">
@@ -96,6 +96,7 @@ export default function PrivacyPage() {
             <p className="text-gray-700 mb-4">We only share it with:</p>
             <ul className="list-disc pl-6 mb-4 text-gray-700 space-y-2">
               <li>Service providers (e.g., Twilio, for SMS delivery; Supabase or similar platforms for identity management and data storage; Resend, for email delivery).</li>
+              <li>Stripe, our card payment processor, if you pay for a Satoshi Pet order by card. Stripe receives your name, email address, shipping address and order number, and collects your card details directly. Stripe handles them under its own privacy policy at <a href="https://stripe.com/privacy" className="text-emerald-600 hover:text-emerald-700 underline">stripe.com/privacy</a>.</li>
               <li>The shipping carrier that delivers your Satoshi Pet order, which receives your name and shipping address.</li>
               <li>Government authorities if legally required, such as in response to valid subpoenas or court orders.</li>
             </ul>

@@ -6,6 +6,7 @@ import { checkRateLimit } from "@/lib/rate-limiter"
 import { hashClientIp } from "@/lib/pet-orders"
 import { findReferrer, normalizeReferralUsername, publicReferral } from "@/lib/referrals"
 import { SatoshiPetStore } from "../../store"
+import { cardCheckoutEnabled, stripeTaxEnabled } from "@/lib/stripe"
 
 /**
  * satoshipet.com/<username> (middleware.ts rewrites it here): a friend's
@@ -39,5 +40,10 @@ export default async function ReferralPage({ params }: { params: { username: str
   const referrer = await findReferrer(createServerSupabaseClient({ supabaseKey: process.env.SUPABASE_SECRET_API_KEY }), username)
   if (!referrer) redirect(home)
 
-  return <SatoshiPetStore referral={publicReferral(referrer)} />
+  return (
+    <SatoshiPetStore
+      referral={publicReferral(referrer)}
+      cardCheckout={{ enabled: cardCheckoutEnabled(), taxEnabled: stripeTaxEnabled() }}
+    />
+  )
 }

@@ -4,8 +4,12 @@
  * The satoshipet.com store: the landing page and the checkout form. Rendered
  * at "/" and, with `referral`, at satoshipet.com/<username> (a friend's
  * referral link: the Holo foil banner and the friend price). The server
- * decides the real price when the order is created (createPetOrder); the
- * prices here are for display.
+ * decides the real price when the order is created (createPetOrder, or
+ * createPetCardCheckout for card); the prices here are for display.
+ *
+ * Paying by card (Stripe Checkout) is offered only when the server says it is
+ * enabled (`cardCheckout`, from lib/stripe.ts); bitcoin stays the default and
+ * the headline price.
  */
 import { useState, useEffect, useCallback, type ReactNode } from "react"
 import { RETURNS_POLICY_HREF, STORE_POLICY_LINKS } from "@/lib/store-policies"
@@ -17,8 +21,9 @@ import { ArrowRight, ChevronDown, Loader2 } from "lucide-react"
 import { toast } from "@/components/ui/toast"
 import { SatoshiPetLanding } from "./landing"
 import { ReferralBanner } from "./referral-banner"
-import { 
-  createPetOrder, 
+import {
+  createPetOrder,
+  createPetCardCheckout,
   calculateShippingCost,
 } from "@/app/actions/pet-order-actions"
 import { getCookieReferral } from "@/app/actions/referral-actions"
@@ -31,6 +36,7 @@ import {
   SHIPPING_US_USD_CENTS,
   SHIPPING_AK_HI_USD_CENTS,
   formatUsdCents,
+  petCardDevicePriceUsdCents,
   IN_STOCK_TEXT,
   SUPPORT_EMAIL,
   GANAMOS_CONNECT_PET_URL,
@@ -67,6 +73,14 @@ const US_STATES = [
 ]
 
 type CheckoutStep = 'landing' | 'shipping'
+type PayMethod = 'bitcoin' | 'card'
+
+/** Whether card checkout is offered (decided on the server: lib/stripe.ts) */
+export interface CardCheckoutOptions {
+  enabled: boolean
+  /** Stripe Tax is on: sales tax may be added on the card checkout page */
+  taxEnabled: boolean
+}
 
 type FieldErrors = Partial<Record<PetOrderField, string>>
 
@@ -76,8 +90,15 @@ type FieldErrors = Partial<Record<PetOrderField, string>>
 const REFERRAL_COOKIE = "sp_ref"
 const REFERRAL_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 3600
 
-export function SatoshiPetStore({ referral: referralProp = null }: { referral?: PublicReferral | null }) {
+export function SatoshiPetStore({
+  referral: referralProp = null,
+  cardCheckout = { enabled: false, taxEnabled: false },
+}: {
+  referral?: PublicReferral | null
+  cardCheckout?: CardCheckoutOptions
+}) {
   const router = useRouter()
+  const cardEnabled = cardCheckout.enabled
   const [referral, setReferral] = useState<PublicReferral | null>(referralProp)
 
   // A referral link: remember it. The plain homepage: pick up a remembered one.
@@ -99,6 +120,18 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
   // created): the bitcoin price in dollars, less the friend discount
   const discountUsdCents = referral?.discountUsdCents ?? 0
   const DEVICE_PRICE_USD_CENTS = BITCOIN_PRICE_USD_CENTS - discountUsdCents
+  // By card: the list price, less the same friend discount
+  const CARD_DEVICE_PRICE_USD_CENTS = petCardDevicePriceUsdCents(discountUsdCents > 0)
+  const [payMethod, setPayMethod] = useState<PayMethod>('bitcoin')
+  const payingByCard = cardEnabled && payMethod === 'card'
+  const devicePriceForMethod = payingByCard ? CARD_DEVICE_PRICE_USD_CENTS : DEVICE_PRICE_USD_CENTS
+
+  // Back from Stripe's checkout page without paying
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("checkout") !== "cancelled") return
+    toast("Card payment cancelled", { description: "You weren't charged. You can try again or pay with bitcoin." })
+    window.history.replaceState(null, "", window.location.pathname)
+  }, [])
   const [step, setStep] = useState<CheckoutStep>('landing')
   const [bitcoinPrice, setBitcoinPrice] = useState<number | null>(null)
   const [isLoadingPrice, setIsLoadingPrice] = useState(true)
@@ -235,6 +268,17 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
       const shipping = validation.value.addressLine2 === null
         ? { ...validation.value, addressLine2: undefined }
         : { ...validation.value, addressLine2: validation.value.addressLine2 }
+      if (payingByCard) {
+        const card = await createPetCardCheckout({ ...shipping, referral: referral?.username ?? null })
+        if (card.success && card.checkoutUrl) {
+          window.location.assign(card.checkoutUrl)
+          return // keep the button disabled while leaving for Stripe
+        }
+        setServerErrors((card.fieldErrors || {}) as FieldErrors)
+        toast.error("Card checkout failed", { description: card.error })
+        setIsCreatingOrder(false)
+        return
+      }
       const result = await createPetOrder({ ...shipping, referral: referral?.username ?? null })
 
       if (result.success && result.orderNumber && result.accessToken) {
@@ -253,7 +297,9 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
   const faqs: { q: string; a: ReactNode }[] = [
     {
       q: "How much is it?",
-      a: `${formatUsdCents(BITCOIN_PRICE_USD_CENTS)} when you pay in bitcoin (${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} regular price). Shipping is ${formatUsdCents(SHIPPING_US_USD_CENTS)}, or ${formatUsdCents(SHIPPING_AK_HI_USD_CENTS)} to Alaska and Hawaii. You pay in sats at the live rate when you order.`,
+      a: cardEnabled
+        ? `${formatUsdCents(BITCOIN_PRICE_USD_CENTS)} when you pay in bitcoin, or ${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} by card. Shipping is ${formatUsdCents(SHIPPING_US_USD_CENTS)}, or ${formatUsdCents(SHIPPING_AK_HI_USD_CENTS)} to Alaska and Hawaii. In bitcoin you pay in sats at the live rate when you order.`
+        : `${formatUsdCents(BITCOIN_PRICE_USD_CENTS)} when you pay in bitcoin (${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} regular price). Shipping is ${formatUsdCents(SHIPPING_US_USD_CENTS)}, or ${formatUsdCents(SHIPPING_AK_HI_USD_CENTS)} to Alaska and Hawaii. You pay in sats at the live rate when you order.`,
     },
     {
       q: "Does my kid get a share link?",
@@ -307,7 +353,10 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
         orderWord="Order"
         price={formatUsdCents(DEVICE_PRICE_USD_CENTS)}
         wasPrice={discountUsdCents > 0 ? formatUsdCents(BITCOIN_PRICE_USD_CENTS) : undefined}
-        priceNote={`${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} regular price · ${formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)} off when you pay in bitcoin`}
+        priceNote={cardEnabled
+          ? `or ${formatUsdCents(CARD_DEVICE_PRICE_USD_CENTS)} by card`
+          : `${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} regular price · ${formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)} off when you pay in bitcoin`}
+        payLine={cardEnabled ? "Pay with Bitcoin Lightning or card" : undefined}
         banner={banner}
         sats={approxSats(DEVICE_PRICE_USD_CENTS)}
         faqs={faqs}
@@ -371,15 +420,15 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
                   </div>
                   <div className="ml-auto text-right">
                     {discountUsdCents > 0 && (
-                      <p className="m-0 text-sm font-bold text-[#6B6680] line-through" aria-label={`Was ${formatUsdCents(BITCOIN_PRICE_USD_CENTS)}`}>
-                        {formatUsdCents(BITCOIN_PRICE_USD_CENTS)}
+                      <p className="m-0 text-sm font-bold text-[#6B6680] line-through" aria-label={`Was ${formatUsdCents(payingByCard ? PET_LIST_PRICE_USD_CENTS : BITCOIN_PRICE_USD_CENTS)}`}>
+                        {formatUsdCents(payingByCard ? PET_LIST_PRICE_USD_CENTS : BITCOIN_PRICE_USD_CENTS)}
                       </p>
                     )}
                     <p className="m-0 inline-flex items-center gap-1.5 whitespace-nowrap text-[22px] font-extrabold" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>
-                      <img src="/satoshi-pet/v2/coin.png" alt="" width={20} height={20} className="h-5 w-5" />
-                      {formatUsdCents(DEVICE_PRICE_USD_CENTS)}
+                      {!payingByCard && <img src="/satoshi-pet/v2/coin.png" alt="" width={20} height={20} className="h-5 w-5" />}
+                      {formatUsdCents(devicePriceForMethod)}
                     </p>
-                    <p className="m-0 text-sm font-bold text-[#6B6680]">in bitcoin</p>
+                    <p className="m-0 text-sm font-bold text-[#6B6680]">{payingByCard ? "by card" : "in bitcoin"}</p>
                   </div>
                 </div>
 
@@ -523,16 +572,49 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
                       {renderFieldError('postalCode')}
                     </div>
 
-                    {/* Order Summary (dollars; the sats are set when the order is placed) */}
-                    <div className="mt-8 rounded-3xl bg-[#FFF7E8] p-5 space-y-3" data-order-summary="">
+                    {cardEnabled && (
+                      <fieldset className="mt-8" data-pay-method="">
+                        <legend className="mb-2 text-[15px] font-extrabold text-[#1F1A3D]">How would you like to pay?</legend>
+                        <div className="grid gap-3">
+                          {([
+                            ['bitcoin', 'Bitcoin (Lightning)', `${formatUsdCents(DEVICE_PRICE_USD_CENTS)}`, `Save ${formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)}: pay in sats at the live rate`],
+                            ['card', 'Card', `${formatUsdCents(CARD_DEVICE_PRICE_USD_CENTS)}`, 'Credit or debit card, on Stripe\'s secure checkout'],
+                          ] as const).map(([value, label, price, note]) => (
+                            <label
+                              key={value}
+                              className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 bg-white px-4 py-3 ${payMethod === value ? 'border-[#8b5cf6] shadow-[0_0_0_2px_#8b5cf6_inset]' : 'border-[#E7DFF5]'}`}
+                            >
+                              <input
+                                type="radio"
+                                name="payMethod"
+                                value={value}
+                                checked={payMethod === value}
+                                onChange={() => setPayMethod(value)}
+                                className="h-5 w-5 flex-none cursor-pointer appearance-none rounded-full border-2 border-[#C9BFE0] bg-white checked:border-[#8b5cf6] checked:bg-[#8b5cf6] checked:shadow-[inset_0_0_0_3px_#fff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8b5cf6]"
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-[16px] font-extrabold text-[#1F1A3D]">{label}</span>
+                                <span className="block text-sm text-[#6B6680]">{note}</span>
+                              </span>
+                              <span className="flex-none text-[18px] font-extrabold text-[#1F1A3D]">{price}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    )}
+
+                    {/* Order Summary (dollars; for bitcoin the sats are set when the order is placed) */}
+                    <div className={`${cardEnabled ? 'mt-5' : 'mt-8'} rounded-3xl bg-[#FFF7E8] p-5 space-y-3`} data-order-summary="">
                       <div className="flex justify-between text-[15px] font-bold text-[#1F1A3D]">
                         <span>Satoshi Pet</span>
                         <span>{formatUsdCents(PET_LIST_PRICE_USD_CENTS)}</span>
                       </div>
-                      <div className="flex justify-between text-[15px] font-bold text-[#15803d]">
-                        <span>Paying in bitcoin</span>
-                        <span>-{formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)}</span>
-                      </div>
+                      {!payingByCard && (
+                        <div className="flex justify-between text-[15px] font-bold text-[#15803d]">
+                          <span>Paying in bitcoin</span>
+                          <span>-{formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)}</span>
+                        </div>
+                      )}
                       {discountUsdCents > 0 && referral && (
                         <div className="flex justify-between text-[15px] font-bold text-[#15803d]">
                           <span>Friend discount ({referral.friendName})</span>
@@ -556,8 +638,11 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
                       <div className="flex justify-between pt-3 border-t-2 border-dashed border-[#EADFCB] text-xl font-extrabold text-[#1F1A3D] [font-family:var(--spv-baloo),sans-serif]">
                         <span>Total</span>
                         <div className="text-right">
-                          <span>{formatUsdCents(DEVICE_PRICE_USD_CENTS + (shippingUsdCents ?? 0))}</span>
-                          {shippingUsdCents !== null && approxSats(DEVICE_PRICE_USD_CENTS + shippingUsdCents) && (
+                          <span>{formatUsdCents(devicePriceForMethod + (shippingUsdCents ?? 0))}</span>
+                          {payingByCard && cardCheckout.taxEnabled && (
+                            <p className="text-sm font-bold text-[#6B6680] [font-family:var(--spv-nunito),sans-serif]">plus sales tax, if any</p>
+                          )}
+                          {!payingByCard && shippingUsdCents !== null && approxSats(DEVICE_PRICE_USD_CENTS + shippingUsdCents) && (
                             <p className="text-sm font-bold text-[#6B6680] [font-family:var(--spv-nunito),sans-serif]">
                               ≈ {approxSats(DEVICE_PRICE_USD_CENTS + shippingUsdCents)} sats
                             </p>
@@ -578,7 +663,7 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
                         </>
                       ) : (
                         <>
-                          Continue to Payment
+                          {payingByCard ? "Continue to card payment" : "Continue to Payment"}
                           <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
                         </>
                       )}
@@ -590,7 +675,9 @@ export function SatoshiPetStore({ referral: referralProp = null }: { referral?: 
                   {" "}<a href={RETURNS_POLICY_HREF} className="underline">Details</a>
                 </p>
                 <p className="mt-3 text-center text-sm text-[#6B6680]">
-                  You&apos;ll pay in sats with Bitcoin Lightning on the next step, at the rate when you place the order.
+                  {payingByCard
+                    ? <>You&apos;ll pay on Stripe&apos;s secure checkout page next. We never see your card number.</>
+                    : <>You&apos;ll pay in sats with Bitcoin Lightning on the next step, at the rate when you place the order.</>}
                   {" "}See <a href="/shipping" className="font-bold underline">Shipping &amp; Returns</a>,
                   {" "}our <a href="/privacy" className="font-bold underline">Privacy Policy</a>
                   {" "}and <a href="/terms" className="font-bold underline">Terms</a>.

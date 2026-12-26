@@ -22,6 +22,7 @@ import {
   SUPPORT_EMAIL,
 } from "@/lib/pet-order-constants"
 import { payReferralReward, sweepReferralRewards } from "@/lib/referrals"
+import { stripePaymentDashboardUrl } from "@/lib/stripe"
 
 export const PET_SITE_URL = "https://satoshipet.com"
 
@@ -421,8 +422,19 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
   const totalUsd = orderTotalUsdCents(order)
   const row = (label: string, value: string) =>
     `<tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">${label}</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;">${value}</td></tr>`
-  // Orders priced in dollars show the dollars with the sats paid; older orders, the sats
-  const priceRows = totalUsd !== null
+  // Card orders show the dollars paid by card; orders priced in dollars show
+  // the dollars with the sats paid; older orders, the sats
+  const isCard = orderPaymentMethod(order) === "card"
+  const cardTax = Number(order.tax_usd_cents) || 0
+  const cardPaid = (order.amount_paid_usd_cents != null ? Number(order.amount_paid_usd_cents) : totalUsd ?? 0) + cardTax
+  const priceRows = isCard
+    ? [
+        row(Number(order.referral_discount_usd_cents) > 0 ? "Satoshi Pet (friend price)" : "Satoshi Pet", escapeHtml(formatUsdCents(Number(order.price_usd_cents)))),
+        row("Shipping", escapeHtml(formatUsdCents(Number(order.shipping_usd_cents)))),
+        cardTax > 0 ? row("Sales tax", escapeHtml(formatUsdCents(cardTax))) : "",
+        row("Amount Paid", `<strong>${escapeHtml(formatUsdCents(cardPaid))}</strong><br><span style="font-size:13px;color:#6b7280;">paid by card</span>`),
+      ].join("")
+    : totalUsd !== null
     ? [
         row(discount > 0 ? "Satoshi Pet (friend price, in bitcoin)" : "Satoshi Pet (in bitcoin)", escapeHtml(formatUsdCents(Number(order.price_usd_cents)))),
         row("Shipping", escapeHtml(formatUsdCents(Number(order.shipping_usd_cents)))),
@@ -495,6 +507,15 @@ export function renderAdminOrderNotificationEmail(
   opts: { paidAfterCancel?: boolean } = {}
 ): { subject: string; html: string } {
   const fmt = (n: unknown) => (n == null ? "N/A" : escapeHtml(Number(n).toLocaleString("en-US")))
+  const usd = (n: unknown) => escapeHtml(formatUsdCents(Number(n) || 0))
+  const card = orderPaymentMethod(order) === "card"
+  const cardTotal = (Number(order.amount_paid_usd_cents) || 0) + (Number(order.tax_usd_cents) || 0)
+  const stripeUrl = card ? stripePaymentDashboardUrl(order.stripe_payment_intent_id) : null
+  const alreadyRefunded = card && cardTotal > 0 && (Number(order.refunded_usd_cents) || 0) >= cardTotal
+  const cardPaymentHtml = `<p style="font-size:28px;font-weight:bold;color:#15803d;margin:0 0 12px;">${usd(cardTotal)} paid by card</p>
+      <p style="margin:0;">Device: ${usd(order.price_usd_cents)} &middot; Shipping: ${usd(order.shipping_usd_cents)}${Number(order.tax_usd_cents) > 0 ? ` &middot; Tax: ${usd(order.tax_usd_cents)}` : ""}</p>
+      ${Number(order.referral_discount_usd_cents) > 0 ? `<p style="margin:4px 0 0;color:#6b7280;">Friend discount ${usd(order.referral_discount_usd_cents)}${order.referral_reward_sats != null ? ` &middot; referral reward ${fmt(order.referral_reward_sats)} sats, decided when it ships` : " &middot; referral reward decided when it ships"}</p>` : ""}
+      ${stripeUrl ? `<p style="margin:8px 0 0;"><a href="${escapeHtml(stripeUrl)}" style="color:#7c3aed;">Open the payment in Stripe</a>${opts.paidAfterCancel && !alreadyRefunded ? " (refund it there)" : ""}</p>` : ""}`
   const html = `
 <!DOCTYPE html>
 <html>
@@ -502,19 +523,22 @@ export function renderAdminOrderNotificationEmail(
 <body style="margin:0;padding:0;background:#f5f5f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.6;color:#333333;">
   <div style="max-width:600px;margin:0 auto;padding:20px;">
     <div style="background:#ffffff;border-radius:12px;padding:24px;margin-bottom:16px;">
-      ${opts.paidAfterCancel
+      ${opts.paidAfterCancel && alreadyRefunded
+        ? `<h1 style="color:#b91c1c;margin:0 0 16px;font-size:24px;">Paid after cancellation: already refunded</h1>
+      <p style="margin:0 0 12px;">This card payment was refunded in Stripe before it was recorded here, and the order was cancelled. The payment is now recorded on the cancelled order; nothing else to do.</p>`
+        : opts.paidAfterCancel
         ? `<h1 style="color:#b91c1c;margin:0 0 16px;font-size:24px;">Paid after cancellation: refund due</h1>
       <p style="margin:0 0 12px;">This order was cancelled before its invoice was paid. The payment has been recorded; refund the buyer and keep the order cancelled.</p>`
         : `<h1 style="color:#15803d;margin:0 0 16px;font-size:24px;">New Satoshi Pet Order (paid)</h1>`}
       <p style="color:#6b7280;font-size:14px;margin:0 0 4px;">Order Number</p>
       <p style="font-size:28px;font-weight:bold;color:#7c3aed;margin:0;">${escapeHtml(order.order_number)}</p>
-      ${Number(order.referral_discount_sats) > 0 ? `<p style="margin:8px 0 0;">Referral order (friend discount: ${fmt(order.referral_discount_sats)} sats)</p>` : ""}
+      ${Number(order.referral_discount_sats) > 0 ? `<p style="margin:8px 0 0;">Referral order (friend discount: ${fmt(order.referral_discount_sats)} sats)</p>` : ""}${card && order.referrer_id ? `<p style="margin:8px 0 0;">Referral order, paid by card</p>` : ""}
     </div>
     <div style="background:#ffffff;border-radius:12px;padding:24px;margin-bottom:16px;">
       <h2 style="color:#1a1a1a;margin:0 0 12px;font-size:18px;">Payment</h2>
-      <p style="font-size:28px;font-weight:bold;color:#15803d;margin:0 0 12px;">${fmt(order.total_price_sats)} sats</p>
+      ${card ? cardPaymentHtml : `<p style="font-size:28px;font-weight:bold;color:#15803d;margin:0 0 12px;">${fmt(order.total_price_sats)} sats</p>
       <p style="margin:0;">Device: ${fmt(order.device_price_sats)} sats &middot; Shipping: ${fmt(order.shipping_price_sats)} sats</p>
-      ${orderTotalUsdCents(order) !== null ? `<p style="margin:4px 0 0;color:#6b7280;">${escapeHtml(formatUsdCents(orderTotalUsdCents(order)!))} at $${fmt(order.bitcoin_price_usd)}/BTC${order.referral_reward_sats != null ? ` &middot; referral reward ${fmt(order.referral_reward_sats)} sats` : ""}</p>` : ""}
+      ${orderTotalUsdCents(order) !== null ? `<p style="margin:4px 0 0;color:#6b7280;">${escapeHtml(formatUsdCents(orderTotalUsdCents(order)!))} at $${fmt(order.bitcoin_price_usd)}/BTC${order.referral_reward_sats != null ? ` &middot; referral reward ${fmt(order.referral_reward_sats)} sats` : ""}</p>` : ""}`}
     </div>
     <div style="background:#ffffff;border-radius:12px;padding:24px;margin-bottom:16px;">
       <h2 style="color:#1a1a1a;margin:0 0 12px;font-size:18px;">Customer</h2>
@@ -532,7 +556,9 @@ export function renderAdminOrderNotificationEmail(
 </body>
 </html>`
   return {
-    subject: `${opts.paidAfterCancel ? "REFUND DUE - paid after cancellation" : "New Order"}: ${order.order_number} - ${Number(order.total_price_sats).toLocaleString("en-US")} sats`,
+    subject: `${opts.paidAfterCancel ? (alreadyRefunded ? "Paid after cancellation, already refunded" : "REFUND DUE - paid after cancellation") : "New Order"}: ${order.order_number} - ${
+      card ? `${formatUsdCents(cardTotal)} by card` : `${Number(order.total_price_sats).toLocaleString("en-US")} sats`
+    }`,
     html,
   }
 }
