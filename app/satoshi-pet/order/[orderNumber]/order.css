@@ -54,6 +54,18 @@
   .so-stage *,.so-coin-spin{animation:none!important}
   .so-coin,.so-burst{display:none}
 }
+/* Phones and tablets: a smaller stage, so the order card comes up sooner */
+@media (max-width: 1023px){
+  .so-stage{height:186px;max-width:340px;margin-bottom:0}
+  .so-main{top:30px;width:172px;margin-left:-86px}
+  .so-coin{--d:72px;width:26px;height:26px;margin-left:-28px}
+  .so-side-a{width:66px;bottom:14px}
+  .so-side-b{width:60px;bottom:14px}
+  .so-blob{inset:20px 14px 12px}
+  .so-stage.so-compact{height:168px}
+  .so-compact .so-main{top:28px;width:150px;margin-left:-75px}
+  .so-compact .so-coin{--d:62px;width:22px;height:22px;margin-left:-24px}
+}
 @media (max-width: 380px){
   .so-side-a{width:66px}
   .so-side-b{width:60px}
