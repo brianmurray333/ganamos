@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { CheckCircle2, Clock, Package, Mail, ArrowRight, Loader2, Copy, Check, Wallet } from "lucide-react"
+import { Clock, Package, Mail, ArrowRight, Loader2, Copy, Check, Wallet } from "lucide-react"
 import { toast } from "@/components/ui/toast"
 import QRCode from "@/components/qr-code"
 import {
@@ -14,7 +14,8 @@ import {
   type FullOrderView,
   type PublicOrderView,
 } from "@/app/actions/pet-order-actions"
-import { GANAMOS_SIGNUP_FOR_PET_URL, IN_STOCK_TEXT, SUPPORT_EMAIL, formatUsdCents } from "@/lib/pet-order-constants"
+import { GANAMOS_SIGNUP_FOR_PET_URL, SUPPORT_EMAIL, formatUsdCents } from "@/lib/pet-order-constants"
+import { CoinSpinner, PetStage } from "./pet-stage"
 
 const POLL_INTERVAL_MS = 4000
 // A card payment is usually confirmed within seconds (Stripe's webhook); check
@@ -22,6 +23,8 @@ const POLL_INTERVAL_MS = 4000
 const CARD_POLL_FAST_MS = 3000
 const CARD_POLL_SLOW_MS = 15000
 const CARD_POLL_FAST_FOR_MS = 3 * 60_000
+// After this long confirming a card payment, say it can take a little longer
+const CARD_SLOW_NOTICE_MS = 45_000
 
 type OrderData = PublicOrderView | FullOrderView
 
@@ -45,6 +48,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
   const [hasAccess, setHasAccess] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [cardSlow, setCardSlow] = useState(false)
 
   const loadOrder = useCallback(async () => {
     try {
@@ -66,6 +70,13 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
   useEffect(() => {
     loadOrder()
   }, [loadOrder])
+
+  const awaitingCard = !!order && order.paymentMethod === "card" && order.paymentStatus === "pending"
+  useEffect(() => {
+    if (!awaitingCard) return
+    const id = setTimeout(() => setCardSlow(true), CARD_SLOW_NOTICE_MS)
+    return () => clearTimeout(id)
+  }, [awaitingCard])
 
   if (isLoading) {
     return (
@@ -108,6 +119,9 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
   const cardExpired = isCard && isExpired
   const refunded = isCard && !!full && (full.refundedUsdCents ?? 0) > 0
 
+  // The happy pet: paid orders that aren't cancelled
+  const celebrating = isPaid && order.orderStatus !== "cancelled"
+
   const statusLabel = isPaid
     ? order.orderStatus === "shipped" ? "Shipped"
       : order.orderStatus === "delivered" ? "Delivered"
@@ -136,13 +150,20 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
 
       <main className="max-w-2xl mx-auto px-4 py-10">
         <div className="text-center mb-8">
-          {isPaid ? (
-            <div className="w-20 h-20 bg-[#DCF5E5] rounded-full flex items-center justify-center mx-auto mb-4">
-              <CheckCircle2 className="h-10 w-10 text-[#16a34a]" aria-hidden="true" />
-            </div>
+          {celebrating ? (
+            <PetStage
+              mood="happy"
+              celebrate={!isShipped}
+              note={order.orderStatus === "delivered" ? "Delivered!" : isShipped ? "On its way to you!" : "Yay, your pet is coming!"}
+              noteIcon={isShipped ? "box" : "heart"}
+            />
           ) : confirmingCard ? (
+            <PetStage mood="waiting" note={"Your pet is getting ready\u2026"} />
+          ) : canPay ? (
+            <PetStage mood="waiting" compact note="Your pet is hungry for sats" />
+          ) : isPaid ? (
             <div className="w-20 h-20 bg-[#EDE6FF] rounded-full flex items-center justify-center mx-auto mb-4">
-              <Loader2 className="h-10 w-10 animate-spin text-[#6d28d9] motion-reduce:animate-none" aria-hidden="true" />
+              <Package className="h-10 w-10 text-[#6d28d9]" aria-hidden="true" />
             </div>
           ) : (
             <div className="w-20 h-20 bg-[#FFE9CC] rounded-full flex items-center justify-center mx-auto mb-4">
@@ -151,20 +172,27 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
           )}
           <h1 className="text-[40px] leading-tight font-extrabold mb-2 [font-family:var(--spv-baloo),sans-serif]">
             {isPaid
-              ? order.orderStatus === "cancelled" ? statusLabel : "Order Confirmed!"
+              ? order.orderStatus === "cancelled" ? statusLabel
+                : order.orderStatus === "delivered" ? "Your pet has arrived!"
+                : isShipped ? "Your pet is on its way!"
+                : "You're all set!"
               : canPay ? "Complete Your Payment"
-              : confirmingCard ? "Confirming payment\u2026"
+              : confirmingCard ? "Almost there\u2026"
               : statusLabel}
           </h1>
           <p className="text-[#3d3760]" role={confirmingCard ? "status" : undefined}>
             {isPaid
               ? order.orderStatus === "cancelled"
                 ? refunded ? "This order was cancelled and your card was refunded." : "This order was cancelled."
-                : "Thank you for your order! We'll email you when your Satoshi Pet is on its way."
+                : isShipped
+                  ? `Your Satoshi Pet ${order.orderStatus === "delivered" ? "was delivered" : "has shipped"}. Thanks for your order!`
+                  : "Your order is confirmed. Thank you! We'll email you when your Satoshi Pet is on its way."
               : canPay
                 ? "Pay the Lightning invoice below to confirm your order."
                 : confirmingCard
-                  ? "Thanks! We're confirming your card payment with Stripe. This usually takes a few seconds; you can keep this page open."
+                  ? cardSlow
+                    ? "This is taking a little longer than usual. This page will update by itself, or you can close it: we'll email you as soon as your payment is confirmed."
+                    : "We're confirming your card payment. This usually takes a few seconds, and this page updates by itself."
                   : cardExpired
                     ? "This card checkout closed before it was paid, so you weren't charged. You can place a new order any time."
                     : "This order hasn't been paid yet."}
@@ -264,16 +292,18 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
                   <dd className="font-semibold">-{full.referralDiscountSats.toLocaleString()} sats</dd>
                 </div>
               )}
-              <div className="sm:col-span-2">
-                <dt className="text-sm text-[#6B6680] mb-1">Shipping</dt>
-                <dd className="font-semibold">
-                  {isShipped
-                    ? full?.shippedAt
-                      ? `Shipped ${new Date(full.shippedAt).toLocaleDateString()}`
-                      : "Shipped"
-                    : IN_STOCK_TEXT}
-                </dd>
-              </div>
+              {(isShipped || celebrating) && (
+                <div className="sm:col-span-2">
+                  <dt className="text-sm text-[#6B6680] mb-1">Shipping</dt>
+                  <dd className="font-semibold">
+                    {isShipped
+                      ? full?.shippedAt
+                        ? `Shipped ${new Date(full.shippedAt).toLocaleDateString()}`
+                        : "Shipped"
+                      : "We'll email you when it ships"}
+                  </dd>
+                </div>
+              )}
               {full?.trackingNumber && (
                 <div className="sm:col-span-2">
                   <dt className="text-sm text-[#6B6680] mb-1">
@@ -592,8 +622,8 @@ function PaymentPanel(props: {
             </a>
 
             <div className="flex items-center justify-center gap-2 text-[#a35400] mb-1" role="status">
-              <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              <span className="text-sm">Waiting for payment...</span>
+              <CoinSpinner />
+              <span className="text-sm font-bold">Waiting for payment...</span>
             </div>
             <p className="text-sm text-[#3d3760] mb-6">
               Invoice expires in <span className="font-mono">{formatCountdown(expiresAt - now)}</span>
