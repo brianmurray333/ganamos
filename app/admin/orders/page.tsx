@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -12,6 +12,8 @@ import {
   Truck,
   Mail,
   Undo2,
+  ChevronDown,
+  ListChecks,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import {
@@ -34,13 +36,29 @@ import { getAdminOrders, markOrderShipped, refundCardOrder, resendShippedEmail, 
 import { cardRefundEligibility, countsAsPaidOrder, summarizePetOrderRevenue } from "@/lib/pet-order-money"
 import { DEFAULT_SHIPPING_CARRIER, SHIPPING_CARRIERS, trackingUrl } from "@/lib/pet-order-shipping-shared"
 import { toast } from "@/components/ui/toast"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  ORDER_STATUSES,
+  PAID_ONLY_STATUSES,
+  REFUND_POLL_INTERVAL_MS,
+  REFUND_POLL_TIMEOUT_MS,
+  orderActionMenu,
+  pollUntil,
+  refundRecorded,
+  type OrderStatus,
+} from "@/lib/pet-order-admin-menu"
 
-// pet_orders.order_status (fulfilment) and pet_orders.payment_status, per the table's CHECK constraints
-type OrderStatus = "pending" | "confirmed" | "processing" | "shipped" | "delivered" | "cancelled"
+// pet_orders.payment_status, per the table's CHECK constraint (order_status: lib/pet-order-admin-menu.ts)
 type PaymentStatus = "pending" | "paid" | "expired" | "failed"
-
-const ORDER_STATUSES: OrderStatus[] = ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled"]
-const PAID_ONLY_STATUSES: OrderStatus[] = ["shipped", "delivered"]
 
 interface Order {
   id: string
@@ -75,9 +93,6 @@ interface Order {
   shipped_email_sent_at?: string | null
 }
 
-// Orders that can be marked shipped (or re-marked, to add or fix tracking)
-const SHIPPABLE: OrderStatus[] = ["pending", "confirmed", "processing", "shipped"]
-
 const statusColors: Record<OrderStatus, string> = {
   pending: "bg-yellow-500/20 text-yellow-400 border-yellow-500/30",
   confirmed: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
@@ -107,13 +122,14 @@ export default function AdminOrdersPage() {
   const [isShipping, setIsShipping] = useState(false)
   const [refundOrder, setRefundOrder] = useState<Order | null>(null)
   const [isRefunding, setIsRefunding] = useState(false)
-  // Refunds sent to Stripe whose webhook hasn't recorded them yet: order id -> refunded cents before
-  const [pendingRefunds, setPendingRefunds] = useState<Record<string, number>>({})
+  // Refunds sent to Stripe whose webhook hasn't recorded them yet: order id -> refunded cents
+  // before the refund, and whether the page gave up waiting (then it says "Refresh in a moment")
+  const [pendingRefunds, setPendingRefunds] = useState<Record<string, { before: number; timedOut: boolean }>>({})
+  const mounted = useRef(true)
 
   const usd = (cents: unknown) => `$${((Number(cents) || 0) / 100).toFixed(2)}`
   // A refund is pending until the webhook records more refunded than before
-  const isRefundPending = (o: Order) =>
-    o.id in pendingRefunds && (Number(o.refunded_usd_cents) || 0) <= pendingRefunds[o.id]
+  const isRefundPending = (o: Order) => o.id in pendingRefunds && !refundRecorded(o, pendingRefunds[o.id].before)
 
   const fetchOrders = async () => {
     setIsLoading(true)
@@ -133,8 +149,30 @@ export default function AdminOrdersPage() {
   }
 
   useEffect(() => {
+    mounted.current = true
     fetchOrders()
+    return () => { mounted.current = false }
   }, [])
+
+  const clearPendingRefund = (orderId: string) =>
+    setPendingRefunds(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== orderId)))
+
+  /** After a refund: quietly re-fetch until the webhook records it, then the row shows Refunded and cancelled */
+  const waitForRefund = async (orderId: string, before: number) => {
+    const recorded = await pollUntil(
+      async () => {
+        const result = await getAdminOrders()
+        if (!result.success || !result.orders || !mounted.current) return false
+        const list = result.orders as Order[]
+        setOrders(list)
+        return refundRecorded(list.find(o => o.id === orderId), before)
+      },
+      { intervalMs: REFUND_POLL_INTERVAL_MS, timeoutMs: REFUND_POLL_TIMEOUT_MS, isCancelled: () => !mounted.current }
+    )
+    if (!mounted.current) return
+    if (recorded) clearPendingRefund(orderId)
+    else setPendingRefunds(prev => (prev[orderId] ? { ...prev, [orderId]: { ...prev[orderId], timedOut: true } } : prev))
+  }
 
   const openShipDialog = (order: Order) => {
     if (isRefundPending(order)) return
@@ -194,9 +232,10 @@ export default function AdminOrdersPage() {
       const result = await refundCardOrder(order.id)
       if (result.success) {
         toast.success(`Refund of ${usd(result.amountCents)} sent to Stripe for ${result.orderNumber}. The order updates when Stripe confirms it.`)
-        setPendingRefunds(prev => ({ ...prev, [order.id]: Number(order.refunded_usd_cents) || 0 }))
+        const before = Number(order.refunded_usd_cents) || 0
+        setPendingRefunds(prev => ({ ...prev, [order.id]: { before, timedOut: false } }))
         setRefundOrder(null)
-        await fetchOrders()
+        void waitForRefund(order.id, before)
       } else {
         toast.error(result.error || "Refund failed")
         // The order may have been cancelled for the refund: show its current state
@@ -379,8 +418,8 @@ export default function AdminOrdersPage() {
                 <tbody>
                   {filteredOrders.map((order) => {
                     const isPaid = order.payment_status === "paid"
-                    const refundable = cardRefundEligibility(order).eligible
                     const refundPending = isRefundPending(order)
+                    const menu = orderActionMenu(order, { refundPending, busy: updatingOrderId === order.id || isRefunding })
                     return (
                       <tr key={order.id} className="border-b border-gray-800 hover:bg-gray-800/50 align-top">
                         <td className="p-4">
@@ -404,7 +443,9 @@ export default function AdminOrdersPage() {
                             <p className="text-xs text-red-400 mt-1">Refunded {usd(order.refunded_usd_cents)}</p>
                           )}
                           {refundPending && (
-                            <p className="text-xs text-yellow-400 mt-1">Refund pending…</p>
+                            <p className="text-xs text-yellow-400 mt-1">
+                              Refund pending…{pendingRefunds[order.id]?.timedOut ? " Refresh in a moment." : ""}
+                            </p>
                           )}
                           {order.dispute_status && (
                             <p className="text-xs text-red-400 mt-1">Dispute: {order.dispute_status}</p>
@@ -463,65 +504,65 @@ export default function AdminOrdersPage() {
                           {new Date(order.created_at).toLocaleDateString()}
                         </td>
                         <td className="p-4">
-                          <Select
-                            value={order.order_status}
-                            onValueChange={(value) => handleStatusChange(order, value as OrderStatus)}
-                            disabled={updatingOrderId === order.id || refundPending}
-                          >
-                            <SelectTrigger className="w-32 h-8 text-xs bg-gray-800 border-gray-700">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent className="bg-gray-900 border-gray-800">
-                              {ORDER_STATUSES.map(s => (
-                                <SelectItem
-                                  key={s}
-                                  value={s}
-                                  className="capitalize"
-                                  disabled={!isPaid && PAID_ONLY_STATUSES.includes(s)}
-                                >
-                                  {s}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <div className="mt-2 flex flex-col gap-1.5">
-                            {isPaid && SHIPPABLE.includes(order.order_status) && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
                               <Button
                                 size="sm"
                                 variant="outline"
-                                className="h-8 w-32 justify-start gap-1.5 text-xs"
-                                onClick={() => openShipDialog(order)}
-                                disabled={updatingOrderId === order.id || refundPending}
+                                className="h-8 gap-1.5 text-xs bg-gray-800 border-gray-700"
+                                disabled={menu.disabled}
+                                aria-label={`Actions for ${order.order_number}`}
                               >
-                                <Truck className="w-3.5 h-3.5" />
-                                {order.order_status === "shipped" ? "Edit tracking" : "Mark shipped"}
+                                Actions
+                                <ChevronDown className="w-3.5 h-3.5" />
                               </Button>
-                            )}
-                            {order.order_status === "shipped" && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-8 w-32 justify-start gap-1.5 text-xs text-gray-400 hover:text-white"
-                                onClick={() => handleResendEmail(order)}
-                                disabled={updatingOrderId === order.id}
-                              >
-                                <Mail className="w-3.5 h-3.5" />
-                                {order.shipped_email_sent_at ? "Resend email" : "Send email"}
-                              </Button>
-                            )}
-                            {refundable && !refundPending && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-8 w-32 justify-start gap-1.5 text-xs text-red-400 hover:text-red-300"
-                                onClick={() => setRefundOrder(order)}
-                                disabled={updatingOrderId === order.id || isRefunding}
-                              >
-                                <Undo2 className="w-3.5 h-3.5" />
-                                Refund
-                              </Button>
-                            )}
-                          </div>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-52 bg-gray-900 border-gray-800 text-white">
+                              {menu.ship && (
+                                <DropdownMenuItem disabled={menu.ship.disabled} onSelect={() => openShipDialog(order)}>
+                                  <Truck className="w-4 h-4" />
+                                  {menu.ship.label}
+                                </DropdownMenuItem>
+                              )}
+                              <DropdownMenuSub>
+                                <DropdownMenuSubTrigger disabled={menu.statusesDisabled}>
+                                  <ListChecks className="w-4 h-4" />
+                                  Change status
+                                </DropdownMenuSubTrigger>
+                                <DropdownMenuSubContent className="bg-gray-900 border-gray-800 text-white">
+                                  {menu.statuses.map(st => (
+                                    <DropdownMenuItem
+                                      key={st.value}
+                                      className="capitalize"
+                                      disabled={st.disabled}
+                                      onSelect={() => handleStatusChange(order, st.value)}
+                                    >
+                                      {st.value}{st.current ? " (current)" : ""}
+                                    </DropdownMenuItem>
+                                  ))}
+                                </DropdownMenuSubContent>
+                              </DropdownMenuSub>
+                              {menu.email && (
+                                <DropdownMenuItem disabled={menu.email.disabled} onSelect={() => handleResendEmail(order)}>
+                                  <Mail className="w-4 h-4" />
+                                  {menu.email.label}
+                                </DropdownMenuItem>
+                              )}
+                              {menu.refund && (
+                                <>
+                                  <DropdownMenuSeparator className="bg-gray-800" />
+                                  <DropdownMenuItem
+                                    disabled={menu.refund.disabled}
+                                    className="text-red-400 focus:text-red-300"
+                                    onSelect={() => setRefundOrder(order)}
+                                  >
+                                    <Undo2 className="w-4 h-4" />
+                                    Refund…
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </td>
                       </tr>
                     )
