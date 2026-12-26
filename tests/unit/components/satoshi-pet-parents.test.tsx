@@ -13,7 +13,7 @@ vi.mock('@/app/satoshi-pet/pet-screen', () => ({
 }))
 
 import { SatoshiPetLanding } from '@/app/satoshi-pet/landing'
-import { ChoreDemo, PARENT_QUESTIONS } from '@/app/satoshi-pet/parents'
+import { ChoreDemo, ECONOMY_QUESTIONS, PARENT_QUESTIONS } from '@/app/satoshi-pet/parents'
 
 vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ leaderboard: [] }) })))
 vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }))
@@ -32,8 +32,7 @@ describe('the homepage for parents', () => {
     const { container } = landing()
     expect(container.querySelector('h1')!.textContent).toBe('A Bitcoin pet that makes earning and saving fun.')
     expect(container.textContent).toContain('Kids earn real sats for chores, care for a virtual pet, and watch their savings grow.')
-    expect(container.textContent).toContain('You love Bitcoin. Give your kids a fun way to discover it.')
-    expect(container.querySelector('[data-founder]')!.textContent).toContain("I'm a dad of four.")
+    expect(container.querySelector('#story')).toBeNull()
   })
 
   it('never markets playing for sats', () => {
@@ -41,27 +40,33 @@ describe('the homepage for parents', () => {
     expect(container.textContent).not.toMatch(/\bpot\b|\bbets?\b|betting|stake|wager|sats a game/i)
   })
 
-  it('keeps the talks as a small Watch row by the FAQ, not in the story', () => {
+  it('links the talks from the FAQ instead of a Watch row', () => {
     const { container } = landing()
-    expect(container.querySelector('#story a[href*="youtube"], #story a[href*="rumble"]')).toBeNull()
-    expect(container.querySelectorAll('#watch a[href*="youtube.com"], #watch a[href*="rumble.com"]')).toHaveLength(2)
+    expect(container.querySelector('#watch')).toBeNull()
+    expect(container.querySelectorAll('#faq a[href*="youtube.com"], #faq a[href*="rumble.com"]')).toHaveLength(2)
   })
 
-  it('orders the page: savings, demo, story, parents and buying before the mechanics and DIY', () => {
+  it('orders the page: the four steps and the kid quote before scores, DIY and the FAQ', () => {
     const { container } = landing()
     const ids = [...container.querySelectorAll('section[id]')].map((s) => s.id)
-    expect(ids).toEqual(['savings', 'demo', 'story', 'kids', 'parents', 'buy', 'how', 'scores', 'setup', 'diy', 'watch', 'faq'])
+    expect(ids).toEqual(['demo', 'kids', 'scores', 'diy', 'faq'])
   })
 
-  it('shows the price again where parents decide, sats first', () => {
+  it('puts the sats, coins and chores explainers in the FAQ, after the parent questions', () => {
     const { container } = landing()
-    expect(container.querySelector('[data-buy-price]')!.textContent).toBe('90,000 sats ≈ $45')
+    const all = [...container.querySelectorAll('#faq summary')].map((d) => d.textContent)
+    expect(all).toEqual(expect.arrayContaining(ECONOMY_QUESTIONS.map((p) => p.q)))
+    expect(all.indexOf(ECONOMY_QUESTIONS[0].q)).toBeGreaterThan(all.indexOf(PARENT_QUESTIONS[0].q))
+    expect(container.querySelector('#buy')).toBeNull()
+    expect(container.querySelector('#how')).toBeNull()
   })
 
-  it('answers every parent question once', () => {
+  it('answers every parent question once, in the FAQ', () => {
     const { container } = landing()
-    const qs = [...container.querySelectorAll('[data-parent-q] dt')].map((d) => d.textContent)
+    const all = [...container.querySelectorAll('#faq summary')].map((d) => d.textContent)
+    const qs = all.filter((q) => PARENT_QUESTIONS.some((p) => p.q === q))
     expect(qs).toEqual(PARENT_QUESTIONS.map((p) => p.q))
+    expect(container.querySelector('#parents')).toBeNull()
     expect(qs).toEqual(expect.arrayContaining(['What ages is it for?', 'Who holds the bitcoin?', 'What if the pet is lost or breaks?', 'Are there ongoing costs?']))
   })
 })

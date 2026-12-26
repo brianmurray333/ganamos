@@ -1,46 +1,14 @@
 /**
- * The parent-facing parts of the satoshipet.com landing page: savings vs.
- * coins (right after the hero), the four-step chore demo, and "For parents".
+ * The parent-facing parts of the satoshipet.com landing page: the four-step chore demo (right after the hero), and "For parents".
  *
  * Every answer here should match how Ganamos works. Facts this repo can't
  * confirm are marked TODO(owner) in the copy itself, so they're never guessed.
  */
 import type { CSSProperties, ReactNode } from "react"
+import { ECONOMY_CALIBRATION, PET_ECONOMY } from "@/lib/pet-economy"
 
 const BALOO = "var(--spv-baloo), 'Baloo 2', sans-serif"
 const H2: CSSProperties = {fontFamily: BALOO, fontWeight: "800", fontSize: "48px", lineHeight: "1.05", margin: "6px 0 0", textWrap: "balance"}
-
-/** Real bitcoin savings vs. the pet's game coins: one short block under the hero */
-export function SavingsVsCoins() {
-  return (
-    <section id="savings" style={{background: "#FFFFFF", borderRadius: "56px 56px 0 0", marginTop: "32px", padding: "64px 24px 24px"}}>
-      <div style={{maxWidth: "1000px", margin: "0 auto"}}>
-        <div style={{textAlign: "center", maxWidth: "760px", margin: "0 auto 28px"}}>
-          <span style={{fontWeight: "800", color: "#c26a00"}}>Savings and coins</span>
-          <h2 className="spv-h2" style={H2}>Real bitcoin savings. Separate game coins.</h2>
-        </div>
-        <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: "18px"}}>
-          <div data-savings="sats" style={{background: "#FFF4E5", borderRadius: "32px", padding: "24px 26px", display: "flex", gap: "16px", alignItems: "flex-start"}}>
-            <img src="/satoshi-pet/v2/coin.png" alt="" width={52} height={52} style={{width: "52px", height: "52px", flex: "none"}} />
-            <div>
-              <h3 style={{fontFamily: BALOO, fontSize: "28px", lineHeight: "1.1", margin: "0 0 6px"}}>Sats are savings</h3>
-              <p style={{margin: "0", fontSize: "17px", lineHeight: "1.55"}}>Kids earn real sats for chores, saved in an account you control. Only you can withdraw.</p>
-            </div>
-          </div>
-          <div data-savings="coins" style={{background: "#EDE6FF", borderRadius: "32px", padding: "24px 26px", display: "flex", gap: "16px", alignItems: "flex-start"}}>
-            <span aria-hidden="true" style={{width: "52px", height: "52px", borderRadius: "50%", background: "#8b5cf6", border: "4px solid #1F1A3D", display: "grid", placeItems: "center", flex: "none"}}>
-              <img src="/satoshi-pet/v2/paw.svg" alt="" width={26} height={26} style={{width: "26px", height: "26px"}} />
-            </span>
-            <div>
-              <h3 style={{fontFamily: BALOO, fontSize: "28px", lineHeight: "1.1", margin: "0 0 6px"}}>Coins feed the pet</h3>
-              <p style={{margin: "0", fontSize: "17px", lineHeight: "1.55"}}>Every sat earned also gives the pet a coin for food and games. Spending coins never touches the sats.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  )
-}
 
 /** The pet's face, showing one thing and then the next (the page's existing pet art) */
 function PetFace({ fill, ink, first, then }: { fill: string; ink: string; first: ReactNode; then: ReactNode }) {
@@ -121,7 +89,7 @@ const STEPS: { who: "Parent" | "Kid"; title: string; body: string; tint: string;
  */
 export function ChoreDemo({ videoSrc = "", poster }: { videoSrc?: string; poster?: string }) {
   return (
-    <section id="demo" style={{background: "#FFFFFF", padding: "48px 24px 72px"}}>
+    <section id="demo" style={{background: "#FFFFFF", borderRadius: "56px 56px 0 0", marginTop: "32px", padding: "64px 24px 72px"}}>
       <div style={{maxWidth: "1200px", margin: "0 auto"}}>
         <div style={{textAlign: "center", maxWidth: "760px", margin: "0 auto 32px"}}>
           <span style={{fontWeight: "800", color: "#15803d"}}>How it works</span>
@@ -139,7 +107,7 @@ export function ChoreDemo({ videoSrc = "", poster }: { videoSrc?: string; poster
               <div style={{padding: "0 8px"}}>
                 <div style={{display: "flex", alignItems: "center", gap: "8px"}}>
                   <span style={{display: "inline-grid", placeItems: "center", width: "30px", height: "30px", borderRadius: "50%", background: "#1F1A3D", color: "#fff", fontWeight: "800", fontSize: "15px"}}>{i + 1}</span>
-                  <span style={{fontWeight: "800", fontSize: "14px", color: s.ink, background: "#fff", borderRadius: "999px", padding: "2px 10px"}}>{s.who}</span>
+                  <span style={{fontWeight: "800", fontSize: "14px", color: "#1F1A3D", background: "#fff", borderRadius: "999px", padding: "2px 10px"}}>{s.who}</span>
                 </div>
                 <h3 style={{fontFamily: BALOO, fontSize: "26px", lineHeight: "1.1", margin: "10px 0 4px"}}>{s.title}</h3>
                 <p style={{margin: "0", fontSize: "16px", lineHeight: "1.5"}}>{s.body}</p>
@@ -186,28 +154,31 @@ export const PARENT_QUESTIONS: { q: string; a: ReactNode }[] = [
   },
 ]
 
-/** "For parents": short answers to what parents ask first */
-export function ForParents() {
-  return (
-    <section id="parents" style={{background: "#FFF7E8", padding: "72px 24px"}}>
-      <div style={{maxWidth: "1100px", margin: "0 auto"}}>
-        <div style={{textAlign: "center", maxWidth: "760px", margin: "0 auto 32px"}}>
-          <span style={{fontWeight: "800", color: "#6d28d9"}}>For parents</span>
-          <h2 className="spv-h2" style={H2}>What parents ask first</h2>
-        </div>
-        <dl style={{margin: "0", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", gap: "16px"}}>
-          {PARENT_QUESTIONS.map((p) => (
-            <div key={p.q} data-parent-q="" style={{background: "#fff", borderRadius: "28px", padding: "22px 24px"}}>
-              <dt style={{fontFamily: BALOO, fontWeight: "800", fontSize: "23px", lineHeight: "1.15"}}>{p.q}</dt>
-              <dd style={{margin: "8px 0 0", fontSize: "16px", lineHeight: "1.55"}}>{p.a}</dd>
-            </div>
-          ))}
-        </dl>
-        <p style={{margin: "28px 0 0", textAlign: "center", fontSize: "16px", color: "#6B6680"}}>
-          More questions? See the <a href="#faq" style={LINK}>FAQ</a>.
-        </p>
-      </div>
-    </section>
-  )
-}
+const usd = (v: number) => "$" + Math.round(v)
+const CARE_JOBS = 3
 
+/** How sats, coins and the pet's needs fit together (the homepage FAQ) */
+export const ECONOMY_QUESTIONS: { q: string; a: ReactNode }[] = (() => {
+  const e = PET_ECONOMY
+  const c = ECONOMY_CALIBRATION
+  const daysToEmpty = Math.round(100 / e.hungerDecayPer24h)
+  const more = c.jobsPerWeek === 5 ? "Five" : String(c.jobsPerWeek)
+  return [
+    {
+      q: "What's the difference between sats and coins?",
+      a: "Sats are real bitcoin savings. Kids earn them for chores, in an account you control, and only you can withdraw. Every sat earned also gives the pet a coin, its game money for food and games. You keep the sats: spending coins never touches them.",
+    },
+    {
+      q: "Where do coins come from?",
+      a: "One sat, one coin: every sat earned from chores and family transfers (not deposits) also gives the pet a coin. Coins can't be bought.",
+    },
+    {
+      q: "How often does the pet need care?",
+      a: "Without food and games it gets hungry and bored in about " + daysToEmpty + " days. It pauses overnight, so kids don't wake up to a sad pet.",
+    },
+    {
+      q: "How many chores keep the pet happy?",
+      a: "About " + CARE_JOBS + " chores a week (about " + usd(c.jobUsd * CARE_JOBS) + " at the " + usd(c.jobUsd) + " default) keeps it happy and fed. " + more + " a week leaves extra coins for treats and the new shop item each week.",
+    },
+  ]
+})()

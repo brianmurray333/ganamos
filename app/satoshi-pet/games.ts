@@ -10,7 +10,7 @@ export type SiteGame = {
   name: string
   /** The score column's heading on its board */
   unit: string
-  /** Whether the site has a browser version (pet-screen.tsx); if not, its board says "Coming soon" */
+  /** Whether the site has a browser version (pet-screen.tsx); if not, its board says "Play it on your pet" */
   playable: boolean
 }
 

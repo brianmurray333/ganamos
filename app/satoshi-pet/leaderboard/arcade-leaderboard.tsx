@@ -4,7 +4,7 @@
  * The leaderboard page: one section per game, each with an arcade-style high
  * score table (top 10 pets, each pet's best score, from the same leaderboards
  * the pets show) and, under it, the game playable on the pet's screen (or
- * "Coming soon" for a game without a browser version yet). On wide screens
+ * "Play it on your pet" for a game without a browser version yet). On wide screens
  * the games sit three to a row. Only released games are shown (games.ts).
  * Under them, the ambassadors: the pets whose kids' referral links sold the
  * most Satoshi Pets (/api/referrals/leaderboard).
@@ -203,11 +203,11 @@ function GameSection({ g, i, fontClass }: { g: ArcadeGame; i: number; fontClass:
         ) : (
           <p
             className={`${fontClass} mx-auto mt-8 w-full max-w-xl rounded-sm border border-dashed border-white/20 px-4 py-6 text-center text-[10px] leading-6 text-white/60 lg:max-w-[320px]`}
-            data-coming-soon={g.id}
+            data-pet-only={g.id}
           >
-            COMING SOON
+            PLAY IT ON
             <br />
-            <span className="text-white/40">TO YOUR BROWSER</span>
+            <span className="text-white/40">YOUR PET</span>
           </p>
         )}
       </div>

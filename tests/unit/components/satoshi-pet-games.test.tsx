@@ -3,7 +3,7 @@
  *
  * The Satoshi Pet site's games: Pong and Sat Fighter stay hidden (homepage
  * high scores, the leaderboard page, its game menus) until the release switch
- * in lib/game-types.ts is flipped; then they show with "Coming soon" in place
+ * in lib/game-types.ts is flipped; then they show with "Play it on your pet" in place
  * of a browser game. More than three games on the homepage scroll sideways.
  */
 import React from 'react'
@@ -78,12 +78,12 @@ describe('the leaderboard page', () => {
     expect(fetched.some((u) => /pong|satfighter/.test(u))).toBe(false)
   })
 
-  it('once released, shows their boards with "Coming soon" instead of a game', async () => {
+  it('once released, shows their boards with "Play it on your pet" instead of a browser game', async () => {
     releaseAll()
     const { container } = render(<ArcadeLeaderboard fontClass="" homeHref="/" />)
     expect(games(container, 'section[id]', 'id')).toEqual(['flappy', 'satcatcher', 'pickleball', 'pong', 'satfighter'])
     expect(games(container, '[data-pet-screen]', 'data-pet-screen')).toEqual(['flappy', 'satcatcher', 'pickleball'])
-    expect(games(container, '[data-coming-soon]', 'data-coming-soon')).toEqual(['pong', 'satfighter'])
+    expect(games(container, '[data-pet-only]', 'data-pet-only')).toEqual(['pong', 'satfighter'])
     expect(container.querySelector('section#pong [data-game-icon="pong"]')).not.toBeNull()
     await waitFor(() => expect(fetched).toContain('/api/leaderboard?game=satfighter&best=1'))
   })
@@ -100,12 +100,12 @@ describe('the homepage high scores', () => {
     await waitFor(() => expect(fetched.filter((u) => u.startsWith('/api/leaderboard'))).toHaveLength(3))
   })
 
-  it('with more than three released: one scrolling row, Coming soon for the new games', async () => {
+  it('with more than three released: one scrolling row, Play it on your pet for the new games', async () => {
     releaseAll()
     const { container } = landing()
     expect(games(container, '[data-board]', 'data-board')).toEqual(['flappy', 'satcatcher', 'pickleball', 'pong', 'satfighter'])
     expect(screen.getByRole('region', { name: /High scores/ })).toBeTruthy()
-    expect(games(container, '[data-coming-soon]', 'data-coming-soon')).toEqual(['pong', 'satfighter'])
+    expect(games(container, '[data-pet-only]', 'data-pet-only')).toEqual(['pong', 'satfighter'])
     expect(screen.queryByRole('button', { name: 'Play Pong' })).toBeNull()
     expect(container.querySelectorAll('[data-arrow]')).toHaveLength(2)
     await waitFor(() => expect(fetched).toHaveLength(5))
