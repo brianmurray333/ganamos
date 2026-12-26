@@ -98,7 +98,10 @@ export default function RootLayout({
         {/* Theme color for iOS status bar - changes based on color scheme */}
         <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
         <meta name="theme-color" content="#020617" media="(prefers-color-scheme: dark)" />
-        <script src="https://hive.sphinx.chat/js/staktrak.js" async></script>
+        {/* Dev/test recorder: preview deployments only, never production */}
+        {process.env.VERCEL_ENV === "preview" && (
+          <script src="https://hive.sphinx.chat/js/staktrak.js" async></script>
+        )}
         {/* Blocking script to prevent theme FOUC (Flash of Unstyled Content) */}
         <script
           dangerouslySetInnerHTML={{
