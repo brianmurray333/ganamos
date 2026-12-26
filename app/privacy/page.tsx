@@ -69,7 +69,7 @@ export default function PrivacyPage() {
 
             <h3 className="text-xl font-semibold text-gray-900 mt-6 mb-3">d. Satoshi Pet Devices</h3>
             <p className="text-gray-700 mb-4">
-              A paired Satoshi Pet sends us a device ID, its pet name and type, coin spending, and game scores. Game leaderboards show the pet's name and score to other Satoshi Pet owners.
+              A paired Satoshi Pet sends us a device ID, its pet name and type, coin spending, and game scores. Game leaderboards, which anyone can view, show the pet's name and score.
             </p>
 
             <h2 className="text-2xl font-bold text-gray-900 mt-8 mb-4">2. How We Use Your Information</h2>
@@ -116,9 +116,47 @@ export default function PrivacyPage() {
               <li><strong>Delete your data:</strong> Contact us at <a href="mailto:support@ganamos.earth" className="text-emerald-600 hover:text-emerald-700 underline">support@ganamos.earth</a> to request account deletion or data export.</li>
             </ul>
 
-            <h2 className="text-2xl font-bold text-gray-900 mt-8 mb-4">7. Children's Privacy</h2>
+            <h2 className="text-2xl font-bold text-gray-900 mt-8 mb-4">7. Children's Accounts</h2>
             <p className="text-gray-700 mb-4">
-              Ganamos is intended for use by individuals aged 13 and older. If we become aware that a user under 13 has registered, we will delete their data promptly.
+              Children under 13 may use Ganamos and Satoshi Pet only through a child account created by their parent or guardian. If we learn that a child under 13 is using an account that a parent did not create for them, we will delete that account.
+            </p>
+
+            <h3 className="text-xl font-semibold text-gray-900 mt-6 mb-3">a. Who can create a child account</h3>
+            <p className="text-gray-700 mb-4">
+              Only a parent or guardian signed in to their own Ganamos account can create a child account, from inside the Ganamos app. Children can't sign up on their own. A child account has no email address, phone number or password of its own, so the child can't sign in to it: it is used only through the parent's signed-in app and through a Satoshi Pet paired to it. By creating the account, the parent consents to our collecting and using the child's information as described in this section, and they manage it from their own account.
+            </p>
+
+            <h3 className="text-xl font-semibold text-gray-900 mt-6 mb-3">b. What we collect and why</h3>
+            <ul className="list-disc pl-6 mb-4 text-gray-700 space-y-2">
+              <li><strong>Name and picture:</strong> the name the parent enters, a username made from it, and an avatar (one of our illustrations, or a picture the parent uploads). We use these to show the child in the family and in the app.</li>
+              <li><strong>Sats and jobs:</strong> the child's balance, and the jobs, posts and fixes made from the child's account, including any photos, descriptions and locations added to them. We use these to run jobs, pay rewards and show the family's activity.</li>
+              <li><strong>Satoshi Pet:</strong> if a pet is paired to the account, its device ID and network hardware address, its name and type, firmware version, battery level, when it last connected, coin spending, game scores and daily play time. We use these to run the pet and its games.</li>
+            </ul>
+            <p className="text-gray-700 mb-4">
+              Each child account also has an internal email address so that it can exist in our login system. It belongs to no one, and we never send email or text messages to a child. We don't use a child's information for advertising, and we don't sell it. We share it only with the service providers that run Ganamos (Supabase stores it; Groq's AI checks a fix photo against the job's photo), and as described in section 4.
+            </p>
+
+            <h3 className="text-xl font-semibold text-gray-900 mt-6 mb-3">c. What others can see</h3>
+            <ul className="list-disc pl-6 mb-4 text-gray-700 space-y-2">
+              <li>Game leaderboards, which anyone can view, show the pet's name, type and score, not the child's name.</li>
+              <li>Other Ganamos users can see the child's name, username and avatar, for example when choosing someone to assign a job to.</li>
+              <li>A post made from the child's account shows the child's first name and last initial to the people who can see the post. A post sent to the family, a group or one person is seen only by them. A public post can be seen by anyone, and its photo, description and location (not the child's name) are also shared on the public Nostr network and in a Sphinx community, where we can't remove them.</li>
+              <li>Each child account has a friend link (satoshipet.com followed by the child's username). Anyone who opens it sees the child's first name and pet.</li>
+            </ul>
+
+            <h3 className="text-xl font-semibold text-gray-900 mt-6 mb-3">d. Parents' choices</h3>
+            <p className="text-gray-700 mb-4">
+              The parent who created the account, and any co-parent they add to their family, can see the child's profile, balance and activity in the app, approve the child's jobs, and change the child's avatar. Only a parent can withdraw the child's sats. The parent who created the account can remove it in the app at any time: its pet is unpaired, its sats move to that parent, and the account can no longer be used or collect anything new. A parent can also email us at <a href="mailto:support@ganamos.earth" className="text-emerald-600 hover:text-emerald-700 underline">support@ganamos.earth</a> to review, correct or delete their child's information, or to withdraw consent.
+            </p>
+
+            <h3 className="text-xl font-semibold text-gray-900 mt-6 mb-3">e. How long we keep it</h3>
+            <p className="text-gray-700 mb-4">
+              We keep a child's information while the account is open. When a parent removes the account in the app, we keep its records, including the child's name, avatar and job and payment history, and the pet's past scores stay on the leaderboards under the pet's name. To have these permanently deleted, email <a href="mailto:support@ganamos.earth" className="text-emerald-600 hover:text-emerald-700 underline">support@ganamos.earth</a>. Once we've confirmed you're the child's parent or guardian, we'll delete them, except for payment records we must keep by law.
+            </p>
+
+            <h3 className="text-xl font-semibold text-gray-900 mt-6 mb-3">f. Contact</h3>
+            <p className="text-gray-700 mb-4">
+              For questions about a child's information, email <a href="mailto:support@ganamos.earth" className="text-emerald-600 hover:text-emerald-700 underline">support@ganamos.earth</a>.
             </p>
 
             <h2 className="text-2xl font-bold text-gray-900 mt-8 mb-4">8. Updates to This Policy</h2>
