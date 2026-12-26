@@ -100,6 +100,21 @@ describe('game_pet_bests triggers', () => {
     expect((await stored(p.deviceId))[0].score).toBe(6)
   })
 
+  it('moves a best when a score moves to another pet or game', async () => {
+    const a = await pet('From')
+    const b = await petWith('To', 2)
+    await score(a.deviceId, a.userId, 3)
+    const id = await score(a.deviceId, a.userId, 12)
+    await sql(`UPDATE flappy_bird_game SET pet_ref = $2::uuid WHERE id = $1::uuid`, [id, b.deviceId])
+    expect((await stored(a.deviceId))[0].score).toBe(3)
+    expect((await stored(b.deviceId))[0].score).toBe(12)
+    await sql(`UPDATE flappy_bird_game SET game = 'satcatcher' WHERE id = $1::uuid`, [id])
+    expect((await stored(b.deviceId))[0].score).toBe(2)
+    const moved = await sql(`SELECT score FROM game_pet_bests WHERE game = 'satcatcher' AND pet_key = $1::uuid`, [b.deviceId])
+    expect(moved[0].score).toBe(12)
+    await sql(`DELETE FROM flappy_bird_game WHERE id = $1::uuid`, [id])
+  })
+
   it('keeps a removed pet on the board under its pet_ref', async () => {
     const p = await petWith('Gone', 8)
     await sql(`DELETE FROM devices WHERE id = $1::uuid`, [p.deviceId])
@@ -108,6 +123,49 @@ describe('game_pet_bests triggers', () => {
     expect(rows[0].score).toBe(8)
     const me = await pet('Me')
     expect((await bests(me.deviceId))[GAME].ladder).toEqual([{ score: 8, name: 'Gone' }])
+  })
+
+  describe('concurrent writes to one pet (two connections)', () => {
+    // Two transactions on separate connections: a delete that refreshes the
+    // pet's best and an insert of a new best. Whichever runs first, the new
+    // best must survive both commits.
+    async function race(first: 'delete' | 'insert') {
+      const p = await pet('Racer')
+      await score(p.deviceId, p.userId, 4)
+      const top = await score(p.deviceId, p.userId, 9)
+      const a = await getPool().connect()
+      const b = await getPool().connect()
+      const del = `DELETE FROM flappy_bird_game WHERE id = $1::uuid`
+      const ins = `INSERT INTO flappy_bird_game (device_id, user_id, score, game) VALUES ($1::uuid, $2::uuid, 20, '${GAME}')`
+      try {
+        await a.query('BEGIN')
+        await b.query('BEGIN')
+        let second: Promise<unknown>
+        if (first === 'delete') {
+          await a.query(del, [top])
+          second = b.query(ins, [p.deviceId, p.userId])
+        } else {
+          await b.query(ins, [p.deviceId, p.userId])
+          second = a.query(del, [top])
+        }
+        // Let the second statement reach the lock, then commit the first
+        await new Promise((r) => setTimeout(r, 300))
+        await (first === 'delete' ? a : b).query('COMMIT')
+        await second
+        await (first === 'delete' ? b : a).query('COMMIT')
+      } catch (e) {
+        await a.query('ROLLBACK').catch(() => {})
+        await b.query('ROLLBACK').catch(() => {})
+        throw e
+      } finally {
+        a.release()
+        b.release()
+      }
+      expect((await stored(p.deviceId))[0].score).toBe(20)
+    }
+
+    it('delete first, then a new best', () => race('delete'))
+    it('new best first, then a delete', () => race('insert'))
   })
 
   it('backfill query is idempotent (rebuilds the same rows)', async () => {

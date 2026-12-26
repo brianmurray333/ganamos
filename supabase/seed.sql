@@ -684,6 +684,7 @@ REVOKE ALL ON FUNCTION public.flappy_bird_game_set_pet_name() FROM PUBLIC, anon,
 -- Per-pet bests are server-only (see 20261226010000_game_pet_bests).
 REVOKE ALL ON public.game_pet_bests FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._game_pet_best_refresh(TEXT, UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._game_pet_best_lock(TEXT, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.flappy_bird_game_track_best() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.device_game_bests(UUID, TEXT) FROM PUBLIC, anon, authenticated;
 

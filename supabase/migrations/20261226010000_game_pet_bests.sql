@@ -34,6 +34,20 @@ REVOKE ALL ON public.game_pet_bests FROM PUBLIC, anon, authenticated;
 CREATE INDEX IF NOT EXISTS idx_flappy_bird_game_game_pet_ref
   ON public.flappy_bird_game (game, pet_ref, score DESC, created_at ASC);
 
+-- Score writes for one game and pet take turns: every trigger path takes this
+-- lock (held to the end of its transaction) before it reads or writes that
+-- pet's best. Without it, a refresh after a delete could read the old
+-- remaining best while another transaction records a new best, then write
+-- the old one over it.
+CREATE OR REPLACE FUNCTION public._game_pet_best_lock(p_game TEXT, p_pet UUID)
+RETURNS void
+LANGUAGE sql
+SET search_path = public, pg_temp
+AS $$
+  SELECT pg_advisory_xact_lock(hashtext('game_pet_bests'), hashtext(p_game || ':' || p_pet::text))
+$$;
+REVOKE ALL ON FUNCTION public._game_pet_best_lock(TEXT, UUID) FROM PUBLIC, anon, authenticated;
+
 -- Recompute one pet's best for one game from its scores (or drop it if none
 -- are left). Used when a score is deleted or changed, which normal play never
 -- does (scores are only inserted) but admin cleanup, a removed owner's
@@ -74,10 +88,15 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
+DECLARE
+  old_pet UUID;
+  new_pet UUID;
+  moved BOOLEAN;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     -- The normal path (/api/device/game-score): a new score only ever raises
     -- the pet's best. A tie keeps the earlier one, like the leaderboard.
+    PERFORM _game_pet_best_lock(NEW.game, COALESCE(NEW.pet_ref, NEW.id));
     INSERT INTO game_pet_bests (game, pet_key, score, achieved_at, pet_name)
     VALUES (NEW.game, COALESCE(NEW.pet_ref, NEW.id), NEW.score, NEW.created_at, NEW.pet_name)
     ON CONFLICT (game, pet_key) DO UPDATE
@@ -87,16 +106,34 @@ BEGIN
     RETURN NULL;
   END IF;
 
+  old_pet := COALESCE(OLD.pet_ref, OLD.id);
+
   IF TG_OP = 'DELETE' THEN
-    PERFORM _game_pet_best_refresh(OLD.game, COALESCE(OLD.pet_ref, OLD.id));
+    -- Locked before the refresh reads the scores, so it sees every score
+    -- committed by a transaction that held the lock before it
+    PERFORM _game_pet_best_lock(OLD.game, old_pet);
+    PERFORM _game_pet_best_refresh(OLD.game, old_pet);
     RETURN NULL;
   END IF;
 
   -- UPDATE of score, game, pet_ref or created_at (a removed pet's device_id
-  -- becoming NULL changes none of these, so it isn't handled here)
-  PERFORM _game_pet_best_refresh(OLD.game, COALESCE(OLD.pet_ref, OLD.id));
-  IF NEW.game IS DISTINCT FROM OLD.game OR COALESCE(NEW.pet_ref, NEW.id) IS DISTINCT FROM COALESCE(OLD.pet_ref, OLD.id) THEN
-    PERFORM _game_pet_best_refresh(NEW.game, COALESCE(NEW.pet_ref, NEW.id));
+  -- becoming NULL changes none of these, so it isn't handled here). A score
+  -- moved to another game or pet locks both, always in the same order, so
+  -- two such moves can't deadlock.
+  new_pet := COALESCE(NEW.pet_ref, NEW.id);
+  moved := NEW.game IS DISTINCT FROM OLD.game OR new_pet IS DISTINCT FROM old_pet;
+  IF moved AND (NEW.game || ':' || new_pet::text) < (OLD.game || ':' || old_pet::text) THEN
+    PERFORM _game_pet_best_lock(NEW.game, new_pet);
+    PERFORM _game_pet_best_lock(OLD.game, old_pet);
+  ELSE
+    PERFORM _game_pet_best_lock(OLD.game, old_pet);
+    IF moved THEN
+      PERFORM _game_pet_best_lock(NEW.game, new_pet);
+    END IF;
+  END IF;
+  PERFORM _game_pet_best_refresh(OLD.game, old_pet);
+  IF moved THEN
+    PERFORM _game_pet_best_refresh(NEW.game, new_pet);
   END IF;
   RETURN NULL;
 END;
