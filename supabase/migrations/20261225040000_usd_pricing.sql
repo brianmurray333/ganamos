@@ -1,6 +1,6 @@
 -- Satoshi Pet: priced in US dollars, paid in bitcoin at the live rate.
 --
--- Owner decision: the device is $49 list, $44 paid in bitcoin, $39 in bitcoin
+-- Owner decision: the device is $50 list, $45 paid in bitcoin, $40 in bitcoin
 -- through a friend's referral link; shipping $6 (US) or $11 (Alaska/Hawaii)
 -- is added at checkout. createPetOrder (app/actions/pet-order-actions.ts)
 -- converts the dollars to sats at the cached BTC/USD rate when the order is

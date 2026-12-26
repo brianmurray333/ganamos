@@ -60,7 +60,7 @@ async function seedOrder(referrerId: string | null, o: {
        paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats, referral_reward_sats,
        price_usd_cents, shipping_usd_cents)
      VALUES ($1, $2, 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', $3, 12000, $4, $5, $6, $7,
-       $11, FALSE, $8, $9, $10, $12, 3900, 600)
+       $11, FALSE, $8, $9, $10, $12, 4000, 600)
      RETURNING id`,
     [
       orderNumber(), o.email ?? 'friend@example.com', total - 12000, total, hash.slice(0, 64),
@@ -268,8 +268,8 @@ describe('pet_order_referral_reward', () => {
       `INSERT INTO pet_orders (order_number, email, full_name, address_line1, city, state, postal_code,
          device_price_sats, shipping_price_sats, total_price_sats, payment_hash, payment_status, order_status,
          paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats, price_usd_cents, shipping_usd_cents)
-       VALUES ($1, 'usd@example.com', 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', 39000, 6000, 45000,
-         $2, 'paid', 'confirmed', NOW(), FALSE, $3, 5000, 45000, 3900, 600)
+       VALUES ($1, 'usd@example.com', 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', 40000, 6000, 46000,
+         $2, 'paid', 'confirmed', NOW(), FALSE, $3, 5000, 46000, 4000, 600)
        RETURNING id, referral_reward_sats`,
       [orderNumber(), hash, kid.id]
     )

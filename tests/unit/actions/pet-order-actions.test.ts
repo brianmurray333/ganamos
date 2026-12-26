@@ -288,11 +288,11 @@ describe('getOrderByNumber access-token gating', () => {
   })
 
   it('a USD-priced order shows its dollars (the sats stay as stored)', async () => {
-    Object.assign(fake.tables.pet_orders[0], { price_usd_cents: 3900, shipping_usd_cents: 600 })
+    Object.assign(fake.tables.pet_orders[0], { price_usd_cents: 4000, shipping_usd_cents: 600 })
     const pub = await getOrderByNumber('SP-ABC234')
-    expect(pub.order).toMatchObject({ totalUsdCents: 4500, totalPriceSats: 45000 })
+    expect(pub.order).toMatchObject({ totalUsdCents: 4600, totalPriceSats: 45000 })
     const full = await getOrderByNumber('SP-ABC234', TOKEN)
-    expect(full.order).toMatchObject({ totalUsdCents: 4500, devicePriceUsdCents: 3900, shippingUsdCents: 600 })
+    expect(full.order).toMatchObject({ totalUsdCents: 4600, devicePriceUsdCents: 4000, shippingUsdCents: 600 })
   })
 
   it('rate limits lookups per IP', async () => {
@@ -374,14 +374,14 @@ describe('createPetOrder', () => {
     const row = fake.tables.pet_orders[0]
     expect(row.is_preorder).toBe(false)
     expect(row.price_usd_cents).toBe(petDevicePriceUsdCents(false))
-    expect(row.price_usd_cents).toBe(4400)
+    expect(row.price_usd_cents).toBe(4500)
     expect(row.shipping_usd_cents).toBe(600)
     expect(row.bitcoin_price_usd).toBe(80000)
-    // $44 and $6 at $80,000: 55,000 + 7,500 sats
-    expect(row.device_price_sats).toBe(55000)
+    // $45 and $6 at $80,000: 56,250 + 7,500 sats
+    expect(row.device_price_sats).toBe(56250)
     expect(row.shipping_price_sats).toBe(7500)
-    expect(row.total_price_sats).toBe(62500)
-    expect(row).toMatchObject({ device_price_usd: 44, shipping_price_usd: 6, total_price_usd: 50 })
+    expect(row.total_price_sats).toBe(63750)
+    expect(row).toMatchObject({ device_price_usd: 45, shipping_price_usd: 6, total_price_usd: 51 })
     expect(row.referrer_id).toBeNull()
     expect(row.referral_discount_sats).toBe(0)
     expect(result.discountSats).toBe(0)
@@ -412,7 +412,7 @@ describe('createPetOrder', () => {
 
   it('Alaska and Hawaii: $11 shipping, in sats at the same rate', async () => {
     await createPetOrder({ ...validShipping, state: 'HI', postalCode: '96813' })
-    expect(fake.tables.pet_orders[0]).toMatchObject({ shipping_usd_cents: 1100, shipping_price_sats: 13750, total_price_sats: 55000 + 13750 })
+    expect(fake.tables.pet_orders[0]).toMatchObject({ shipping_usd_cents: 1100, shipping_price_sats: 13750, total_price_sats: 56250 + 13750 })
   })
 
   it('calculateShippingCost quotes dollars', async () => {
@@ -537,18 +537,18 @@ describe('order emails', () => {
 
   it('shows the dollars, with the sats paid, on a USD-priced order', () => {
     const order = orderRow({
-      device_price_sats: 39000, shipping_price_sats: 6000, total_price_sats: 45000,
-      price_usd_cents: 3900, shipping_usd_cents: 600, bitcoin_price_usd: 100000,
+      device_price_sats: 40000, shipping_price_sats: 6000, total_price_sats: 46000,
+      price_usd_cents: 4000, shipping_usd_cents: 600, bitcoin_price_usd: 100000,
       referrer_id: 'kid-1', referral_discount_sats: 5000, referral_reward_sats: 5000,
     })
     const html = renderOrderConfirmationEmail(order).html
     expect(html).toContain('Satoshi Pet (friend price, in bitcoin)')
-    expect(html).toContain('$39')
+    expect(html).toContain('$40')
     expect(html).toContain('$6')
-    expect(html).toContain('<strong>$45</strong>')
-    expect(html).toContain('45,000 sats')
+    expect(html).toContain('<strong>$46</strong>')
+    expect(html).toContain('46,000 sats')
     const admin = renderAdminOrderNotificationEmail(order).html
-    expect(admin).toContain('$45 at $100,000/BTC')
+    expect(admin).toContain('$46 at $100,000/BTC')
     expect(admin).toContain('referral reward 5,000 sats')
   })
 })

@@ -20,11 +20,11 @@ import {
 import { createFakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
 
 describe('the owner prices (US cents)', () => {
-  it('$49 list, $44 in bitcoin, $39 in bitcoin through a friend', () => {
-    expect(PET_LIST_PRICE_USD_CENTS).toBe(4900)
-    expect(BITCOIN_PRICE_USD_CENTS).toBe(4400)
-    expect(petDevicePriceUsdCents(false)).toBe(4400)
-    expect(petDevicePriceUsdCents(true)).toBe(3900)
+  it('$50 list, $45 in bitcoin, $40 in bitcoin through a friend', () => {
+    expect(PET_LIST_PRICE_USD_CENTS).toBe(5000)
+    expect(BITCOIN_PRICE_USD_CENTS).toBe(4500)
+    expect(petDevicePriceUsdCents(false)).toBe(4500)
+    expect(petDevicePriceUsdCents(true)).toBe(4000)
   })
 
   it('shipping: $6 in the US, $11 to Alaska and Hawaii, none abroad', () => {
@@ -37,9 +37,9 @@ describe('the owner prices (US cents)', () => {
   })
 
   it('formats round dollars without cents', () => {
-    expect(formatUsdCents(4400)).toBe('$44')
+    expect(formatUsdCents(4500)).toBe('$45')
     expect(formatUsdCents(500)).toBe('$5')
-    expect(formatUsdCents(4450)).toBe('$44.50')
+    expect(formatUsdCents(4550)).toBe('$45.50')
     expect(formatUsdCents(123456)).toBe('$1,234.56')
   })
 })
@@ -47,10 +47,10 @@ describe('the owner prices (US cents)', () => {
 describe('usdCentsToSats', () => {
   it.each([
     // [cents, rate, sats]
-    [4400, 100_000, 44_000],
-    [4400, 50_000, 88_000],
-    [4400, 200_000, 22_000],
-    [4400, 97_123.45, 45_303], // 44 / 97123.45 BTC = 45302.9... sats
+    [4500, 100_000, 45_000],
+    [4500, 50_000, 90_000],
+    [4500, 200_000, 22_500],
+    [4500, 97_123.45, 46_333], // 45 / 97123.45 BTC = 46333.3... sats
     [600, 80_000, 7_500],
     [500, 66_666.67, 7_500],
     [0, 100_000, 0],
@@ -61,23 +61,23 @@ describe('usdCentsToSats', () => {
   it('refuses nonsense input', () => {
     expect(() => usdCentsToSats(44.5, 100_000)).toThrow()
     expect(() => usdCentsToSats(-1, 100_000)).toThrow()
-    expect(() => usdCentsToSats(4400, 0)).toThrow()
-    expect(() => usdCentsToSats(4400, NaN)).toThrow()
+    expect(() => usdCentsToSats(4500, 0)).toThrow()
+    expect(() => usdCentsToSats(4500, NaN)).toThrow()
   })
 })
 
 describe('pricePetOrder', () => {
   it.each([
     // [rate, referred, state, device sats, shipping sats, reward]
-    [100_000, false, 'TX', 44_000, 6_000, null],
-    [100_000, true, 'TX', 39_000, 6_000, 5_000],
-    [50_000, true, 'AK', 78_000, 22_000, 10_000],
-    [250_000, false, 'HI', 17_600, 4_400, null],
-    [97_123.456, true, 'CA', 40_155, 6_178, 5_148], // rate rounded to $97,123.46
+    [100_000, false, 'TX', 45_000, 6_000, null],
+    [100_000, true, 'TX', 40_000, 6_000, 5_000],
+    [50_000, true, 'AK', 80_000, 22_000, 10_000],
+    [250_000, false, 'HI', 18_000, 4_400, null],
+    [97_123.456, true, 'CA', 41_185, 6_178, 5_148], // rate rounded to $97,123.46
   ])('at $%d (referred: %s, %s)', (rate, referred, state, deviceSats, shipSats, reward) => {
     const p = pricePetOrder({ referred, state, btcUsdRate: rate })!
     expect(p).not.toBeNull()
-    expect(p.devicePriceUsdCents).toBe(referred ? 3900 : 4400)
+    expect(p.devicePriceUsdCents).toBe(referred ? 4000 : 4500)
     expect(p.shippingUsdCents).toBe(state === 'AK' || state === 'HI' ? 1100 : 600)
     expect(p.totalUsdCents).toBe(p.devicePriceUsdCents + p.shippingUsdCents)
     expect(p.devicePriceSats).toBe(deviceSats)

@@ -5,11 +5,11 @@
 // (lib/pet-pricing.ts) and stores the dollars, the rate and the sats on the
 // order. The invoice is in sats; an order keeps its sats once created.
 //
-//   list price                 $49  (the card price, once card checkout exists)
-//   paying in bitcoin          $5 off -> $44 (the headline price)
-//   a friend's referral link   another $5 off -> $39 in bitcoin
+//   list price                 $50  (the card price, once card checkout exists)
+//   paying in bitcoin          $5 off -> $45 (the headline price)
+//   a friend's referral link   another $5 off -> $40 in bitcoin
 //   shipping (added at checkout) $6 US, $11 Alaska/Hawaii
-export const PET_LIST_PRICE_USD_CENTS = 4900
+export const PET_LIST_PRICE_USD_CENTS = 5000
 export const BITCOIN_DISCOUNT_USD_CENTS = 500
 export const REFERRAL_DISCOUNT_USD_CENTS = 500
 /** The headline price: the list price, paid in bitcoin */
@@ -31,7 +31,7 @@ export function petDevicePriceUsdCents(referred: boolean): number {
   return PET_LIST_PRICE_USD_CENTS - BITCOIN_DISCOUNT_USD_CENTS - (referred ? REFERRAL_DISCOUNT_USD_CENTS : 0)
 }
 
-/** "$44" from 4400, "$44.50" from 4450 */
+/** "$45" from 4500, "$45.50" from 4550 */
 export function formatUsdCents(cents: number): string {
   const whole = cents % 100 === 0
   return `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 })}`

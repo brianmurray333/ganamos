@@ -44,11 +44,11 @@ describe('landing prices', () => {
   }
   it('headlines the bitcoin price, with the regular price as the second line and no pre-order wording', () => {
     const { container } = render(
-      <SatoshiPetLanding {...base} price="$44" sats="44,000" priceNote="$49 regular price · $5 off when you pay in bitcoin" />
+      <SatoshiPetLanding {...base} price="$45" sats="45,000" priceNote="$50 regular price · $5 off when you pay in bitcoin" />
     )
-    expect(container.querySelector('[data-price]')!.textContent).toBe('$44in bitcoin')
-    expect(container.querySelector('[data-sats]')!.textContent).toBe('≈ 44,000 sats')
-    expect(container.querySelector('[data-price-note]')!.textContent).toBe('$49 regular price · $5 off when you pay in bitcoin')
+    expect(container.querySelector('[data-price]')!.textContent).toBe('$45in bitcoin')
+    expect(container.querySelector('[data-sats]')!.textContent).toBe('≈ 45,000 sats')
+    expect(container.querySelector('[data-price-note]')!.textContent).toBe('$50 regular price · $5 off when you pay in bitcoin')
     expect(container.textContent).not.toMatch(/pre-order|save \d+%/i)
     expect(container.querySelector('[data-was-price]')).toBeNull()
     expect(container.textContent).toMatch(/in stock and ready to ship/i)
@@ -56,19 +56,19 @@ describe('landing prices', () => {
   })
 
   it('leaves out the sats until the rate is known', () => {
-    const { container } = render(<SatoshiPetLanding {...base} price="$44" />)
+    const { container } = render(<SatoshiPetLanding {...base} price="$45" />)
     expect(container.querySelector('[data-sats]')).toBeNull()
   })
 
   it('on a referral page: the friend price with the bitcoin price struck through, under the banner', () => {
     const { container } = render(
-      <SatoshiPetLanding {...base} price="$39" wasPrice="$44" banner={<div data-testid="b">banner</div>} />
+      <SatoshiPetLanding {...base} price="$40" wasPrice="$45" banner={<div data-testid="b">banner</div>} />
     )
     expect(container.querySelector('[data-was-price]')!.tagName).toBe('S')
-    expect(container.querySelector('[data-was-price]')!.textContent).toBe('$44')
+    expect(container.querySelector('[data-was-price]')!.textContent).toBe('$45')
     // The usual price keeps its usual look (coin, big type); the friend price is the new one
     expect(container.querySelector('[data-was-price] img')).not.toBeNull()
-    expect(container.querySelector('[data-friend-price]')!.textContent).toContain('$39')
+    expect(container.querySelector('[data-friend-price]')!.textContent).toContain('$40')
     expect(container.querySelector('[data-friend-price]')!.textContent).toContain('in bitcoin')
     expect(container.querySelector('[data-friend-price]')!.textContent).toContain('Friend price')
     expect(container.querySelector('.spv')!.firstElementChild!.getAttribute('data-testid')).toBe('b')

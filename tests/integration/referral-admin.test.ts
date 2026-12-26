@@ -34,7 +34,7 @@ async function seedOrder(referrerId: string, orderStatus = 'confirmed', email = 
        paid_at, is_preorder, referrer_id, referral_discount_sats, amount_paid_sats, referral_reward_sats,
        price_usd_cents, shipping_usd_cents)
      VALUES ($1, $5, 'Pat Friend', '1 Main St', 'Austin', 'TX', '78701', 110000, 12000, 122000,
-       $2, 'paid', $3, NOW(), FALSE, $4, 10000, $6, $7, 3900, 600)
+       $2, 'paid', $3, NOW(), FALSE, $4, 10000, $6, $7, 4000, 600)
      RETURNING id`,
     [`SP-T${crypto.randomUUID().slice(0, 8).toUpperCase()}`, hash, orderStatus, referrerId, email, amountPaid, rewardSats]
   )
