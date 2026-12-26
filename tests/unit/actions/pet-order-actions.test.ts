@@ -35,6 +35,7 @@ import { reconcilePendingPetOrders, renderOrderConfirmationEmail, renderAdminOrd
 import { validatePetOrderShipping } from '@/lib/pet-order-validation'
 import { checkInvoice, createInvoice } from '@/lib/lightning'
 import { createFakeSupabase, type FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
+import { petBitcoinPriceSats, shippingRoundSats } from '@/lib/pet-pricing'
 import {
   petDevicePriceUsdCents,
 } from '@/lib/pet-order-constants'
@@ -378,10 +379,14 @@ describe('createPetOrder', () => {
     expect(row.price_usd_cents).toBe(4500)
     expect(row.shipping_usd_cents).toBe(600)
     expect(row.bitcoin_price_usd).toBe(80000)
-    // $45 and $6 at $80,000: 56,250 + 7,500 sats
-    expect(row.device_price_sats).toBe(56250)
-    expect(row.shipping_price_sats).toBe(7500)
-    expect(row.total_price_sats).toBe(63750)
+    // $45 and $6 at $80,000 are 56,250 and 7,500 sats: charged in round
+    // thousands (x,500 rounds up), as the store shows them
+    expect(row.device_price_sats).toBe(56000)
+    expect(row.shipping_price_sats).toBe(8000)
+    expect(row.total_price_sats).toBe(64000)
+    // What the store displays for this rate is what the invoice charges
+    expect(row.device_price_sats).toBe(petBitcoinPriceSats(false, 80000))
+    expect(row.shipping_price_sats).toBe(shippingRoundSats(600, 80000))
     expect(row).toMatchObject({ device_price_usd: 45, shipping_price_usd: 6, total_price_usd: 51 })
     expect(row.referrer_id).toBeNull()
     expect(row.referral_discount_sats).toBe(0)
@@ -413,7 +418,7 @@ describe('createPetOrder', () => {
 
   it('Alaska and Hawaii: $11 shipping, in sats at the same rate', async () => {
     await createPetOrder({ ...validShipping, state: 'HI', postalCode: '96813' })
-    expect(fake.tables.pet_orders[0]).toMatchObject({ shipping_usd_cents: 1100, shipping_price_sats: 13750, total_price_sats: 56250 + 13750 })
+    expect(fake.tables.pet_orders[0]).toMatchObject({ shipping_usd_cents: 1100, shipping_price_sats: 14000, total_price_sats: 56000 + 14000 })
   })
 
   it('calculateShippingCost quotes dollars', async () => {
@@ -536,7 +541,7 @@ describe('order emails', () => {
     expect(renderAdminOrderNotificationEmail(order).html).toMatch(/Referral order/)
   })
 
-  it('shows the dollars, with the sats paid, on a USD-priced order', () => {
+  it('shows the sats paid first, with the dollars beside them, on a USD-priced order', () => {
     const order = orderRow({
       device_price_sats: 40000, shipping_price_sats: 6000, total_price_sats: 46000,
       price_usd_cents: 4000, shipping_usd_cents: 600, bitcoin_price_usd: 100000,
@@ -544,10 +549,10 @@ describe('order emails', () => {
     })
     const html = renderOrderConfirmationEmail(order).html
     expect(html).toContain('Satoshi Pet (friend price, in bitcoin)')
-    expect(html).toContain('$40')
-    expect(html).toContain('$6')
-    expect(html).toContain('<strong>$46</strong>')
-    expect(html).toContain('46,000 sats')
+    expect(html).toContain('40,000 sats <span style="color:#6b7280;">&asymp; $40</span>')
+    expect(html).toContain('6,000 sats <span style="color:#6b7280;">&asymp; $6</span>')
+    expect(html).toContain('<strong>46,000 sats</strong>')
+    expect(html).toContain('&asymp; $46')
     const admin = renderAdminOrderNotificationEmail(order).html
     expect(admin).toContain('$46 at $100,000/BTC')
     expect(admin).toContain('referral reward 5,000 sats')

@@ -30,6 +30,11 @@ describe('the referral banner (Holo foil)', () => {
     expect(container.querySelector('style')!.textContent).toMatch(/prefers-reduced-motion:reduce/)
   })
 
+  it('shows the discount in sats, with the dollars, once the rate is known', () => {
+    const { container } = render(<ReferralBanner friendName="Sam" petName={null} petType={null} wearing={null} discountUsdCents={500} discountSats={5000} petArt={null} />)
+    expect(container.textContent).toContain('5,000 sats (≈ $5) off your SatoshiPet.')
+  })
+
   it('follows a different discount, and copes with a friend who has no pet yet', () => {
     const { container } = render(<ReferralBanner friendName="Sam" petName={null} petType={null} wearing={null} discountUsdCents={750} petArt={null} />)
     expect(container.textContent).toContain('$7.50 off your SatoshiPet.')
@@ -42,22 +47,30 @@ describe('landing prices', () => {
   const base = {
     onOrder: () => {}, orderWord: 'Order', sats: null, faqs: [], firmwareHref: '#', stlHref: '#', signupHref: '#', connectHref: '#', leaderboardHref: '#',
   }
-  it('headlines the bitcoin price, with the regular price as the second line and no pre-order wording', () => {
+  it('headlines the round sats price with the dollars beside it, the card price as the second line, and no pre-order wording', () => {
     const { container } = render(
-      <SatoshiPetLanding {...base} price="$45" sats="45,000" priceNote="$50 regular price · $5 off when you pay in bitcoin" />
+      <SatoshiPetLanding {...base} price="$45" sats="46,000" priceNote="or $50 by card" />
     )
-    expect(container.querySelector('[data-price]')!.textContent).toBe('$45in bitcoin')
-    expect(container.querySelector('[data-sats]')!.textContent).toBe('≈ 45,000 sats')
-    expect(container.querySelector('[data-price-note]')!.textContent).toBe('$50 regular price · $5 off when you pay in bitcoin')
+    expect(container.querySelector('[data-price]')!.textContent).toBe('46,000 sats≈ $45')
+    expect(container.querySelector('[data-usd]')!.textContent).toBe('≈ $45')
+    expect(container.querySelector('[data-price-note]')!.textContent).toBe('or $50 by card')
     expect(container.textContent).not.toMatch(/pre-order|save \d+%/i)
     expect(container.querySelector('[data-was-price]')).toBeNull()
     expect(container.textContent).toMatch(/in stock and ready to ship/i)
     expect(container.textContent).not.toMatch(/right away|business days/i)
   })
 
-  it('leaves out the sats until the rate is known', () => {
+  it('shows the dollars in bitcoin until the rate is known', () => {
     const { container } = render(<SatoshiPetLanding {...base} price="$45" />)
-    expect(container.querySelector('[data-sats]')).toBeNull()
+    expect(container.querySelector('[data-price]')!.textContent).toBe('$45in bitcoin')
+    expect(container.querySelector('[data-usd]')).toBeNull()
+  })
+
+  it('on a referral page with the rate known: the round friend sats, with the regular round sats struck through', () => {
+    const { container } = render(<SatoshiPetLanding {...base} price="$40" sats="41,000" wasPrice="$45" wasSats="46,000" />)
+    expect(container.querySelector('[data-was-price]')!.textContent).toBe('46,000 sats')
+    expect(container.querySelector('[data-was-price]')!.getAttribute('aria-label')).toBe('Was 46,000 sats')
+    expect(container.querySelector('[data-friend-price]')!.textContent).toBe('41,000 sats≈ $40Friend price')
   })
 
   it('on a referral page: the friend price with the bitcoin price struck through, under the banner', () => {

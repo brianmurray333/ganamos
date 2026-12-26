@@ -422,9 +422,12 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
   const totalUsd = orderTotalUsdCents(order)
   const row = (label: string, value: string) =>
     `<tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;">${label}</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right;">${value}</td></tr>`
-  // Card orders show the dollars paid by card; orders priced in dollars show
-  // the dollars with the sats paid; older orders, the sats
+  // Card orders show the dollars paid by card; bitcoin orders priced in
+  // dollars show the sats charged with the dollars beside them; older
+  // orders, the sats
   const isCard = orderPaymentMethod(order) === "card"
+  const satsWithUsd = (sats: unknown, cents: unknown) =>
+    `${escapeHtml(Number(sats).toLocaleString("en-US"))} sats <span style="color:#6b7280;">&asymp; ${escapeHtml(formatUsdCents(Number(cents)))}</span>`
   const cardTax = Number(order.tax_usd_cents) || 0
   const cardPaid = (order.amount_paid_usd_cents != null ? Number(order.amount_paid_usd_cents) : totalUsd ?? 0) + cardTax
   const priceRows = isCard
@@ -436,9 +439,9 @@ export function renderOrderConfirmationEmail(order: PetOrderRow): { subject: str
       ].join("")
     : totalUsd !== null
     ? [
-        row(discount > 0 ? "Satoshi Pet (friend price, in bitcoin)" : "Satoshi Pet (in bitcoin)", escapeHtml(formatUsdCents(Number(order.price_usd_cents)))),
-        row("Shipping", escapeHtml(formatUsdCents(Number(order.shipping_usd_cents)))),
-        row("Amount Paid", `<strong>${escapeHtml(formatUsdCents(totalUsd))}</strong><br><span style="font-size:13px;color:#6b7280;">${totalSats} sats</span>`),
+        row(discount > 0 ? "Satoshi Pet (friend price, in bitcoin)" : "Satoshi Pet (in bitcoin)", satsWithUsd(order.device_price_sats, order.price_usd_cents)),
+        row("Shipping", satsWithUsd(order.shipping_price_sats, order.shipping_usd_cents)),
+        row("Amount Paid", `<strong>${totalSats} sats</strong><br><span style="font-size:13px;color:#6b7280;">&asymp; ${escapeHtml(formatUsdCents(totalUsd))}</span>`),
       ].join("")
     : [
         row("Amount Paid", `<strong>${totalSats} sats</strong>`),

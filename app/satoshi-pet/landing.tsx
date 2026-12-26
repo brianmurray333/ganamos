@@ -67,6 +67,8 @@ function useTopFives(games: GameType[]): Partial<Record<GameType, Board>> {
   return boards
 }
 
+/** "sats" after the headline number: same font, smaller */
+const satsWord: React.CSSProperties = { fontSize: "0.6em" }
 const PLAY_BUTTON: React.CSSProperties = {display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "10px", border: "0", borderRadius: "999px", background: "#8b5cf6", color: "#fff", font: "inherit", fontWeight: "800", fontSize: "18px", padding: "14px 22px", cursor: "pointer"}
 
 /** One game's high score board, with its Play button (or "Coming soon" without a browser version) */
@@ -123,6 +125,7 @@ export function SatoshiPetLanding({
   orderWord,
   price,
   wasPrice,
+  wasSats,
   priceNote,
   payLine,
   banner,
@@ -136,17 +139,19 @@ export function SatoshiPetLanding({
 }: {
   onOrder: () => void
   orderWord: string
-  /** The headline price, paid in bitcoin ("$45") */
+  /** The bitcoin price in dollars ("$45"): beside the sats, or the headline while the rate is unknown */
   price: string
-  /** The usual bitcoin price, struck through, when `price` is a friend (referral) price */
+  /** The usual bitcoin price in dollars, struck through, when `price` is a friend (referral) price */
   wasPrice?: string
+  /** The usual bitcoin price in round sats ("46,000"), struck through instead of `wasPrice` when known */
+  wasSats?: string | null
   /** A line under the price (the regular price and the bitcoin discount) */
   priceNote?: string
   /** How to pay, under the order button (default "Pay with Bitcoin Lightning") */
   payLine?: string
   /** Shown above everything (the referral banner) */
   banner?: React.ReactNode
-  /** The price in sats at the live rate ("45,300"), shown small; null while unknown */
+  /** The headline: the bitcoin price in round sats at the live rate ("46,000"), with ≈ `price` beside it; null while unknown */
   sats: string | null
   faqs: { q: string; a: React.ReactNode }[]
   firmwareHref: string
@@ -235,7 +240,7 @@ export function SatoshiPetLanding({
 
   const v: any = {
     order: (e: React.MouseEvent) => { e.preventDefault(); onOrder() },
-    orderWord, price, wasPrice, priceNote, payLine, sats, faqs,
+    orderWord, price, wasPrice, wasSats, priceNote, payLine, sats, faqs,
     firmwareHref, stlHref, signupHref, connectHref, leaderboardHref,
     scoreBoards: shown.length <= 3 ? (
       <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: "20px"}}>
@@ -320,24 +325,24 @@ export function SatoshiPetLanding({
             {v.wasPrice ? (
               <>
                 {/* The usual price, as it always looks, crossed out; the friend price under it */}
-                <s data-was-price="" style={{position: "relative", display: "inline-flex", alignItems: "center", gap: "8px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px", textDecoration: "none"}} aria-label={`Was ${v.wasPrice}`}>
-                  <img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px", opacity: 0.55}} />
-                  <span style={{opacity: 0.55}}>{v.wasPrice}</span>
+                <s data-was-price="" style={{position: "relative", display: "inline-flex", alignItems: "baseline", gap: "8px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px", textDecoration: "none"}} aria-label={`Was ${v.wasSats ? `${v.wasSats} sats` : v.wasPrice}`}>
+                  <img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px", opacity: 0.55, alignSelf: "center"}} />
+                  <span style={{opacity: 0.55}}>{v.wasSats ?? v.wasPrice}{v.wasSats && <span style={satsWord}> sats</span>}</span>
                   <span aria-hidden="true" style={{position: "absolute", left: "-4px", right: "-4px", top: "50%", height: "5px", marginTop: "-2px", background: "#e5484d", borderRadius: "3px", transform: "rotate(-6deg)"}} />
                 </s>
-                <span data-friend-price="" style={{flexBasis: "100%", display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "6px 12px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px", color: "#15803d"}}>
-                  {v.price}
-                  <span style={{fontFamily: "var(--spv-nunito), Nunito, sans-serif", fontSize: "18px", fontWeight: "800", color: "#1F1A3D"}}>in bitcoin</span>
-                  <span style={{fontFamily: "inherit", fontSize: "15px", fontWeight: "800", color: "#fff", background: "#15803d", borderRadius: "999px", padding: "3px 12px"}}>Friend price</span>
+                <span data-friend-price="" style={{flexBasis: "100%", display: "inline-flex", flexWrap: "wrap", alignItems: "baseline", gap: "6px 12px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px", color: "#15803d"}}>
+                  {v.sats ? <span>{v.sats}<span style={satsWord}> sats</span></span> : v.price}
+                  <span data-usd={v.sats ? "" : undefined} style={{fontFamily: "var(--spv-nunito), Nunito, sans-serif", fontSize: "18px", fontWeight: "800", color: v.sats ? "#6B6680" : "#1F1A3D"}}>{v.sats ? `≈ ${v.price}` : "in bitcoin"}</span>
+                  <span style={{alignSelf: "center", fontFamily: "inherit", fontSize: "15px", fontWeight: "800", color: "#fff", background: "#15803d", borderRadius: "999px", padding: "3px 12px"}}>Friend price</span>
                 </span>
               </>
             ) : (
-              <span data-price="" style={{display: "inline-flex", alignItems: "center", gap: "8px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px"}}>
-                <img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px"}} />{v.price}
-                <span style={{fontFamily: "var(--spv-nunito), Nunito, sans-serif", fontSize: "18px", fontWeight: "800"}}>in bitcoin</span>
+              <span data-price="" style={{display: "inline-flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 8px", fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "40px"}}>
+                <img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px", alignSelf: "center"}} />
+                {v.sats ? <span>{v.sats}<span style={satsWord}> sats</span></span> : v.price}
+                <span data-usd={v.sats ? "" : undefined} style={{fontFamily: "var(--spv-nunito), Nunito, sans-serif", fontSize: "18px", fontWeight: "800", color: v.sats ? "#6B6680" : undefined, marginLeft: "4px"}}>{v.sats ? `≈ ${v.price}` : "in bitcoin"}</span>
               </span>
             )}
-            {v.sats && <span data-sats="" style={{fontSize: "15px", fontWeight: "700", color: "#6B6680"}}>≈ {v.sats} sats</span>}
             {v.priceNote && <span data-price-note="" style={{flexBasis: "100%", fontSize: "16px", fontWeight: "700", color: "#6B6680"}}>{v.priceNote}</span>}
           </div>
           <div className="spv-hero-ctas" style={{display: "flex", flexWrap: "wrap", gap: "12px"}}>

@@ -1,9 +1,9 @@
 // Satoshi Pet pricing, in US cents (integers: no float maths on money).
 //
 // The device is priced in dollars and paid in bitcoin at the live rate:
-// createPetOrder converts each amount to sats when the order is created
-// (lib/pet-pricing.ts) and stores the dollars, the rate and the sats on the
-// order. The invoice is in sats; an order keeps its sats once created.
+// createPetOrder converts each amount to sats, rounded to the nearest 1,000,
+// when the order is created (lib/pet-pricing.ts) and stores the dollars, the
+// rate and the sats on the order. The invoice is in sats; an order keeps its sats once created.
 //
 //   list price                 $50  (the card price; $45 by card with a friend's link)
 //   paying in bitcoin          $5 off -> $45 (the headline price)
