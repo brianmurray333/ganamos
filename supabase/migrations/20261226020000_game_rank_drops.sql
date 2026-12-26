@@ -33,18 +33,20 @@ ALTER TABLE public.game_rank_drops ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.game_rank_drops FROM PUBLIC, anon, authenticated;
 
 -- _game_rank_drops_record: the pets the scorer just passed on p_game's board,
--- going from its old best (p_old, reached at p_old_at; NULL: no best yet) to
+-- going from its old best (p_old; NULL: no best yet) to
 -- p_new. Called by the insert trigger below, under the scorer's best lock and
 -- before its best is written, so the board read here is the one before the
 -- new best.
 --
 -- Passed: pets with p_old <= best < p_new, other than the scorer, with a best
--- above 0, ranked 10 or better before the new best. At p_old the board's tie
--- rule decides (score DESC, achieved_at ASC, pet_key): a pet tied with the
--- scorer's old best was ahead of it only if it got there first. A pet tied
--- with the new best keeps its rank (rank counts only higher bests), so it
--- isn't told. Each passed pet's rank goes up by exactly one (the scorer is now
--- above it and wasn't before), so new_rank = its rank before + 1.
+-- above 0, ranked 10 or better before the new best. "Passed" follows the rank
+-- number the pet is shown (device_game_bests: 1 + pets with a strictly higher
+-- best, no time tiebreak), not the website's list order: every pet tied with
+-- the scorer's old best is told, whoever got there first, since its rank
+-- number drops when the scorer moves above it. A pet tied with the new best
+-- keeps its rank number, so it isn't told. Each passed pet's rank goes up by
+-- exactly one (the scorer is now strictly above it and wasn't before), so
+-- new_rank = its rank before + 1, the rank device_game_bests then reports.
 --
 -- Locking: this writes only other pets' game_rank_drops rows (no advisory
 -- locks, no game_pet_bests writes), in one statement, in pet_key order. Two
@@ -61,7 +63,6 @@ CREATE OR REPLACE FUNCTION public._game_rank_drops_record(
   p_game TEXT,
   p_scorer UUID,
   p_old INTEGER,
-  p_old_at TIMESTAMPTZ,
   p_new INTEGER,
   p_rival_name TEXT
 )
@@ -90,7 +91,7 @@ BEGIN
   SELECT t.pet_key, p_game, p_rival_name, p_new, t.rk + 1, 1, ts, ts, NULL
     FROM (
       -- The top of the board (rank 10 or better), ranked like device_game_bests
-      SELECT b.pet_key, b.score, b.achieved_at,
+      SELECT b.pet_key, b.score,
              rank() OVER (ORDER BY b.score DESC) AS rk
         FROM game_pet_bests b
        WHERE b.game = p_game AND b.score > 0 AND b.score >= COALESCE(cutoff, 1)
@@ -99,9 +100,7 @@ BEGIN
    WHERE t.pet_key <> p_scorer
      AND t.rk <= 10
      AND t.score < p_new
-     AND (p_old IS NULL
-          OR t.score > p_old
-          OR (t.score = p_old AND (t.achieved_at, t.pet_key) < (p_old_at, p_scorer)))
+     AND (p_old IS NULL OR t.score >= p_old)
    ORDER BY t.pet_key
   ON CONFLICT (pet_key, game) DO UPDATE
     SET rival_name = EXCLUDED.rival_name,
@@ -119,7 +118,7 @@ BEGIN
     WHERE r.seen_at IS NULL OR r.seen_at <= ts - interval '24 hours';
 END;
 $$;
-REVOKE ALL ON FUNCTION public._game_rank_drops_record(TEXT, UUID, INTEGER, TIMESTAMPTZ, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._game_rank_drops_record(TEXT, UUID, INTEGER, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
 
 -- The insert path now also records rank drops (DELETE/UPDATE unchanged from
 -- 20261226010000_game_pet_bests: admin cleanup never notifies).
@@ -134,7 +133,6 @@ DECLARE
   new_pet UUID;
   moved BOOLEAN;
   prev_score INTEGER;
-  prev_at TIMESTAMPTZ;
   rival TEXT;
 BEGIN
   IF TG_OP = 'INSERT' THEN
@@ -145,13 +143,13 @@ BEGIN
 
     -- A new best (strictly higher) tells the pets it passed, from the board
     -- before it's written
-    SELECT b.score, b.achieved_at INTO prev_score, prev_at
+    SELECT b.score INTO prev_score
       FROM game_pet_bests b
      WHERE b.game = NEW.game AND b.pet_key = new_pet;
     IF NEW.score > 0 AND (prev_score IS NULL OR NEW.score > prev_score) THEN
       SELECT COALESCE(d.pet_name, NEW.pet_name, 'Anonymous Pet') INTO rival
         FROM (SELECT 1) one LEFT JOIN devices d ON d.id = new_pet;
-      PERFORM _game_rank_drops_record(NEW.game, new_pet, prev_score, prev_at, NEW.score, rival);
+      PERFORM _game_rank_drops_record(NEW.game, new_pet, prev_score, NEW.score, rival);
     END IF;
 
     INSERT INTO game_pet_bests (game, pet_key, score, achieved_at, pet_name)

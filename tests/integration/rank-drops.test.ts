@@ -184,15 +184,24 @@ describe('recording drops', () => {
     expect(await drops(zero)).toHaveLength(0)
   })
 
-  it('ties follow the board: at the old best only a pet that got there first was ahead', async () => {
+  it('ties follow the rank number: every pet tied with the old best is told, one tied with the new best is not', async () => {
     const rival = await petWith('Player A', 5, '2026-06-01T00:00:00Z')
     const earlier = await petWith('Earlier', 5, '2026-05-01T00:00:00Z')
     const later = await petWith('Later', 5, '2026-07-01T00:00:00Z')
     const atNew = await petWith('AtNew', 9, '2026-05-01T00:00:00Z')
     await clearDrops()
+    // Before: all three 5s share rank 2 (only AtNew is higher)
+    for (const p of [earlier, later]) expect(await rank(p)).toBe(2)
+    expect(await rank(atNew)).toBe(1)
     await score(rival.deviceId, rival.userId, 9)
-    expect(await drop(earlier)).toMatchObject({ rival_score: 9, new_rank: 3 })
-    expect(await drops(later)).toHaveLength(0)
+    // Whoever reached 5 first, the rank number drops to 3, and the notice says so
+    for (const p of [earlier, later]) {
+      const after = await rank(p)
+      expect(after).toBe(3)
+      expect(await drop(p)).toMatchObject({ rival_name: 'Player A', rival_score: 9, new_rank: after })
+    }
+    // Tied with the new best: still rank 1, not told
+    expect(await rank(atNew)).toBe(1)
     expect(await drops(atNew)).toHaveLength(0)
   })
 
@@ -343,7 +352,7 @@ describe('game_rank_drops is server-only', () => {
         .eq('pet_key', passed.deviceId)
       expect(writeError).not.toBeNull()
       const { error: rpcError } = await client.rpc('_game_rank_drops_record' as any, {
-        p_game: GAME, p_scorer: rival.deviceId, p_old: 0, p_old_at: null, p_new: 99, p_rival_name: 'x',
+        p_game: GAME, p_scorer: rival.deviceId, p_old: 0, p_new: 99, p_rival_name: 'x',
       })
       expect(rpcError).not.toBeNull()
     }
