@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react"
+import type { CSSProperties } from "react"
 import "./order.css"
 
 /**
@@ -40,22 +40,15 @@ const BURST_COINS = [
 
 export function PetStage({
   mood,
-  note,
-  noteIcon = "coin",
   celebrate = false,
-  compact = false,
 }: {
   mood: PetMood
-  /** Text for the white pop-up bubble above the pet */
-  note: ReactNode
-  noteIcon?: "coin" | "heart" | "box"
   celebrate?: boolean
-  compact?: boolean
 }) {
   const happy = mood === "happy"
   return (
     <div
-      className={`so-stage ${compact ? "so-compact" : ""} ${happy ? "so-happy" : "so-waiting"}`}
+      className={`so-stage ${happy ? "so-happy" : "so-waiting"}`}
       aria-hidden="true"
       data-testid="pet-stage"
       data-mood={mood}
@@ -99,13 +92,6 @@ export function PetStage({
         </svg>
       </div>
 
-      {!happy && (
-        <>
-          <img className="so-coin" src="/satoshi-pet/v2/coin.png" alt="" />
-          <img className="so-coin" src="/satoshi-pet/v2/coin.png" alt="" style={{ animationDelay: "0.8s", translate: "-8px 0" }} />
-          <img className="so-coin" src="/satoshi-pet/v2/coin.png" alt="" style={{ animationDelay: "1.6s", translate: "8px 0" }} />
-        </>
-      )}
 
       <div className="so-main">
         <div>
@@ -124,7 +110,7 @@ export function PetStage({
             ) : (
               <g>
                 <g className="so-eye"><circle cx="112" cy="146" r="8" fill="#FFE2BD" /><circle cx="160" cy="146" r="8" fill="#FFE2BD" /></g>
-                <ellipse className="so-mouth" cx="136" cy="178" rx="11" ry="9" fill="#FFE2BD" />
+                <path d="M122 172q14 12 28 0" stroke="#FFE2BD" strokeWidth="6" fill="none" strokeLinecap="round" />
               </g>
             )}
             <circle cx="258" cy="122" r="14" fill="#fff" stroke="#1F1A3D" strokeWidth="5" />
@@ -159,25 +145,11 @@ export function PetStage({
         </div>
       )}
 
-      <div className="so-note">
-        {noteIcon === "coin" ? (
-          <img src="/satoshi-pet/v2/coin.png" alt="" width={26} height={26} />
-        ) : noteIcon === "heart" ? (
-          <span className="so-note-icon" style={{ background: "#FFE4E6" }}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="#e11d48"><path d="M12 21s-7.5-4.6-9.5-9.2C1.1 8.5 3.2 5 6.6 5c2 0 3.6 1.1 4.4 2.6h2C13.8 6.1 15.4 5 17.4 5c3.4 0 5.5 3.5 4.1 6.8C19.5 16.4 12 21 12 21z" /></svg>
-          </span>
-        ) : (
-          <span className="so-note-icon" style={{ background: "#EDE6FF" }}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8" /></svg>
-          </span>
-        )}
-        {note}
-      </div>
     </div>
   )
 }
 
-/** A small spinning coin, for "Waiting for payment" lines (still under reduced motion) */
+/** A small pulsing coin, for "Waiting for payment" lines (still under reduced motion) */
 export function CoinSpinner({ size = 18 }: { size?: number }) {
   return (
     <img
