@@ -59,7 +59,8 @@ export interface CardCheckoutInput {
 /**
  * The Checkout Session for a card order. Card only (Apple Pay and Google Pay
  * ride on card), so every payment is confirmed when it completes; no delayed
- * bank debits. Our own form collected and checked the shipping address, so
+ * bank debits. Link is hidden: it offers its own bank and pay-later options
+ * (which settle later) that the card filter alone does not remove. Our own form collected and checked the shipping address, so
  * Stripe doesn't collect another. Metadata carries the order id and number
  * only (no buyer details).
  */
@@ -81,6 +82,7 @@ export function buildCheckoutSessionParams(input: CardCheckoutInput): Stripe.Che
   return {
     mode: "payment",
     allowed_payment_method_types: ["card"],
+    wallet_options: { link: { display: "never" } },
     line_items: [
       {
         quantity: 1,
