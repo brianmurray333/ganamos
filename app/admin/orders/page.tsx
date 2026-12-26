@@ -11,6 +11,7 @@ import {
   Bitcoin,
   Truck,
   Mail,
+  Undo2,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import {
@@ -29,7 +30,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { getAdminOrders, markOrderShipped, resendShippedEmail, updateOrderStatus } from "@/app/actions/admin-actions"
+import { getAdminOrders, markOrderShipped, refundCardOrder, resendShippedEmail, updateOrderStatus } from "@/app/actions/admin-actions"
+import { cardRefundEligibility, countsAsPaidOrder, summarizePetOrderRevenue } from "@/lib/pet-order-money"
 import { DEFAULT_SHIPPING_CARRIER, SHIPPING_CARRIERS, trackingUrl } from "@/lib/pet-order-shipping-shared"
 import { toast } from "@/components/ui/toast"
 
@@ -64,6 +66,7 @@ interface Order {
   amount_paid_usd_cents?: number | null
   tax_usd_cents?: number | null
   refunded_usd_cents?: number | null
+  stripe_payment_intent_id?: string | null
   dispute_status?: string | null
   created_at: string
   tracking_number?: string | null
@@ -102,6 +105,15 @@ export default function AdminOrdersPage() {
   const [trackingInput, setTrackingInput] = useState("")
   const [carrierInput, setCarrierInput] = useState<string>(DEFAULT_SHIPPING_CARRIER)
   const [isShipping, setIsShipping] = useState(false)
+  const [refundOrder, setRefundOrder] = useState<Order | null>(null)
+  const [isRefunding, setIsRefunding] = useState(false)
+  // Refunds sent to Stripe whose webhook hasn't recorded them yet: order id -> refunded cents before
+  const [pendingRefunds, setPendingRefunds] = useState<Record<string, number>>({})
+
+  const usd = (cents: unknown) => `$${((Number(cents) || 0) / 100).toFixed(2)}`
+  // A refund is pending until the webhook records more refunded than before
+  const isRefundPending = (o: Order) =>
+    o.id in pendingRefunds && (Number(o.refunded_usd_cents) || 0) <= pendingRefunds[o.id]
 
   const fetchOrders = async () => {
     setIsLoading(true)
@@ -125,6 +137,7 @@ export default function AdminOrdersPage() {
   }, [])
 
   const openShipDialog = (order: Order) => {
+    if (isRefundPending(order)) return
     setShipOrder(order)
     setTrackingInput(order.tracking_number || "")
     setCarrierInput(order.tracking_carrier || DEFAULT_SHIPPING_CARRIER)
@@ -172,7 +185,35 @@ export default function AdminOrdersPage() {
     }
   }
 
+  const handleRefund = async () => {
+    if (!refundOrder || isRefunding) return
+    const order = refundOrder
+    setIsRefunding(true)
+    try {
+      // Only the order id goes to the server: it loads the order and works out the amount itself
+      const result = await refundCardOrder(order.id)
+      if (result.success) {
+        toast.success(`Refund of ${usd(result.amountCents)} sent to Stripe for ${result.orderNumber}. The order updates when Stripe confirms it.`)
+        setPendingRefunds(prev => ({ ...prev, [order.id]: Number(order.refunded_usd_cents) || 0 }))
+        setRefundOrder(null)
+        await fetchOrders()
+      } else {
+        toast.error(result.error || "Refund failed")
+        // The order may have been cancelled for the refund: show its current state
+        await fetchOrders()
+      }
+    } catch {
+      toast.error("Error refunding the order")
+    } finally {
+      setIsRefunding(false)
+    }
+  }
+
   const handleStatusChange = async (order: Order, newStatus: OrderStatus) => {
+    if (isRefundPending(order)) {
+      toast.error("A refund is pending for this order. Wait for Stripe to confirm it.")
+      return
+    }
     if (PAID_ONLY_STATUSES.includes(newStatus) && order.payment_status !== "paid") {
       toast.error("Only paid orders can be marked shipped or delivered")
       return
@@ -213,12 +254,11 @@ export default function AdminOrdersPage() {
 
   const paidOrders = orders.filter(o => o.payment_status === "paid")
   const isCard = (o: Order) => o.payment_method === "card"
-  // Lightning revenue in sats; card revenue in dollars (paid, before refunds)
-  const totalRevenue = paidOrders.filter(o => !isCard(o)).reduce((sum, order) => sum + (order.total_price_sats || 0), 0)
-  const cardRevenueCents = paidOrders.filter(isCard)
-    .reduce((sum, o) => sum + (Number(o.amount_paid_usd_cents) || 0) + (Number(o.tax_usd_cents) || 0), 0)
-  const usd = (cents: unknown) => `$${((Number(cents) || 0) / 100).toFixed(2)}`
-  const toShipCount = paidOrders.filter(o => ["pending", "confirmed", "processing"].includes(o.order_status)).length
+  // Paid orders and revenue leave out cancelled and fully refunded orders; card revenue is after partial refunds
+  const revenue = summarizePetOrderRevenue(orders)
+  const totalRevenue = revenue.sats
+  const cardRevenueCents = revenue.cardUsdCents
+  const toShipCount = paidOrders.filter(countsAsPaidOrder).filter(o => ["pending", "confirmed", "processing"].includes(o.order_status)).length
 
   return (
     <div className="space-y-6">
@@ -242,8 +282,8 @@ export default function AdminOrdersPage() {
             </div>
             <div>
               <p className="text-sm text-gray-400">Paid Orders</p>
-              <p className="text-2xl font-bold text-white">{paidOrders.length}</p>
-              <p className="text-xs text-gray-500">{orders.length} total incl. unpaid</p>
+              <p className="text-2xl font-bold text-white">{revenue.paidOrders}</p>
+              <p className="text-xs text-gray-500">{orders.length} total incl. unpaid, cancelled and refunded</p>
             </div>
           </CardContent>
         </Card>
@@ -339,6 +379,8 @@ export default function AdminOrdersPage() {
                 <tbody>
                   {filteredOrders.map((order) => {
                     const isPaid = order.payment_status === "paid"
+                    const refundable = cardRefundEligibility(order).eligible
+                    const refundPending = isRefundPending(order)
                     return (
                       <tr key={order.id} className="border-b border-gray-800 hover:bg-gray-800/50 align-top">
                         <td className="p-4">
@@ -360,6 +402,9 @@ export default function AdminOrdersPage() {
                           )}
                           {Number(order.refunded_usd_cents) > 0 && (
                             <p className="text-xs text-red-400 mt-1">Refunded {usd(order.refunded_usd_cents)}</p>
+                          )}
+                          {refundPending && (
+                            <p className="text-xs text-yellow-400 mt-1">Refund pending…</p>
                           )}
                           {order.dispute_status && (
                             <p className="text-xs text-red-400 mt-1">Dispute: {order.dispute_status}</p>
@@ -421,7 +466,7 @@ export default function AdminOrdersPage() {
                           <Select
                             value={order.order_status}
                             onValueChange={(value) => handleStatusChange(order, value as OrderStatus)}
-                            disabled={updatingOrderId === order.id}
+                            disabled={updatingOrderId === order.id || refundPending}
                           >
                             <SelectTrigger className="w-32 h-8 text-xs bg-gray-800 border-gray-700">
                               <SelectValue />
@@ -446,7 +491,7 @@ export default function AdminOrdersPage() {
                                 variant="outline"
                                 className="h-8 w-32 justify-start gap-1.5 text-xs"
                                 onClick={() => openShipDialog(order)}
-                                disabled={updatingOrderId === order.id}
+                                disabled={updatingOrderId === order.id || refundPending}
                               >
                                 <Truck className="w-3.5 h-3.5" />
                                 {order.order_status === "shipped" ? "Edit tracking" : "Mark shipped"}
@@ -462,6 +507,18 @@ export default function AdminOrdersPage() {
                               >
                                 <Mail className="w-3.5 h-3.5" />
                                 {order.shipped_email_sent_at ? "Resend email" : "Send email"}
+                              </Button>
+                            )}
+                            {refundable && !refundPending && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 w-32 justify-start gap-1.5 text-xs text-red-400 hover:text-red-300"
+                                onClick={() => setRefundOrder(order)}
+                                disabled={updatingOrderId === order.id || isRefunding}
+                              >
+                                <Undo2 className="w-3.5 h-3.5" />
+                                Refund
                               </Button>
                             )}
                           </div>
@@ -525,6 +582,31 @@ export default function AdminOrdersPage() {
                 : shipOrder?.shipped_email_sent_at
                   ? "Save tracking"
                   : "Mark shipped & email buyer"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!refundOrder} onOpenChange={(open) => { if (!open && !isRefunding) setRefundOrder(null) }}>
+        <DialogContent className="bg-gray-900 border-gray-800 text-white">
+          <DialogHeader>
+            <DialogTitle>Refund {refundOrder?.order_number}</DialogTitle>
+            <DialogDescription className="text-gray-400">
+              {(() => {
+                const e = refundOrder ? cardRefundEligibility(refundOrder) : null
+                const amount = e?.eligible ? usd(e.amountCents) : ""
+                return refundOrder && ["shipped", "delivered"].includes(refundOrder.order_status)
+                  ? `Refund ${amount} to the buyer's card? The order has already shipped, so it stays as it is.`
+                  : `Refund ${amount} to the buyer's card? This cancels the order.`
+              })()}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRefundOrder(null)} disabled={isRefunding}>
+              Cancel
+            </Button>
+            <Button onClick={handleRefund} disabled={isRefunding} className="gap-2 bg-red-600 hover:bg-red-700 text-white">
+              <Undo2 className="w-4 h-4" />
+              {isRefunding ? "Refunding..." : "Refund"}
             </Button>
           </DialogFooter>
         </DialogContent>
