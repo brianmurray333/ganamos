@@ -1,6 +1,6 @@
 /**
  * Integration: text / email a chore (20261224020000_inbound_chores.sql,
- * 20261226040000_inbound_chore_drafts.sql and lib/inbound/chores.ts) against
+ * 20261226050000_inbound_chore_drafts.sql and lib/inbound/chores.ts) against
  * the real database.
  *
  * The four tables are server-only; a webhook retry can't claim a message
