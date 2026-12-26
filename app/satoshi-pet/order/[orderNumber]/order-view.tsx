@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Clock, Package, Mail, ArrowRight, Loader2, Copy, Check, Wallet } from "lucide-react"
+import { Clock, Package, Loader2, Copy, Check, Wallet } from "lucide-react"
 import { toast } from "@/components/ui/toast"
 import QRCode from "@/components/qr-code"
 import {
@@ -14,7 +14,7 @@ import {
   type FullOrderView,
   type PublicOrderView,
 } from "@/app/actions/pet-order-actions"
-import { GANAMOS_SIGNUP_FOR_PET_URL, SHIPS_NOTICE_TEXT, SUPPORT_EMAIL, formatUsdCents } from "@/lib/pet-order-constants"
+import { GANAMOS_SIGNUP_FOR_PET_URL, formatUsdCents } from "@/lib/pet-order-constants"
 import { CoinSpinner, PetStage } from "./pet-stage"
 import { OrderSiteFooter, OrderSiteHeader } from "./site-chrome"
 
@@ -32,6 +32,10 @@ type OrderData = PublicOrderView | FullOrderView
 function isFull(order: OrderData): order is FullOrderView {
   return "fullName" in order
 }
+
+// The invoice field shows its start and end ("lnbc1020590n1p…q8x7kz3d") until expanded
+const INVOICE_HEAD = 14
+const INVOICE_TAIL = 10
 
 function formatCountdown(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000))
@@ -166,229 +170,159 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
     : confirmingCard ? "Almost there\u2026"
     : statusLabel
 
+  // Short lines, so none ends with one word on its own (text-wrap: pretty helps too)
   const subtext = isPaid
     ? order.orderStatus === "cancelled"
       ? refunded ? "This order was cancelled and your card was refunded." : "This order was cancelled."
-      : isShipped
-        ? `Your Satoshi Pet ${order.orderStatus === "delivered" ? "was delivered" : "has shipped"}. Thanks for your order!`
-        : "Your order is confirmed. We'll email you when your Satoshi Pet ships."
+      : order.orderStatus === "delivered" ? "Thanks for your order. Time to set it up!"
+      : isShipped ? "Your Satoshi Pet has shipped. Thanks for your order!"
+      : "Order confirmed. We'll email you when your pet ships."
     : canPay
-      ? "Pay the Lightning invoice to confirm your order."
+      ? "Pay the Lightning invoice below to confirm your order."
       : confirmingCard
         ? cardSlow
-          ? "Taking a little longer than usual. This page updates by itself, or close it: we'll email you once it's confirmed."
-          : "Confirming your card payment. This takes a few seconds and the page updates by itself."
+          ? "Taking a little longer than usual. We'll email you once it's confirmed."
+          : "Confirming your card payment. This page updates by itself."
         : cardExpired
-          ? "This card checkout closed before it was paid, so you weren't charged. You can place a new order any time."
+          ? "This checkout closed before it was paid, so you weren't charged."
           : "This order hasn't been paid yet."
 
-  // Total, with the price breakdown folded in as small text
-  const totalMain = isCard && order.totalUsdCents != null
+  // Waiting on a payment: the status text shimmers
+  const pending = order.paymentStatus === "pending"
+
+  const total = isCard && order.totalUsdCents != null
     ? formatUsdCents(order.totalUsdCents + (full?.taxUsdCents ?? 0))
     : `${order.totalPriceSats.toLocaleString()} sats`
-  const friend = full ? (isCard ? full.referralDiscountUsdCents > 0 : full.referralDiscountSats > 0) : false
-  const totalDetail = full && full.devicePriceUsdCents != null && full.shippingUsdCents != null
-    ? (friend ? "Friend price: " : "") + (isCard
-      ? `${formatUsdCents(full.devicePriceUsdCents)} + ${formatUsdCents(full.shippingUsdCents)} shipping${(full.taxUsdCents ?? 0) > 0 ? ` + ${formatUsdCents(full.taxUsdCents!)} tax` : ""}`
-      : `${full.devicePriceSats.toLocaleString()} + ${full.shippingPriceSats.toLocaleString()} sats shipping \u2248 ${formatUsdCents(full.devicePriceUsdCents + full.shippingUsdCents)}`)
-    : full && full.referralDiscountSats > 0
-      ? `Includes -${full.referralDiscountSats.toLocaleString()} sats friend discount`
-      : !isCard && order.totalUsdCents != null ? `\u2248 ${formatUsdCents(order.totalUsdCents)}` : null
+  const shipsTo = full
+    ? `${full.fullName}, ${full.shippingAddress.city}, ${full.shippingAddress.state}`
+    : `${order.city}, ${order.state}`
 
   const orderCard = (
-    <div className={`${cardClass} p-5 sm:p-6`} data-testid="order-card">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wide text-[#6B6680]">Order number</p>
-          <p className="font-mono text-xl font-bold text-[#a35400]">{order.orderNumber}</p>
-        </div>
-        <span className={`mt-1 inline-flex flex-none items-center rounded-full px-3 py-1 text-sm font-extrabold ${
+    <div className="rounded-[28px] bg-white px-5 py-4 text-left shadow-[0_8px_0_#F1E6D2]" data-testid="order-card">
+      <div className="flex items-center justify-between gap-3">
+        <p className="font-mono text-lg font-bold text-[#a35400]">{order.orderNumber}</p>
+        <span className={`inline-flex flex-none items-center rounded-full px-3 py-0.5 text-sm font-extrabold ${
           isPaid && order.orderStatus !== "cancelled" ? "bg-[#DCF5E5] text-[#15803d]" : "bg-[#FFE9CC] text-[#a35400]"
         }`}>
-          <span className="sr-only">Status: </span>{statusLabel}
+          <span className="sr-only">Status: </span>
+          <span className={pending ? "so-shimmer" : undefined}>{statusLabel}</span>
         </span>
       </div>
-
-      <div className="mt-4 flex items-end justify-between gap-4 border-t-2 border-[#F1ECE4] pt-4">
-        <div className="min-w-0">
-          <p className="text-xs font-bold uppercase tracking-wide text-[#6B6680]">Total</p>
-          <p className="text-[26px] font-extrabold leading-tight [font-family:var(--spv-baloo),sans-serif]">{totalMain}</p>
-          {totalDetail && <p className="text-[13px] font-bold text-[#6B6680]">{totalDetail}</p>}
-        </div>
-        <div className="flex-none text-right">
-          <p className="text-xs font-bold uppercase tracking-wide text-[#6B6680]">{isPaid ? "Paid with" : "Paying with"}</p>
-          <p className="font-extrabold">{isCard ? "Card" : "Lightning"}</p>
-        </div>
-      </div>
-
-      {isShipped && (
-        <p className="mt-4 rounded-2xl bg-[#EDE6FF] px-4 py-2.5 text-sm font-bold text-[#5b21b6]">
-          {full?.shippedAt ? `Shipped ${new Date(full.shippedAt).toLocaleDateString()}` : order.orderStatus === "delivered" ? "Delivered" : "Shipped"}
-          {full?.trackingNumber && (
-            <>
-              {" \u00b7 "}
-              {full.trackingCarrier ? `${full.trackingCarrier} ` : "Tracking "}
-              {full.trackingUrl ? (
-                <a href={full.trackingUrl} target="_blank" rel="noopener noreferrer" className="break-all font-mono text-[#6d28d9] underline">{full.trackingNumber}</a>
-              ) : (
-                <span className="break-all font-mono">{full.trackingNumber}</span>
-              )}
-            </>
-          )}
-        </p>
-      )}
-
-      <div className="mt-4 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-4 border-t-2 border-[#F1ECE4] pt-4 text-sm">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wide text-[#6B6680]">Shipping to</p>
-          {full ? (
-            <p className="leading-snug">
-              <span className="font-bold">{full.fullName}</span><br />
-              {full.shippingAddress.line1}{full.shippingAddress.line2 ? `, ${full.shippingAddress.line2}` : ""}<br />
-              {full.shippingAddress.city}, {full.shippingAddress.state} {full.shippingAddress.postalCode}
-            </p>
-          ) : (
-            <p className="leading-snug">{order.city}, {order.state}</p>
-          )}
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs font-bold uppercase tracking-wide text-[#6B6680]">Ordered</p>
-          <p>{new Date(order.createdAt).toLocaleDateString()}</p>
-          {!(isPaid && full) && (
-            <>
-              <p className="mt-1.5 text-xs font-bold uppercase tracking-wide text-[#6B6680]">Email</p>
-              <p className="[overflow-wrap:anywhere]">{full ? full.email : order.maskedEmail}</p>
-            </>
-          )}
-        </div>
-      </div>
-
-      {!full && (
-        <p className="mt-3 text-[13px] text-[#6B6680]">To see full order details, open the link from your checkout page or confirmation email.</p>
-      )}
-      {isPaid && full && (
-        <p className="mt-4 flex items-center gap-2 text-[13px] font-bold text-[#6d28d9]">
-          <Mail className="h-4 w-4 flex-none" aria-hidden="true" />
-          <span className="min-w-0 [overflow-wrap:anywhere]">Confirmation sent to {full.email}</span>
-        </p>
-      )}
-    </div>
-  )
-
-  const primaryBtn = "inline-flex h-12 flex-1 items-center justify-center whitespace-nowrap rounded-full bg-[#f7931a] px-3 text-[15px] sm:px-5 sm:text-base font-extrabold !text-white no-underline hover:bg-[#e8850f]"
-  const secondaryBtn = "inline-flex h-12 flex-1 items-center justify-center whitespace-nowrap rounded-full border-[3px] border-[#1F1A3D] bg-white px-3 text-[15px] sm:px-5 sm:text-base font-extrabold !text-[#1F1A3D] no-underline hover:bg-[#FFF4E5]"
-  const actions = (
-    <div>
-      <div className="flex gap-3">
-        {cardExpired ? (
-          <a href="/" className={primaryBtn}>Start a new order</a>
-        ) : (
-          <a href="/satoshi-pet/setup" className={primaryBtn}>View setup guide</a>
-        )}
-        <a href="/" className={secondaryBtn}>Back to SatoshiPet</a>
-      </div>
-      <p className="mt-3 text-center text-[13px] text-[#6B6680]">
-        Questions? <a href={`mailto:${SUPPORT_EMAIL}`} className="font-bold text-[#6d28d9] hover:underline">{SUPPORT_EMAIL}</a>
+      <p className="mt-1 text-[26px] font-extrabold leading-tight [font-family:var(--spv-baloo),sans-serif]">
+        {total}
+        <span className="ml-2 align-middle text-sm font-bold text-[#6B6680] [font-family:var(--spv-nunito),sans-serif]">{isCard ? "Card" : "Lightning"}</span>
       </p>
+      <p className="mt-1 text-sm text-[#6B6680]">Ships to {shipsTo}</p>
+      {isShipped && full && (full.trackingUrl || full.trackingNumber) && (
+        <p className="mt-2 text-sm font-extrabold">
+          {full.trackingUrl ? (
+            <a href={full.trackingUrl} target="_blank" rel="noopener noreferrer" className="text-[#c26a00] hover:underline">
+              Track package <span aria-hidden="true">{"\u2192"}</span>
+            </a>
+          ) : (
+            <span className="text-[#6B6680]">Tracking {full.trackingNumber}</span>
+          )}
+        </p>
+      )}
     </div>
   )
-
-  const steps: { title: string; text: string; icon: React.ReactNode; action?: React.ReactNode }[] = [
-    {
-      title: "Create your Ganamos account",
-      text: "Free. Your pet shows the sats in that wallet.",
-      icon: <img src="/satoshi-pet/v2/coin.png" alt="" width={26} height={26} className="h-[26px] w-[26px]" />,
-      action: (
-        <a href={GANAMOS_SIGNUP_FOR_PET_URL} className="mt-1 inline-flex items-center gap-1 text-sm font-extrabold text-[#c26a00] hover:underline">
-          Create account <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        </a>
-      ),
-    },
-    isShipped
-      ? { title: "Your Satoshi Pet has shipped", text: full?.trackingNumber ? "Tracking is above and in your shipping email." : "It's on its way to you.", icon: <Package className="h-5 w-5 text-[#7c3aed]" aria-hidden="true" /> }
-      : { title: "We'll ship your Satoshi Pet", text: "You'll get an email with tracking.", icon: <Package className="h-5 w-5 text-[#7c3aed]" aria-hidden="true" /> },
-    { title: "Connect & enjoy!", text: "Plug it in, join Wi\u2011Fi, then open Connect Pet in Ganamos.", icon: <Wallet className="h-5 w-5 text-[#16a34a]" aria-hidden="true" /> },
-  ]
 
   return (
     <div className={`${pageClass} flex flex-col`}>
       <OrderSiteHeader />
 
-      <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-8 pt-1 sm:px-6 lg:pb-10 lg:pt-2">
-        <div className="grid gap-4 lg:grid-cols-2 lg:gap-x-10 lg:gap-y-5">
-          <section className={`flex flex-col items-center text-center ${canPay ? "" : "lg:row-span-2 lg:self-center"}`}>
-            <div className="order-2 mt-3 w-full lg:order-1 lg:mt-0">
-              {celebrating ? (
-                <PetStage
-                  mood="happy"
-                  celebrate={celebrate && !isShipped}
-                  note={order.orderStatus === "delivered" ? "Delivered!" : isShipped ? "On its way to you!" : "Yay, your pet is coming!"}
-                  noteIcon={isShipped ? "box" : "heart"}
-                />
-              ) : confirmingCard ? (
-                <PetStage mood="waiting" note={"Your pet is getting ready\u2026"} />
-              ) : canPay ? (
-                <PetStage mood="waiting" compact note="Your pet is hungry for sats" />
-              ) : (
-                <div className={`mx-auto my-3 flex h-20 w-20 items-center justify-center rounded-full ${isPaid ? "bg-[#EDE6FF]" : "bg-[#FFE9CC]"}`}>
-                  {isPaid ? <Package className="h-10 w-10 text-[#6d28d9]" aria-hidden="true" /> : <Clock className="h-10 w-10 text-[#c26a00]" aria-hidden="true" />}
-                </div>
-              )}
+      <main className="mx-auto w-full max-w-[560px] flex-1 px-4 pb-8 text-center">
+        {celebrating ? (
+          <PetStage mood="happy" celebrate={celebrate && !isShipped} />
+        ) : confirmingCard ? (
+          <PetStage mood="waiting" />
+        ) : canPay ? (
+          <PetStage mood="waiting" />
+        ) : (
+          <div className={`mx-auto my-4 flex h-16 w-16 items-center justify-center rounded-full ${isPaid ? "bg-[#EDE6FF]" : "bg-[#FFE9CC]"}`}>
+            {isPaid ? <Package className="h-8 w-8 text-[#6d28d9]" aria-hidden="true" /> : <Clock className="h-8 w-8 text-[#c26a00]" aria-hidden="true" />}
+          </div>
+        )}
+
+        <h1 className="mt-2 text-[34px] font-extrabold leading-[1.1] [font-family:var(--spv-baloo),sans-serif] [text-wrap:balance] sm:text-[40px]">{heading}</h1>
+        <p className="mx-auto mt-1 max-w-[30em] text-[14px] text-[#3d3760] [text-wrap:pretty] sm:text-[16px]" role={confirmingCard ? "status" : undefined}>{subtext}</p>
+
+        {canPay && full ? (
+          <div className="mt-5">
+            <PaymentPanel
+              orderNumber={order.orderNumber}
+              accessToken={accessToken!}
+              totalSats={order.totalPriceSats}
+              totalUsdCents={order.totalUsdCents}
+              initialPaymentRequest={full.paymentRequest!}
+              initialPaymentHash={full.paymentHash!}
+              initialExpiresAt={full.invoiceExpiresAt!}
+              initiallyExpired={isExpired}
+              onPaid={loadOrder}
+            />
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-[22px] bg-white px-5 py-3 text-left shadow-[0_6px_0_#F1E6D2]" data-testid="order-card">
+              <div className="min-w-0">
+                <p className="font-mono font-bold text-[#a35400]">{order.orderNumber}</p>
+                <p className="text-sm font-bold text-[#6B6680]">{total}</p>
+              </div>
+              <span className="inline-flex flex-none items-center rounded-full bg-[#FFE9CC] px-3 py-0.5 text-sm font-extrabold">
+                <span className="sr-only">Status: </span>
+                <span className={isExpired ? "text-[#a35400]" : "so-shimmer"}>{statusLabel}</span>
+              </span>
             </div>
-            <div className="order-1 lg:order-2">
-              <h1 className="text-[34px] font-extrabold leading-[1.05] [font-family:var(--spv-baloo),sans-serif] lg:text-[46px]">{heading}</h1>
-              <p className="mx-auto mt-1.5 max-w-[30em] text-[15px] text-[#3d3760] lg:text-[17px]" role={confirmingCard ? "status" : undefined}>{subtext}</p>
-            </div>
+          </div>
+        ) : (
+          <div className="mt-5">
+            {orderCard}
+            {isPaid && full && (
+              <p className="mt-2.5 text-[13px] text-[#6B6680] [overflow-wrap:anywhere]">Confirmation sent to {full.email}</p>
+            )}
+            {!full && (
+              <p className="mt-2.5 text-[13px] text-[#6B6680] [text-wrap:pretty]">Open the link from your confirmation email to see your full order.</p>
+            )}
+          </div>
+        )}
+
+        {!canPay && (
+          <div className="mt-6 flex flex-col items-center">
+            <a
+              href={cardExpired ? "/" : "/satoshi-pet/setup"}
+              className="inline-flex h-12 min-w-[240px] items-center justify-center rounded-full bg-[#f7931a] px-8 text-base font-extrabold !text-white no-underline hover:bg-[#e8850f]"
+            >
+              {cardExpired ? "Start a new order" : "View setup guide"}
+            </a>
+          </div>
+        )}
+
+        {celebrating && (
+          <section aria-labelledby="next-steps" className="mt-6 text-left">
+            <h2 id="next-steps" className="mb-2 text-center text-lg font-extrabold [font-family:var(--spv-baloo),sans-serif]">What's next</h2>
+            <ol className="space-y-2.5 rounded-[24px] bg-white px-5 py-4 text-sm shadow-[0_6px_0_#F1E6D2]">
+              {[
+                {
+                  title: <a href={GANAMOS_SIGNUP_FOR_PET_URL} className="underline underline-offset-2">Create your free Ganamos account</a>,
+                  text: "Your pet shows the sats in that wallet.",
+                },
+                isShipped
+                  ? { title: "Your pet is on its way", text: "Tracking is in your shipping email." }
+                  : { title: "We'll ship your Satoshi Pet", text: "You'll get an email with tracking." },
+                { title: "Connect your pet", text: "Plug it in, join Wi\u2011Fi, then connect your pet." },
+              ].map((st, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className="font-extrabold">{i + 1}.</span>
+                  <div className="min-w-0 [text-wrap:pretty]">
+                    <p className="font-extrabold">{st.title}</p>
+                    <p className="text-[#6B6680]">{st.text}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
           </section>
+        )}
 
-          {canPay && full ? (
-            <div className="flex flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-              <PaymentPanel
-                orderNumber={order.orderNumber}
-                accessToken={accessToken!}
-                email={full.email}
-                totalSats={order.totalPriceSats}
-                totalUsdCents={order.totalUsdCents}
-                initialPaymentRequest={full.paymentRequest!}
-                initialPaymentHash={full.paymentHash!}
-                initialExpiresAt={full.invoiceExpiresAt!}
-                initiallyExpired={isExpired}
-                onPaid={loadOrder}
-              />
-              <div className="hidden lg:block">{actions}</div>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-              {orderCard}
-              {actions}
-            </div>
-          )}
-
-          {canPay && <div className="lg:col-start-1">{orderCard}</div>}
-
-          {isPaid && order.orderStatus !== "cancelled" && (
-            <section aria-labelledby="next-steps" className="lg:col-span-2">
-              <h2 id="next-steps" className="mb-2 text-lg font-extrabold [font-family:var(--spv-baloo),sans-serif] lg:sr-only">What's next</h2>
-              <ol className="grid gap-3 lg:grid-cols-3">
-                {steps.map((st, i) => (
-                  <li key={st.title} className="flex gap-3 rounded-[24px] bg-white p-4 shadow-[0_6px_0_#F1E6D2]">
-                    <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-[#FFF7E8]" aria-hidden="true">{st.icon}</span>
-                    <div className="min-w-0">
-                      <p className="font-extrabold leading-tight"><span className="text-[#c26a00]">{i + 1}.</span> {st.title}</p>
-                      <p className="text-sm text-[#6B6680]">{st.text}</p>
-                      {st.action}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          )}
-
-          {confirmingCard && (
-            <CardPaymentWatcher orderNumber={order.orderNumber} accessToken={accessToken!} onChange={loadOrder} />
-          )}
-        </div>
-        {canPay && <div className="mt-4 lg:hidden">{actions}</div>}
+        {confirmingCard && (
+          <CardPaymentWatcher orderNumber={order.orderNumber} accessToken={accessToken!} onChange={loadOrder} />
+        )}
       </main>
 
       <OrderSiteFooter />
@@ -453,7 +387,6 @@ function CardPaymentWatcher({ orderNumber, accessToken, onChange }: { orderNumbe
 function PaymentPanel(props: {
   orderNumber: string
   accessToken: string
-  email: string
   totalSats: number
   /** The order total in US cents (null for orders priced in sats) */
   totalUsdCents: number | null
@@ -463,7 +396,7 @@ function PaymentPanel(props: {
   initiallyExpired: boolean
   onPaid: () => void
 }) {
-  const { orderNumber, accessToken, email, totalSats, totalUsdCents, onPaid } = props
+  const { orderNumber, accessToken, totalSats, totalUsdCents, onPaid } = props
   const [paymentRequest, setPaymentRequest] = useState(props.initialPaymentRequest)
   const [paymentHash, setPaymentHash] = useState(props.initialPaymentHash)
   const [expiresAt, setExpiresAt] = useState(() => new Date(props.initialExpiresAt).getTime())
@@ -471,6 +404,7 @@ function PaymentPanel(props: {
   const [now, setNow] = useState(() => Date.now())
   const [renewing, setRenewing] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [invoiceOpen, setInvoiceOpen] = useState(false)
   const onPaidRef = useRef(onPaid)
   onPaidRef.current = onPaid
 
@@ -584,7 +518,7 @@ function PaymentPanel(props: {
       {expired ? (
         <div className="mt-4">
           <p className="text-[#a35400] font-bold mb-1">This invoice has expired.</p>
-          <p className="text-sm text-[#3d3760] mb-4">
+          <p className="text-sm text-[#3d3760] mb-4 [text-wrap:pretty]">
             No payment was received for it. You can get a new invoice for the same order and amount.
           </p>
           <Button className="w-full h-12 rounded-full bg-[#f7931a] text-lg font-extrabold text-white hover:bg-[#e8850f]" onClick={renew} disabled={renewing}>
@@ -594,42 +528,61 @@ function PaymentPanel(props: {
         </div>
       ) : (
         <>
-          <a href={lightningUri} className="mt-3 inline-block rounded-xl bg-white p-2" aria-label="Open invoice in your Lightning wallet">
-            <QRCode data={paymentRequest} size={210} />
-          </a>
-
-          <div className="flex items-center justify-center gap-2 text-[#a35400]" role="status">
+          <div className="mt-2 flex items-center justify-center gap-2 text-[#a35400]" role="status">
             <CoinSpinner />
-            <span className="text-sm font-bold">Waiting for payment...</span>
+            <span className="so-shimmer text-sm font-bold">Waiting for payment...</span>
             <span className="text-sm text-[#3d3760]">
               · expires in <span className="font-mono">{formatCountdown(expiresAt - now)}</span>
             </span>
           </div>
+          <a href={lightningUri} className="mt-1 inline-block rounded-xl bg-white p-2" aria-label="Open invoice in your Lightning wallet">
+            <QRCode data={paymentRequest} size={210} />
+          </a>
 
-          <div className="mt-3 flex gap-3">
-            <a href={lightningUri} className="inline-flex h-12 flex-1 items-center justify-center whitespace-nowrap rounded-full bg-[#f7931a] px-3 text-[15px] sm:px-4 sm:text-base font-extrabold !text-white no-underline hover:bg-[#e8850f]">
-              <Wallet className="h-4 w-4 mr-2" aria-hidden="true" />
-              Open in wallet
-            </a>
-            <button type="button" onClick={copyInvoice} className="inline-flex h-12 flex-1 items-center justify-center whitespace-nowrap rounded-full border-[3px] border-[#1F1A3D] bg-white px-3 text-[15px] sm:px-4 sm:text-base font-extrabold text-[#1F1A3D] hover:bg-[#FFF4E5]">
-              {copied ? <Check className="h-4 w-4 mr-2" aria-hidden="true" /> : <Copy className="h-4 w-4 mr-2" aria-hidden="true" />}
-              {copied ? "Copied!" : "Copy invoice"}
+
+          <div className="mt-2 flex items-start gap-1 rounded-2xl border-2 border-[#EADFCB] bg-[#FFF7E8] py-1.5 pl-3 pr-1.5 text-left">
+            <p className="min-w-0 flex-1 py-1 font-mono text-xs leading-5 text-[#6B6680] [word-break:break-all]">
+              {invoiceOpen ? (
+                <>
+                  {paymentRequest}{" "}
+                  <button type="button" onClick={() => setInvoiceOpen(false)} aria-expanded="true" className="font-sans font-bold text-[#1F1A3D] underline underline-offset-2">
+                    Show less
+                  </button>
+                </>
+              ) : (
+                <>
+                  {paymentRequest.slice(0, INVOICE_HEAD)}
+                  <button
+                    type="button"
+                    onClick={() => setInvoiceOpen(true)}
+                    aria-expanded="false"
+                    aria-label="Show the full invoice"
+                    title="Show the full invoice"
+                    className="rounded px-0.5 font-bold text-[#1F1A3D] hover:bg-[#EADFCB]"
+                  >
+                    {"\u2026"}
+                  </button>
+                  {paymentRequest.slice(-INVOICE_TAIL)}
+                </>
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={copyInvoice}
+              aria-label={copied ? "Invoice copied" : "Copy invoice"}
+              title="Copy invoice"
+              className="flex h-8 flex-none items-center gap-1 rounded-full px-2 text-xs font-extrabold text-[#1F1A3D] hover:bg-[#EADFCB]"
+            >
+              {copied ? <><Check className="h-4 w-4 text-[#15803d]" aria-hidden="true" />Copied</> : <Copy className="h-4 w-4" aria-hidden="true" />}
             </button>
           </div>
 
-          <label htmlFor="invoice" className="mt-3 block text-left text-xs font-bold text-[#6B6680] mb-1">Lightning invoice</label>
-          <textarea
-            id="invoice"
-            readOnly
-            value={paymentRequest}
-            rows={2}
-            onFocus={e => e.currentTarget.select()}
-            className="w-full rounded-2xl bg-[#FFF7E8] border-2 border-[#EADFCB] p-2.5 text-xs font-mono text-[#3d3760] break-all resize-none"
-          />
+          <a href={lightningUri} className="mt-3 inline-flex h-12 w-full items-center justify-center whitespace-nowrap rounded-full bg-[#f7931a] px-4 text-base font-extrabold !text-white no-underline hover:bg-[#e8850f]">
+            <Wallet className="h-4 w-4 mr-2" aria-hidden="true" />
+            Open in wallet
+          </a>
+          <p className="mt-2 whitespace-nowrap text-[13px] text-[#6B6680]">You can close this page after paying.</p>
 
-          <p className="mt-2 text-[13px] text-[#3d3760]">
-            You can close this page after paying. We'll email {email} when it's confirmed.
-          </p>
         </>
       )}
     </div>
