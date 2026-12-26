@@ -1,12 +1,14 @@
 /**
- * Integration: text / email a chore (20261224020000_inbound_chores.sql and
- * lib/inbound/chores.ts) against the real database.
+ * Integration: text / email a chore (20261224020000_inbound_chores.sql,
+ * 20261226040000_inbound_chore_drafts.sql and lib/inbound/chores.ts) against
+ * the real database.
  *
- * The three tables are server-only; a webhook retry can't claim a message
- * twice (UNIQUE); and a texted chore goes through the real
- * create_post_atomic: posted to the family with the reward debited and the
- * ledger entry linked, or refused for insufficient balance with nothing
- * written.
+ * The four tables are server-only; a webhook retry can't claim a message
+ * twice (UNIQUE); a texted title saves one draft per parent and posts
+ * nothing; the 1-4 answer claims the draft once (even when two arrive
+ * together) and goes through the real create_post_atomic: posted to the
+ * family with that reward debited and the ledger entry linked, or refused for
+ * insufficient balance with nothing written and the draft still usable.
  */
 import { describe, it, expect, afterEach, beforeEach } from 'vitest'
 import { getServiceClient, getAnonClient, getAuthenticatedClient, seedUser, queryDB, queryOne } from './helpers'
@@ -26,6 +28,7 @@ afterEach(async () => {
     externalIds.length = 0
   }
   if (phones.length) {
+    await queryDB('DELETE FROM inbound_chore_drafts WHERE phone_e164 = ANY($1::text[])', [phones])
     await queryDB('DELETE FROM parent_phones WHERE phone_e164 = ANY($1::text[])', [phones])
     phones.length = 0
   }
@@ -60,7 +63,7 @@ describe('inbound chores tables', () => {
   it('are server-only: anon and signed-in users can neither read nor write them', async () => {
     const { parent } = await seedParentWithFamily(0)
     for (const client of [getAnonClient(), getAuthenticatedClient(parent.id)]) {
-      for (const table of ['parent_phones', 'phone_verifications', 'inbound_chore_messages']) {
+      for (const table of ['parent_phones', 'phone_verifications', 'inbound_chore_messages', 'inbound_chore_drafts']) {
         const { data } = await client.from(table as any).select('*')
         expect(data ?? []).toEqual([])
       }
@@ -68,7 +71,30 @@ describe('inbound chores tables', () => {
       expect(ins.error).not.toBeNull()
       const claim = await client.from('inbound_chore_messages' as any).insert({ channel: 'sms', external_id: 'SMforged' })
       expect(claim.error).not.toBeNull()
+      const draft = await client.from('inbound_chore_drafts' as any).insert({
+        user_id: parent.id, family_id: parent.id, phone_e164: '+15550001111', title: 'x', description: 'x',
+        post_id: crypto.randomUUID(), expires_at: new Date(Date.now() + 60_000).toISOString(),
+      })
+      expect(draft.error).not.toBeNull()
+      const upd = await client.from('inbound_chore_drafts' as any).update({ claimed_at: null }).eq('user_id', parent.id).select()
+      expect(upd.data ?? []).toEqual([])
     }
+  })
+
+  it('drafts: one per parent, at most 30 minutes, title and number checked', async () => {
+    const { parent, family, phone } = await seedParentWithFamily(0)
+    const ins = (title: string, minutes = 30) =>
+      queryDB(
+        `INSERT INTO inbound_chore_drafts (user_id, family_id, phone_e164, title, description, post_id, created_at, expires_at)
+         VALUES ($1, $2, $3, $4, $4, gen_random_uuid(), NOW(), NOW() + make_interval(mins => $5))`,
+        [parent.id, family, phone, title, minutes],
+      )
+    await ins('Dishes')
+    await expect(ins('Laundry')).rejects.toThrow(/duplicate|unique/i)
+    await queryDB('DELETE FROM inbound_chore_drafts WHERE user_id = $1', [parent.id])
+    await expect(ins('Dishes', 31)).rejects.toThrow()
+    await expect(ins('')).rejects.toThrow()
+    await expect(ins('x'.repeat(51))).rejects.toThrow()
   })
 
   it('a message id can be claimed once; phone numbers must be E.164', async () => {
@@ -90,18 +116,83 @@ describe('a texted chore through create_post_atomic', () => {
     prices.push(price.id)
   })
 
-  it('posts to the family with the default reward, debits the parent and links the ledger entry', async () => {
+  it('a title posts nothing; the answer posts that reward, debits the parent and links the ledger entry', async () => {
     const { parent, family, phone } = await seedParentWithFamily(20_000)
-    const outcome = await text(phone, 'Clean your room')
+    const ask = await text(phone, 'Take out the trash')
+    expect(ask.status).toBe('drafted')
+    expect(ask.reply).toBe('How many sats for "Take out the trash"? Reply 1, 2, 3 or 4:\n1) 1k\n2) 2.5k\n3) 5k\n4) 10k')
+    expect(await queryDB('SELECT id FROM posts WHERE user_id = $1', [parent.id])).toHaveLength(0)
+    expect((await queryOne<{ balance: number }>('SELECT balance FROM profiles WHERE id = $1', [parent.id])).balance).toBe(20_000)
+
+    const outcome = await text(phone, '2')
+    expect(outcome.status).toBe('posted')
+    expect(outcome.reply).toBe(`Posted! Take out the trash, 2,500 sats for the family: ${outcome.job!.url}`)
+    const post = await queryOne<any>('SELECT * FROM posts WHERE id = $1', [outcome.postId])
+    expect(post).toMatchObject({ user_id: parent.id, group_id: family, title: 'Take out the trash' })
+    expect(Number(post.reward)).toBe(2500)
+    expect(post.funding_transaction_id).toBeTruthy()
+    expect((await queryOne<{ balance: number }>('SELECT balance FROM profiles WHERE id = $1', [parent.id])).balance).toBe(17_500)
+    expect(await queryDB('SELECT id FROM inbound_chore_drafts WHERE user_id = $1', [parent.id])).toHaveLength(0)
+    expect((await text(phone, '2')).reply).toBe('That request expired. Text the job again.')
+  })
+
+  it('two answers at once post once', async () => {
+    const { parent, phone } = await seedParentWithFamily(20_000)
+    await text(phone, 'Dishes')
+    const results = await Promise.all([text(phone, '1'), text(phone, '4'), text(phone, '3')])
+    expect(results.filter((r) => r.status === 'posted')).toHaveLength(1)
+    expect(await queryDB('SELECT id FROM posts WHERE user_id = $1', [parent.id])).toHaveLength(1)
+  })
+
+  it("another parent's number can't answer this parent's draft", async () => {
+    const a = await seedParentWithFamily(20_000)
+    const b = await seedParentWithFamily(20_000)
+    await text(a.phone, 'Dishes')
+    expect((await text(b.phone, '4')).status).toBe('expired')
+    expect(await queryDB('SELECT id FROM posts WHERE user_id = ANY($1::uuid[])', [[a.parent.id, b.parent.id]])).toHaveLength(0)
+    expect((await text(a.phone, '1')).status).toBe('posted')
+  })
+
+  it('insufficient balance: refused, nothing posted or debited, the draft still usable', async () => {
+    const { parent, phone } = await seedParentWithFamily(1500)
+    await text(phone, 'Clean your room')
+    const outcome = await text(phone, '3')
+    expect(outcome.status).toBe('insufficient_balance')
+    expect(outcome.reply).toContain('Not posted')
+    expect(await queryDB('SELECT id FROM posts WHERE user_id = $1', [parent.id])).toHaveLength(0)
+    expect((await queryOne<{ balance: number }>('SELECT balance FROM profiles WHERE id = $1', [parent.id])).balance).toBe(1500)
+    expect((await text(phone, '1')).status).toBe('posted')
+  })
+
+  it('the same message twice acts once', async () => {
+    const { parent, phone } = await seedParentWithFamily(20_000)
+    await text(phone, 'Dishes')
+    const sid = newSid()
+    expect((await text(phone, '3', sid)).status).toBe('posted')
+    expect((await text(phone, '3', sid)).status).toBe('duplicate')
+    expect(await queryDB('SELECT id FROM posts WHERE user_id = $1', [parent.id])).toHaveLength(1)
+  })
+})
+
+describe('an emailed chore through create_post_atomic', () => {
+  beforeEach(async () => {
+    const price = await queryOne<{ id: string }>(
+      `INSERT INTO bitcoin_prices (price, currency, source, created_at) VALUES (40000, 'USD', 'test', NOW() + INTERVAL '1 second') RETURNING id`
+    )
+    prices.push(price.id)
+  })
+
+  function mail(parentId: string, body: string, sid = newSid()) {
+    const db = getServiceClient()
+    return handleInboundChore({ db, channel: 'email', externalId: sid, sender: 'x@example.com', text: body, findUserId: async () => parentId })
+  }
+
+  it('posts right away with the default reward', async () => {
+    const { parent } = await seedParentWithFamily(20_000)
+    const outcome = await mail(parent.id, 'Clean your room')
     expect(outcome.status).toBe('posted')
     expect(outcome.reply).toBe(`Posted! Clean your room, 5,000 sats for the family: ${outcome.job!.url}`)
-    expect(outcome.job!.url).toContain(`https://www.ganamos.earth/post/${outcome.postId}`)
-    const post = await queryOne<any>('SELECT * FROM posts WHERE id = $1', [outcome.postId])
-    expect(post).toMatchObject({ user_id: parent.id, group_id: family, title: 'Clean your room' })
-    expect(Number(post.reward)).toBe(5000)
-    expect(post.funding_transaction_id).toBeTruthy()
-    const profile = await queryOne<{ balance: number }>('SELECT balance FROM profiles WHERE id = $1', [parent.id])
-    expect(profile.balance).toBe(15_000)
+    expect((await queryOne<{ balance: number }>('SELECT balance FROM profiles WHERE id = $1', [parent.id])).balance).toBe(15_000)
   })
 
   it('a bad cached price ($100) still posts at the fallback reward instead of tripping the reward cap', async () => {
@@ -109,30 +200,10 @@ describe('a texted chore through create_post_atomic', () => {
       `INSERT INTO bitcoin_prices (price, currency, source, created_at) VALUES (100, 'USD', 'test', NOW() + INTERVAL '2 seconds') RETURNING id`
     )
     prices.push(bad.id)
-    const { phone } = await seedParentWithFamily(20_000)
-    const outcome = await text(phone, 'Feed the cat')
+    const { parent } = await seedParentWithFamily(20_000)
+    const outcome = await mail(parent.id, 'Feed the cat')
     expect(outcome.status).toBe('posted')
     expect(outcome.reply).toContain('5,000 sats')
-  })
-
-  it('insufficient balance: refused, nothing posted or debited', async () => {
-    const { parent, phone } = await seedParentWithFamily(100)
-    const outcome = await text(phone, 'Clean your room')
-    expect(outcome.status).toBe('insufficient_balance')
-    expect(outcome.reply).toContain('Not posted')
-    const rows = await queryDB('SELECT id FROM posts WHERE user_id = $1', [parent.id])
-    expect(rows).toHaveLength(0)
-    const profile = await queryOne<{ balance: number }>('SELECT balance FROM profiles WHERE id = $1', [parent.id])
-    expect(profile.balance).toBe(100)
-  })
-
-  it('the same message twice posts once', async () => {
-    const { parent, phone } = await seedParentWithFamily(20_000)
-    const sid = newSid()
-    expect((await text(phone, 'Dishes', sid)).status).toBe('posted')
-    expect((await text(phone, 'Dishes', sid)).status).toBe('duplicate')
-    const rows = await queryDB('SELECT id FROM posts WHERE user_id = $1', [parent.id])
-    expect(rows).toHaveLength(1)
   })
 })
 

@@ -5,7 +5,9 @@
 import { describe, it, expect } from 'vitest'
 import { createHmac } from 'crypto'
 import { twilioSignature, verifyTwilioSignature, svixSignature, verifySvixSignature } from '@/lib/inbound/signatures'
-import { parseAssignment, choreTitle, cleanChoreText, isCarrierKeyword, normalizeEmail, type Kid } from '@/lib/inbound/chores'
+import {
+  parseAssignment, choreTitle, cleanChoreText, isCarrierKeyword, normalizeEmail, rewardChoice, rewardMenu, REWARD_CHOICES, type Kid,
+} from '@/lib/inbound/chores'
 import {
   choreTextFromEmail,
   emailFromPayload,
@@ -147,6 +149,28 @@ describe('chore text', () => {
   it('carrier keywords are never chores', () => {
     for (const k of ['STOP', 'stop', 'Help', 'UNSUBSCRIBE', 'start', 'Stop.']) expect(isCarrierKeyword(k)).toBe(true)
     expect(isCarrierKeyword('Stop the dog barking')).toBe(false)
+  })
+
+  it('the reward menu, exactly', () => {
+    expect(rewardMenu('Take out the trash')).toBe(
+      'How many sats for "Take out the trash"? Reply 1, 2, 3 or 4:\n1) 1k\n2) 2.5k\n3) 5k\n4) 10k',
+    )
+    // Long titles are shortened at a word, in ASCII (one GSM segment)
+    const long = rewardMenu('Vacuum the stairs and the hallway carpet upstairs')
+    expect(long.startsWith('How many sats for "Vacuum the stairs and the hallway carpet..."?')).toBe(true)
+    expect(long.length).toBeLessThanOrEqual(160)
+  })
+
+  it('menu digits: 1-4, "1)" and surrounding whitespace; nothing else', () => {
+    expect(['1', '2', '3', '4'].map(rewardChoice)).toEqual(['1', '2', '3', '4'])
+    expect(rewardChoice(' 2) ')).toBe('2')
+    expect(rewardChoice('\n4\n')).toBe('4')
+    for (const t of ['0', '5', '10', '1k', '1.', '(1)', '1 )', '2500', 'one', '1 2', '', '１']) expect(rewardChoice(t)).toBeNull()
+  })
+
+  it('each digit maps to its amount, and the map is fixed', () => {
+    expect(REWARD_CHOICES).toEqual({ '1': 1_000, '2': 2_500, '3': 5_000, '4': 10_000 })
+    expect(Object.isFrozen(REWARD_CHOICES)).toBe(true)
   })
 
   it('normalizes emails and phones strictly', () => {

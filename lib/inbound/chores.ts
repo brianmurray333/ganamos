@@ -15,9 +15,25 @@
  *  4. A parent: active, not a managed kid (@ganamos.app, or an account
  *     someone created), an approved admin of exactly one family.
  *  5. Length (500) and the per-parent limits (10 an hour, 30 a day).
- *  6. Post through createFundedPost (create_post_atomic: balance lock,
- *     pending withdrawals, live-post and reward caps, ledger), the default
- *     reward from the cached BTC price. Insufficient balance is a rejection.
+ *  6. Email: post through createFundedPost (create_post_atomic: balance
+ *     lock, pending withdrawals, live-post and reward caps, ledger), the
+ *     default reward from the cached BTC price. Insufficient balance is a
+ *     rejection.
+ *
+ * SMS asks first (steps 1-4 gate both texts):
+ *  a. A title: nothing is posted or reserved. A draft is saved (one per
+ *     parent, a new title replaces it; bound to the verified number; 30
+ *     minutes) and the reply is a menu of four rewards. Drafts count against
+ *     the limits in step 5.
+ *  b. "1".."4" (or "1)"): the parent's own draft for this number is claimed
+ *     with one conditional UPDATE (unclaimed and unexpired), so it is used at
+ *     most once even if two replies race, then posted as in step 6 with the
+ *     reward for that digit from REWARD_CHOICES. The amount never comes from
+ *     the text. The draft's post id is fixed when it is made, so a second
+ *     post for one draft is impossible anyway (posts.id). Refused for balance:
+ *     the claim is released and the draft works again until it expires
+ *     (top up, reply again), up to MAX_DRAFT_ATTEMPTS refusals. Any other
+ *     outcome uses the draft up. No usable draft: "That request expired."
  *
  * Replies always go to the verified address (the parent's number or their
  * account email), never to a From / Reply-To the message claims.
@@ -44,6 +60,8 @@ export type InboundStatus =
   | "empty"
   | "ignored"
   | "failed"
+  | "drafted"
+  | "expired"
 
 export const MAX_CHORE_CHARS = 500
 export const MAX_TITLE_CHARS = 50
@@ -61,6 +79,24 @@ const MAX_PRICE_AGE_MS = 6 * HOUR
  */
 export const MIN_SANE_BTC_PRICE_USD = 1_000
 export const MAX_SANE_BTC_PRICE_USD = 10_000_000
+
+/** How long a texted title waits for its reward */
+export const DRAFT_TTL_MS = 30 * 60 * 1000
+/** Answers a draft can be refused for balance before it is used up (bounds the replies) */
+export const MAX_DRAFT_ATTEMPTS = 3
+/** The title as quoted in the menu reply (the post keeps the full title) */
+export const MENU_TITLE_CHARS = 40
+
+/**
+ * The reward for each menu digit. The ONLY source of a texted chore's
+ * amount: the reply is matched against the digits, never parsed for a number.
+ */
+export const REWARD_CHOICES: Readonly<Record<string, number>> = Object.freeze({
+  "1": 1_000,
+  "2": 2_500,
+  "3": 5_000,
+  "4": 10_000,
+})
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -181,6 +217,24 @@ export function parseAssignment(text: string, kids: Kid[]): { text: string; kid:
     if (r) return r
   }
   return { text, kid: null }
+}
+
+/** "1".."4" or "1)".."4)" (whitespace trimmed): the menu digit, else null */
+export function rewardChoice(text: string): "1" | "2" | "3" | "4" | null {
+  const m = text.trim().match(/^([1-4])\)?$/)
+  return m ? (m[1] as "1" | "2" | "3" | "4") : null
+}
+
+/** The menu reply for a texted title. Long titles are shortened here only. */
+export function rewardMenu(title: string): string {
+  let shown = title
+  if (shown.length > MENU_TITLE_CHARS) {
+    // One extra character, so a word ending exactly at the limit is kept
+    const cut = shown.slice(0, MENU_TITLE_CHARS + 1)
+    const space = cut.lastIndexOf(" ")
+    shown = (space >= 20 ? cut.slice(0, space) : cut.slice(0, MENU_TITLE_CHARS)).replace(/[\s,.;:-]+$/, "") + "..."
+  }
+  return `How many sats for "${shown}"? Reply 1, 2, 3 or 4:\n1) 1k\n2) 2.5k\n3) 5k\n4) 10k`
 }
 
 /* ------------------------------------------------------------------------ */
@@ -349,11 +403,82 @@ async function mark(db: Db, rowId: string, patch: Record<string, unknown>) {
 async function recent(db: Db, column: string, value: string, sinceMs: number, now: number, excludeId: string) {
   const { data, error } = await db
     .from("inbound_chore_messages")
-    .select("id, status, created_at")
+    .select("id, status, created_at, draft_id")
     .eq(column, value)
     .gte("created_at", new Date(now - sinceMs).toISOString())
   if (error) throw new Error(`inbound count failed: ${error.message}`)
-  return ((data || []) as Array<{ id: string; status: string }>).filter((r) => r.id !== excludeId)
+  return ((data || []) as Array<{ id: string; status: string; draft_id?: string | null }>).filter((r) => r.id !== excludeId)
+}
+
+/* ------------------------------------------------------------------------ */
+/* SMS drafts (inbound_chore_drafts)                                         */
+/* ------------------------------------------------------------------------ */
+
+interface Draft {
+  id: string
+  user_id: string
+  family_id: string
+  phone_e164: string
+  title: string
+  description: string
+  assigned_to: string | null
+  post_id: string
+  attempts: number
+  claimed_at: string | null
+  expires_at: string
+}
+
+const DRAFT_COLUMNS = "id, user_id, family_id, phone_e164, title, description, assigned_to, post_id, attempts, claimed_at, expires_at"
+
+/** Save the parent's one pending draft (replacing any other), and drop expired ones */
+async function saveDraft(db: Db, draft: Omit<Draft, "id" | "claimed_at" | "attempts"> & { message_id: string; created_at: string }) {
+  const { error } = await db
+    .from("inbound_chore_drafts")
+    .upsert({ id: randomUUID(), claimed_at: null, attempts: 0, ...draft }, { onConflict: "user_id" })
+  if (error) throw new Error(`inbound draft failed: ${error.message || error.code}`)
+  // Housekeeping only; a failure here changes nothing
+  const { error: sweepError } = await db.from("inbound_chore_drafts").delete().lt("expires_at", draft.created_at)
+  if (sweepError) console.error("[Inbound chores] Couldn't sweep expired drafts:", sweepError)
+}
+
+/**
+ * Claim this parent's draft from this verified number: one conditional UPDATE
+ * (unclaimed, unexpired), so of two concurrent replies only one gets the row.
+ */
+async function claimDraft(db: Db, userId: string, phone: string, now: number): Promise<Draft | null> {
+  const { data, error } = await db
+    .from("inbound_chore_drafts")
+    .update({ claimed_at: new Date(now).toISOString() })
+    .eq("user_id", userId)
+    .eq("phone_e164", phone)
+    .is("claimed_at", null)
+    .gt("expires_at", new Date(now).toISOString())
+    .select(DRAFT_COLUMNS)
+  if (error) throw new Error(`inbound draft claim failed: ${error.message || error.code}`)
+  const rows = (data || []) as Draft[]
+  return rows.length === 1 ? rows[0] : null
+}
+
+/** Use the claimed draft up (only that draft: a newer title may have replaced it) */
+async function finishDraft(db: Db, draft: Draft) {
+  const { error } = await db.from("inbound_chore_drafts").delete().eq("id", draft.id).eq("claimed_at", draft.claimed_at)
+  if (error) console.error("[Inbound chores] Couldn't remove a used draft:", error)
+}
+
+/**
+ * Make the claimed draft usable again, unless it was replaced. `refused`: it
+ * was refused for balance, which a draft may be MAX_DRAFT_ATTEMPTS times
+ * before it is used up (so answers can't be farmed for replies).
+ */
+async function releaseDraft(db: Db, draft: Draft, refused: boolean) {
+  const attempts = (draft.attempts || 0) + (refused ? 1 : 0)
+  if (attempts >= MAX_DRAFT_ATTEMPTS) return finishDraft(db, draft)
+  const { error } = await db
+    .from("inbound_chore_drafts")
+    .update({ claimed_at: null, attempts })
+    .eq("id", draft.id)
+    .eq("claimed_at", draft.claimed_at)
+  if (error) console.error("[Inbound chores] Couldn't release a draft:", error)
 }
 
 /* ------------------------------------------------------------------------ */
@@ -383,6 +508,78 @@ const REPLY = {
   empty: "Send the chore itself, like: Clean your room. Or: Ava: feed the dog.",
   rateLimited: `You've posted a lot of chores by text/email. Limit: ${CHORES_PER_HOUR} an hour, ${CHORES_PER_DAY} a day. Try again later or use the app.`,
   failed: "Couldn't post that chore right now. Please try in the app.",
+  expired: "That request expired. Text the job again.",
+}
+
+/**
+ * Post the chore and reserve its reward (createFundedPost), record the
+ * outcome and build the reply. The caller sets its `posting` flag first:
+ * from here on the message's claim is never released.
+ */
+async function postChore(
+  db: Db,
+  p: {
+    rowId: string
+    parent: Parent
+    kid: Kid | null
+    title: string
+    description: string
+    postId: string
+    reward: number
+    /** For the USD figure in email replies (SMS replies don't show it) */
+    btcPrice: number | null
+    base: { parentEmail: string }
+    onRefusedForBalance?: () => Promise<void>
+    onDone?: () => Promise<void>
+  },
+): Promise<InboundOutcome> {
+  const { rowId, parent, kid, title, reward, postId, base } = p
+  const forWho = kid ? firstName(kid.name) || kid.username || "your kid" : "the family"
+
+  const result = await createFundedPost(db, {
+    postId,
+    userId: parent.id,
+    title,
+    description: p.description,
+    imageUrl: null,
+    hasImage: false,
+    reward,
+    // Same as the app: a job for one kid goes to them, not the whole group
+    groupId: kid ? null : parent.familyId,
+    assignedTo: kid ? kid.id : null,
+    createdBy: parent.name || null,
+    createdByAvatar: parent.avatarUrl,
+    memo: `Post reward for: ${title}`,
+  })
+  const rewardUsd = p.btcPrice ? (reward / 100_000_000) * p.btcPrice : null
+
+  if (!result.success) {
+    if (result.insufficientBalance) {
+      await p.onRefusedForBalance?.()
+      await mark(db, rowId, { status: "insufficient_balance" })
+      return {
+        status: "insufficient_balance",
+        reply: `Not posted: '${title}' needs ${formatSats(reward)} sats and your Ganamos balance is too low. Add sats in the app, then send it again.`,
+        job: { title, reward, rewardUsd, forWho },
+        ...base,
+      }
+    }
+    await p.onDone?.()
+    await mark(db, rowId, { status: "failed" })
+    return { status: "failed", reply: REPLY.failed, ...base }
+  }
+
+  await p.onDone?.()
+  await mark(db, rowId, { status: "posted", post_id: postId })
+  // The link goes last, so iMessage / Android show its preview card
+  const url = await postShareUrl(postId).catch(() => `${SHARE_BASE_URL}/post/${postId}`)
+  return {
+    status: "posted",
+    reply: `Posted! ${title}, ${formatSats(reward)} sats for ${forWho}: ${url}`,
+    postId,
+    job: { title, reward, rewardUsd, forWho, url },
+    ...base,
+  }
 }
 
 export async function handleInboundChore(input: HandleInboundChoreInput): Promise<InboundOutcome> {
@@ -433,6 +630,37 @@ export async function handleInboundChore(input: HandleInboundChoreInput): Promis
     }
     const base = { parentEmail: parent.email }
 
+    // SMS, second text: a menu digit answers this parent's pending draft
+    const choice = channel === "sms" ? rewardChoice(text) : null
+    if (choice && input.sender) {
+      const draft = await claimDraft(db, parent.id, input.sender, now)
+      if (draft) {
+        // Excluded from the limits from here on: the draft already counted
+        await mark(db, rowId, { draft_id: draft.id })
+        // A lookup error here gives the draft back before the claim is released
+        const kids = draft.assigned_to
+          ? await familyKids(db, parent.familyId, parent.id).catch(async (e) => {
+              await releaseDraft(db, draft, false)
+              throw e
+            })
+          : []
+        const kid = draft.assigned_to ? kids.find((k) => k.id === draft.assigned_to) ?? null : null
+        if (draft.family_id !== parent.familyId || (draft.assigned_to && !kid)) {
+          // The family changed since the title was texted
+          await finishDraft(db, draft)
+          await mark(db, rowId, { status: "expired" })
+          return { status: "expired", reply: REPLY.expired, ...base }
+        }
+        posting = true
+        return await postChore(db, {
+          rowId, parent, kid, title: draft.title, description: draft.description, postId: draft.post_id,
+          reward: REWARD_CHOICES[choice], btcPrice: null, base,
+          onRefusedForBalance: () => releaseDraft(db, draft, true),
+          onDone: () => finishDraft(db, draft),
+        })
+      }
+    }
+
     if (text.length > MAX_CHORE_CHARS) {
       await mark(db, rowId, { status: "too_long" })
       return { status: "too_long", reply: REPLY.tooLong, ...base }
@@ -444,8 +672,9 @@ export async function handleInboundChore(input: HandleInboundChoreInput): Promis
 
     // Per-parent limits, on top of the caps create_post_atomic applies.
     // In-flight messages count too, so a burst can't slip past.
+    // A digit that answered a draft isn't counted: its draft (title) was.
     const lastDay = await recent(db, "user_id", parent.id, DAY, now, rowId)
-    const counted = lastDay.filter((r) => r.status !== "rate_limited")
+    const counted = lastDay.filter((r) => r.status !== "rate_limited" && !r.draft_id)
     const lastHour = counted.filter((r: any) => now - new Date(r.created_at).getTime() <= HOUR)
     if (lastHour.length >= CHORES_PER_HOUR || counted.length >= CHORES_PER_DAY) {
       await mark(db, rowId, { status: "rate_limited" })
@@ -453,56 +682,41 @@ export async function handleInboundChore(input: HandleInboundChoreInput): Promis
       return { status: "rate_limited", reply: toldThisHour ? null : REPLY.rateLimited, ...base }
     }
 
+    if (choice) {
+      // A digit, but no pending draft for this parent and number
+      await mark(db, rowId, { status: "expired" })
+      return { status: "expired", reply: REPLY.expired, ...base }
+    }
+
     const kids = await familyKids(db, parent.familyId, parent.id)
     const { text: choreText, kid } = parseAssignment(text, kids)
     const title = choreTitle(choreText)
+
+    if (channel === "sms") {
+      // SMS, first text: nothing is posted or reserved; ask for the reward
+      if (!input.sender) throw new Error("inbound sms without a sender")
+      await saveDraft(db, {
+        user_id: parent.id,
+        family_id: parent.familyId,
+        phone_e164: input.sender,
+        title,
+        description: choreText,
+        assigned_to: kid ? kid.id : null,
+        post_id: randomUUID(),
+        message_id: rowId,
+        created_at: new Date(now).toISOString(),
+        expires_at: new Date(now + DRAFT_TTL_MS).toISOString(),
+      })
+      await mark(db, rowId, { status: "drafted" })
+      return { status: "drafted", reply: rewardMenu(title), ...base }
+    }
+
     const btcPrice = await latestBtcPrice(db, now)
-    const reward = defaultJobRewardSats(btcPrice)
-    const rewardUsd = btcPrice ? (reward / 100_000_000) * btcPrice : null
-    const forWho = kid ? firstName(kid.name) || kid.username || "your kid" : "the family"
-    const postId = randomUUID()
-
     posting = true
-    const result = await createFundedPost(db, {
-      postId,
-      userId: parent.id,
-      title,
-      description: choreText,
-      imageUrl: null,
-      hasImage: false,
-      reward,
-      // Same as the app: a job for one kid goes to them, not the whole group
-      groupId: kid ? null : parent.familyId,
-      assignedTo: kid ? kid.id : null,
-      createdBy: parent.name || null,
-      createdByAvatar: parent.avatarUrl,
-      memo: `Post reward for: ${title}`,
+    return await postChore(db, {
+      rowId, parent, kid, title, description: choreText, postId: randomUUID(),
+      reward: defaultJobRewardSats(btcPrice), btcPrice, base,
     })
-
-    if (!result.success) {
-      if (result.insufficientBalance) {
-        await mark(db, rowId, { status: "insufficient_balance" })
-        return {
-          status: "insufficient_balance",
-          reply: `Not posted: '${title}' needs ${formatSats(reward)} sats and your Ganamos balance is too low. Add sats in the app, then send it again.`,
-          job: { title, reward, rewardUsd, forWho },
-          ...base,
-        }
-      }
-      await mark(db, rowId, { status: "failed" })
-      return { status: "failed", reply: REPLY.failed, ...base }
-    }
-
-    await mark(db, rowId, { status: "posted", post_id: postId })
-    // The link goes last, so iMessage / Android show its preview card
-    const url = await postShareUrl(postId).catch(() => `${SHARE_BASE_URL}/post/${postId}`)
-    return {
-      status: "posted",
-      reply: `Posted! ${title}, ${formatSats(reward)} sats for ${forWho}: ${url}`,
-      postId,
-      job: { title, reward, rewardUsd, forWho, url },
-      ...base,
-    }
   } catch (error) {
     if (!posting) {
       await db.from("inbound_chore_messages").delete().eq("id", rowId)
