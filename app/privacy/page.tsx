@@ -139,8 +139,8 @@ export default function PrivacyPage() {
             <h3 className="text-xl font-semibold text-gray-900 mt-6 mb-3">c. What others can see</h3>
             <ul className="list-disc pl-6 mb-4 text-gray-700 space-y-2">
               <li>Game leaderboards, which anyone can view, show the pet's name, type and score, not the child's name.</li>
-              <li>Other Ganamos users can see the child's name, username and avatar, for example when choosing someone to assign a job to.</li>
-              <li>A post made from the child's account shows the child's first name and last initial to the people who can see the post. A post sent to the family, a group or one person is seen only by them. A public post can be seen by anyone, and its photo, description and location (not the child's name) are also shared on the public Nostr network and in a Sphinx community, where we can't remove them.</li>
+              <li>The child's name, username and avatar can be seen only by the child's parents and by people in the same family or groups as the child, for example when choosing someone to assign a job to. Other Ganamos users can't see or search for the child's profile.</li>
+              <li>A post made from the child's account shows the child's first name and last initial to the people who can see the post. A post sent to the family, a group or one person is seen only by them. A public post can be seen by anyone on Ganamos. A public post made from a child's account is never shared on the public Nostr network or in a Sphinx community.</li>
               <li>Each child account has a friend link (satoshipet.com followed by the child's username). Anyone who opens it sees the child's first name and pet.</li>
             </ul>
 

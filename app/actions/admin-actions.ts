@@ -386,6 +386,28 @@ export async function triggerBalanceAudit() {
 
 // ==================== USER SEARCH ====================
 
+/** A page of all users, newest first. Service role: kid profiles are hidden from a browser session by RLS. */
+export async function listUsers(page: number, pageSize: number) {
+  const { authorized, supabase } = await verifyAdmin()
+  if (!authorized || !supabase) {
+    return { success: false as const, error: "Unauthorized" }
+  }
+
+  const size = Math.min(Math.max(Math.floor(pageSize) || 20, 1), 100)
+  const from = (Math.max(Math.floor(page) || 1, 1) - 1) * size
+  const { data, error, count } = await supabase
+    .from("profiles")
+    .select("id, email, name, username, balance, created_at, avatar_url", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .range(from, from + size - 1)
+
+  if (error) {
+    console.error("Error listing users:", error)
+    return { success: false as const, error: error.message }
+  }
+  return { success: true as const, users: data || [], count: count || 0 }
+}
+
 export async function searchUsers(query: string) {
   const { authorized, supabase } = await verifyAdmin()
   if (!authorized || !supabase) {

@@ -35,6 +35,7 @@ import { LoadingSpinner } from "@/components/loading-spinner"
 import { LocationEditorModal } from "@/components/location-editor-modal"
 import { CreateGroupDialog } from "@/components/create-group-dialog"
 import { ShareGroupModal } from "@/components/share-group-modal"
+import { isKidAccountEmail } from "@/lib/kid-account"
 
 // Pre-load the camera component
 import dynamic from "next/dynamic"
@@ -112,6 +113,8 @@ export default function NewPostPage() {
   const [postId] = useState(() => uuidv4())
   const submittedRef = useRef(false)
   const posterId = posterPending ? null : activeUserId || user?.id || null
+  // A kid's public job stays on Ganamos: it's never shared to Nostr or Sphinx
+  const postingAsKid = isConnectedAccount || isKidAccountEmail(profile?.email)
 
   // The restored draft has been applied to state; don't restore it again.
   useEffect(() => {
@@ -843,8 +846,9 @@ export default function NewPostPage() {
           })
       }
 
-      // Publish to Nostr and Sphinx (only for public posts, not group/assigned posts)
-      if (!selectedGroupId && !assignedTo) {
+      // Publish to Nostr and Sphinx (only for public posts, not group/assigned
+      // posts, and never a kid's: the routes refuse those too)
+      if (!selectedGroupId && !assignedTo && !postingAsKid) {
         const publishBody = JSON.stringify({
           title: description.substring(0, 50),
           description,
@@ -1162,7 +1166,9 @@ export default function NewPostPage() {
                             <Globe className="w-[18px] h-[18px] text-green-600" />
                             <div>
                               <div className="font-medium">Public</div>
-                              <div className="text-xs text-muted-foreground">Anyone can see this job</div>
+                              <div className="text-xs text-muted-foreground">
+                                {postingAsKid ? "Anyone on Ganamos can see this job" : "Anyone can see this job"}
+                              </div>
                             </div>
                           </div>
                         </SelectItem>

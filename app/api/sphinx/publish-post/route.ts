@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { checkPostBroadcastable } from "@/lib/public-broadcast"
 import { postToSphinx } from "@/lib/sphinx"
 
 /**
@@ -26,6 +27,17 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { success: false, error: "Invalid reward value" },
         { status: 400 }
+      )
+    }
+
+    // Decided from the stored post, not the request: only public posts, and
+    // never a kid account's (lib/public-broadcast.ts)
+    const decision = await checkPostBroadcastable(postId)
+    if (!decision.allowed) {
+      console.log(`[SPHINX] Not publishing post ${postId}: ${decision.reason}`)
+      return NextResponse.json(
+        { success: false, error: "This post isn't published outside Ganamos" },
+        { status: decision.status }
       )
     }
 
