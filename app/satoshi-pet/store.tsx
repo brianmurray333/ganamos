@@ -326,7 +326,7 @@ export function SatoshiPetStore({
           arrives damaged or doesn&apos;t work, tell us within 14 days and we&apos;ll replace it (or refund you if we
           can&apos;t). Lost packages are replaced or refunded too. Email {SUPPORT_EMAIL} with your order number, and
           see{" "}
-          <a href={RETURNS_POLICY_HREF} style={{ fontWeight: 800, textDecoration: "underline" }}>Shipping &amp; Returns</a>.
+          <a href={RETURNS_POLICY_HREF} style={{ fontWeight: 800, textDecoration: "underline", whiteSpace: "nowrap" }}>Shipping &amp; Returns</a>.
         </>
       ),
     },
@@ -362,8 +362,7 @@ export function SatoshiPetStore({
         wasSats={discountUsdCents > 0 && regularSats !== null ? fmtSats(regularSats) : null}
         priceNote={cardEnabled
           ? `or ${formatUsdCents(CARD_DEVICE_PRICE_USD_CENTS)} by card`
-          : `${formatUsdCents(PET_LIST_PRICE_USD_CENTS)} regular price · ${formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)} off when you pay in bitcoin`}
-        payLine={cardEnabled ? "Pay with Bitcoin Lightning or card" : undefined}
+          : `${formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)} off with bitcoin`}
         banner={banner}
         sats={deviceSats !== null ? fmtSats(deviceSats) : null}
         faqs={faqs}

@@ -5,7 +5,7 @@
  * Every answer here should match how Ganamos works. Facts this repo can't
  * confirm are marked TODO(owner) in the copy itself, so they're never guessed.
  */
-import type { CSSProperties, MouseEvent, ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
 
 const BALOO = "var(--spv-baloo), 'Baloo 2', sans-serif"
 const H2: CSSProperties = {fontFamily: BALOO, fontWeight: "800", fontSize: "48px", lineHeight: "1.05", margin: "6px 0 0", textWrap: "balance"}
@@ -23,8 +23,8 @@ export function SavingsVsCoins() {
           <div data-savings="sats" style={{background: "#FFF4E5", borderRadius: "32px", padding: "24px 26px", display: "flex", gap: "16px", alignItems: "flex-start"}}>
             <img src="/satoshi-pet/v2/coin.png" alt="" width={52} height={52} style={{width: "52px", height: "52px", flex: "none"}} />
             <div>
-              <h3 style={{fontFamily: BALOO, fontSize: "28px", lineHeight: "1.1", margin: "0 0 6px"}}>Sats are their savings</h3>
-              <p style={{margin: "0", fontSize: "17px", lineHeight: "1.55"}}>Kids earn real bitcoin (sats) for chores. It goes into their account in the Ganamos app, which you control. Only you can withdraw it.</p>
+              <h3 style={{fontFamily: BALOO, fontSize: "28px", lineHeight: "1.1", margin: "0 0 6px"}}>Sats are savings</h3>
+              <p style={{margin: "0", fontSize: "17px", lineHeight: "1.55"}}>Kids earn real sats for chores, saved in an account you control. Only you can withdraw.</p>
             </div>
           </div>
           <div data-savings="coins" style={{background: "#EDE6FF", borderRadius: "32px", padding: "24px 26px", display: "flex", gap: "16px", alignItems: "flex-start"}}>
@@ -32,8 +32,8 @@ export function SavingsVsCoins() {
               <img src="/satoshi-pet/v2/paw.svg" alt="" width={26} height={26} style={{width: "26px", height: "26px"}} />
             </span>
             <div>
-              <h3 style={{fontFamily: BALOO, fontSize: "28px", lineHeight: "1.1", margin: "0 0 6px"}}>Coins are for the pet</h3>
-              <p style={{margin: "0", fontSize: "17px", lineHeight: "1.55"}}>Every sat they earn also gives the pet a coin. Coins buy food, games and hats. They can&apos;t be bought or turned into sats, and spending them never touches the savings.</p>
+              <h3 style={{fontFamily: BALOO, fontSize: "28px", lineHeight: "1.1", margin: "0 0 6px"}}>Coins feed the pet</h3>
+              <p style={{margin: "0", fontSize: "17px", lineHeight: "1.55"}}>Every sat earned also gives the pet a coin for food and games. Spending coins never touches the sats.</p>
             </div>
           </div>
         </div>
@@ -64,7 +64,7 @@ const STEPS: { who: "Parent" | "Kid"; title: string; body: string; tint: string;
   {
     who: "Parent",
     title: "Post a chore",
-    body: "Pick a chore and a reward in sats in the Ganamos app.",
+    body: "Choose a chore and a reward in the Ganamos app.",
     tint: "#DCF5E5",
     ink: "#15803d",
     art: (
@@ -83,7 +83,7 @@ const STEPS: { who: "Parent" | "Kid"; title: string; body: string; tint: string;
   {
     who: "Kid",
     title: "Do it",
-    body: "The pet shows the new job. They do the chore, then mark it done on the pet.",
+    body: "They do it, then mark it done on the pet.",
     tint: "#EDE6FF",
     ink: "#6d28d9",
     art: <PetFace fill="#8b5cf6" ink="#E4D9FF" first={<>{text(66, 22, "New job!")}{text(90, 12, "Tidy your room", "var(--spv-nunito), sans-serif")}</>} then={text(80, 28, "Done!")} />,
@@ -91,7 +91,7 @@ const STEPS: { who: "Parent" | "Kid"; title: string; body: string; tint: string;
   {
     who: "Parent",
     title: "Earn sats",
-    body: "You check it and approve. The sats go into their savings.",
+    body: "You approve it, and the sats go to their savings.",
     tint: "#FFF4E5",
     ink: "#a35400",
     art: (
@@ -104,7 +104,7 @@ const STEPS: { who: "Parent" | "Kid"; title: string; body: string; tint: string;
   {
     who: "Kid",
     title: "Feed the pet",
-    body: "The chore also gave the pet coins. They spend coins on food, not sats.",
+    body: "The chore earned coins too. Coins buy the food, so sats stay saved.",
     tint: "#FFE9CC",
     ink: "#a35400",
     art: (
@@ -158,36 +158,36 @@ const LINK: CSSProperties = {fontWeight: 800, textDecoration: "underline"}
 export const PARENT_QUESTIONS: { q: string; a: ReactNode }[] = [
   {
     q: "What ages is it for?",
-    a: <>TODO(owner): the recommended age range. Kids don&apos;t need a phone or email of their own: you make their account and run it from yours.</>,
+    a: <>For kids 5 and up. No phone or email needed: you set up and run their account.</>,
   },
   {
     q: "Can the whole family use it?",
-    a: <>Yes. Add each kid under Family in the Ganamos app with just a username and an avatar. A co-parent joins with your family&apos;s invite link and, once approved, gets the same access to every kid. Each kid pairs their own pet.</>,
+    a: <>Yes. Add each kid under Family in the Ganamos app. A co-parent can join with an invite link and gets the same access.</>,
   },
   {
     q: "Who holds the bitcoin?",
-    a: <>Ganamos does, in your kid&apos;s account in the Ganamos app. You control that account from yours: you see the balance and can withdraw to your own Lightning wallet. Kids&apos; accounts have no login of their own, so they can&apos;t withdraw.</>,
+    a: <>Ganamos holds it in your kid&apos;s account, which you control from yours. You can withdraw it to your own wallet. Kids can&apos;t.</>,
   },
   {
     q: "What can I control?",
-    a: <>You post the chores and set the rewards. Nothing is paid until you approve the job (or send it back). Only you can withdraw or send their sats. When they want more chores, the pet can email you to ask. Multiplayer games can be played for 10 to 500 sats a game. TODO(owner): there&apos;s no setting yet to turn sats games off.</>,
+    a: <>You post the chores, set the rewards and approve each one before it pays. Only you can withdraw or send their sats.</>,
   },
   {
     q: "What do you know about my kid?",
-    a: <>Very little. A kid&apos;s account is a username and an avatar, with no email or phone number. A paired pet sends us its device ID, its name and type, coin spending and game scores, and leaderboards show the pet&apos;s name and score. We don&apos;t sell or rent your information. See our <a href="/privacy" style={LINK}>Privacy Policy</a>.</>,
+    a: <>Very little. A kid&apos;s account is just a username and an avatar. The pet shares its name, coin spending and game scores. We don&apos;t sell your data. <a href="/privacy" style={LINK}>Privacy Policy</a></>,
   },
   {
     q: "What if the pet is lost or breaks?",
-    a: <>The sats, coins and hats live in your kid&apos;s Ganamos account, not on the pet, so they&apos;re safe. Pair a new pet to the same account and it takes over. If a new pet arrives damaged or doesn&apos;t work, see Can I get a refund? below.</>,
+    a: <>Their sats, coins and hats live in their account, not on the pet. Pair a new pet to the account and it&apos;s all there.</>,
   },
   {
     q: "Are there ongoing costs?",
-    a: <>No subscription, and the Ganamos app is free. The only ongoing cost is the chore rewards you choose to pay, and those go into your kid&apos;s savings. About 3 chores a week keeps the pet fed and happy.</>,
+    a: <>No subscription, and the app is free. You only pay the chore rewards, and those go to your kid&apos;s savings.</>,
   },
 ]
 
 /** "For parents": short answers to what parents ask first */
-export function ForParents({ onOrder, orderWord }: { onOrder: (e: MouseEvent) => void; orderWord: string }) {
+export function ForParents() {
   return (
     <section id="parents" style={{background: "#FFF7E8", padding: "72px 24px"}}>
       <div style={{maxWidth: "1100px", margin: "0 auto"}}>
@@ -204,7 +204,7 @@ export function ForParents({ onOrder, orderWord }: { onOrder: (e: MouseEvent) =>
           ))}
         </dl>
         <p style={{margin: "28px 0 0", textAlign: "center", fontSize: "16px", color: "#6B6680"}}>
-          More questions? See the <a href="#faq" style={LINK}>FAQ</a>, or <a href="#order" onClick={onOrder} style={LINK}>{orderWord.toLowerCase()} one now</a>.
+          More questions? See the <a href="#faq" style={LINK}>FAQ</a>.
         </p>
       </div>
     </section>

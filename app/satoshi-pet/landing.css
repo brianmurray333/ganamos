@@ -4,6 +4,8 @@ body:has(.spv){background:#FFF7E8}
 .spv *,.spv *::before,.spv *::after{box-sizing:border-box}
 .spv a[href^="#"],.spv a{transition:color .15s ease}
 .spv details summary{list-style-position:outside}
+/* No one- or two-word last lines: short blocks balance their lines (Chrome balances up to 6 lines) */
+.spv :is(h1,h2,h3,h4,dt,summary,blockquote,figcaption,p,dd,li,span,a,b,label){text-wrap:balance}
 .spv-play-screen{width:100%}
 .spv [role=dialog]{max-height:calc(100dvh - 32px);overflow-y:auto}
 .spv a{color:#1F1A3D}.spv a:hover{color:#c26a00}

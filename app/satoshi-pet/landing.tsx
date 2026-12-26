@@ -45,7 +45,7 @@ const NAV: [string, string][] = [
 
 const PARTS = [
   { n: "1", name: "Heltec WiFi Kit 32 V3", desc: "ESP32 board with OLED display", price: "~$18", href: "https://www.amazon.com/dp/B07DKD79Y9?th=1", tint: "#FFF4E5", ink: "#a35400" },
-  { n: "2", name: "LiPo Battery 3.7V", desc: "1000-2000mAh with JST connector", price: "~$8", href: "https://www.amazon.com/dp/B0FMY3M1YX?th=1", tint: "#DCF5E5", ink: "#15803d" },
+  { n: "2", name: "LiPo Battery\u00a03.7V", desc: "1000-2000mAh with JST connector", price: "~$8", href: "https://www.amazon.com/dp/B0FMY3M1YX?th=1", tint: "#DCF5E5", ink: "#15803d" },
   { n: "3", name: "Active Buzzer 5V (10 pack)", desc: "For sound effects", price: "~$6", href: "https://www.amazon.com/dp/B01N7NHSY6", tint: "#EDE6FF", ink: "#6d28d9" },
   { n: "4", name: "Tactile Buttons (pack)", desc: "Optional external button", price: "~$6", href: "https://www.amazon.com/dp/B07GN1K4HG", tint: "#FFF4E5", ink: "#a35400" },
   { n: "5", name: "Jumper Wires", desc: "For connecting buzzer & button", price: "~$7", href: "https://www.amazon.com/EDGELEC-Breadboard-Optional-Assorted-Multicolored/dp/B07GD2BWPY", tint: "#DCF5E5", ink: "#15803d" },
@@ -129,7 +129,6 @@ export function SatoshiPetLanding({
   wasPrice,
   wasSats,
   priceNote,
-  payLine,
   banner,
   sats,
   faqs,
@@ -149,8 +148,6 @@ export function SatoshiPetLanding({
   wasSats?: string | null
   /** A line under the price (the regular price and the bitcoin discount) */
   priceNote?: string
-  /** How to pay, under the order button (default "Pay with Bitcoin Lightning") */
-  payLine?: string
   /** Shown above everything (the referral banner) */
   banner?: React.ReactNode
   /** The headline: the bitcoin price in round sats at the live rate ("46,000"), with ≈ `price` beside it; null while unknown */
@@ -242,7 +239,7 @@ export function SatoshiPetLanding({
 
   const v: any = {
     order: (e: React.MouseEvent) => { e.preventDefault(); onOrder() },
-    orderWord, price, wasPrice, wasSats, priceNote, payLine, sats, faqs,
+    orderWord, price, wasPrice, wasSats, priceNote, sats, faqs,
     firmwareHref, stlHref, signupHref, connectHref, leaderboardHref,
     scoreBoards: shown.length <= 3 ? (
       <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: "20px"}}>
@@ -351,7 +348,6 @@ export function SatoshiPetLanding({
             <a href="#order" onClick={v.order} style={{background: "#f7931a", color: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px"}}>{v.orderWord} now</a>
             <a href="#demo" style={{background: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "19px", padding: "17px 32px", borderRadius: "999px", boxShadow: "inset 0 0 0 3px #1F1A3D"}}>How it works</a>
           </div>
-          <p style={{margin: "16px 0 0", fontSize: "15px", color: "#6B6680"}}>{v.payLine ?? "Pay with Bitcoin Lightning"} · In stock and ready to ship within the US</p>
         </div>
 
         <div className="spv-art" style={{flex: "1 1 520px", minWidth: "0", position: "relative", height: "470px"}} role="img" aria-label="Three SatoshiPets in a cluster, the big gold one on a keyring switching between a smile and +500 sats, with pop-up alerts: new job, sats earned, new high score and hungry">
@@ -406,29 +402,14 @@ export function SatoshiPetLanding({
               <span style={{fontWeight: "800", color: "#6d28d9"}}>Our story · Made for families</span>
               <h2 className="spv-h2" style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "48px", lineHeight: "1.02", margin: "6px 0 14px"}}>You love Bitcoin. Give your kids a <span style={{color: "#8b5cf6"}}>fun way to discover it.</span></h2>
               <h3 style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontWeight: "800", fontSize: "28px", lineHeight: "1.15", margin: "0 0 10px"}}>We built it so kids could hold bitcoin, not just hear about it</h3>
-              <p style={{fontSize: "19px", lineHeight: "1.55", margin: "0"}}>Bitcoin is hard to see. SatoshiPet makes it something kids carry, earn and look after, so saving clicks early.</p>
+              <p data-founder="" style={{fontSize: "19px", lineHeight: "1.55", margin: "0 0 12px", fontStyle: "italic"}}>&ldquo;I&apos;m a dad of four. I built Satoshi Pet so my own kids could learn to earn and save with real bitcoin, and have fun doing it.&rdquo;</p>
+              <p style={{fontSize: "19px", lineHeight: "1.55", margin: "0"}}>Bitcoin is hard to see. SatoshiPet makes it something kids carry, earn and look after.</p>
             </div>
             <div style={{flex: "1 1 360px", display: "grid", gap: "10px"}}>
               <div style={{display: "flex", gap: "14px", alignItems: "center", background: "#fff", borderRadius: "22px", padding: "14px 18px"}}><img src="/satoshi-pet/v2/coin.png" alt="" width={34} height={34} style={{width: "34px", height: "34px"}} /><span><b style={{fontSize: "18px"}}>Make it physical.</b> Bitcoin they can hold.</span></div>
               <div style={{display: "flex", gap: "14px", alignItems: "center", background: "#fff", borderRadius: "22px", padding: "14px 18px"}}><span style={{width: "34px", height: "34px", borderRadius: "50%", background: "#16a34a", display: "grid", placeItems: "center", flex: "none"}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></span><span><b style={{fontSize: "18px"}}>Connect it to earning.</b> Sats come from real work.</span></div>
               <div style={{display: "flex", gap: "14px", alignItems: "center", background: "#fff", borderRadius: "22px", padding: "14px 18px"}}><span style={{width: "34px", height: "34px", borderRadius: "50%", background: "#8b5cf6", display: "grid", placeItems: "center", flex: "none"}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z" /></svg></span><span><b style={{fontSize: "18px"}}>Make it fun.</b> A pet worth saving for.</span></div>
             </div>
-          </div>
-          <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "22px"}}>
-            <figure style={{margin: "0", display: "flex", flexDirection: "column", gap: "10px"}}>
-              <div style={{position: "relative", width: "100%", aspectRatio: "1.618 / 1", borderRadius: "30px", overflow: "hidden"}}>
-                <img src="/satoshi-pet/v2/planb-talk.jpg" alt="Brian presenting Bitcoin for Families at the Plan B Forum in El Salvador" style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover"}} />
-                <a href="https://rumble.com/v75u176-bitcoin-for-families-brian-murray-and-paul-itoi-plan-forum.html" target="_blank" rel="noopener" aria-label="Watch Bitcoin for Families at the Plan B Forum on Rumble" style={{position: "absolute", inset: "0", display: "grid", placeItems: "center", textDecoration: "none"}}><span style={{width: "76px", height: "76px", borderRadius: "50%", background: "rgba(31, 26, 61, 0.82)", display: "grid", placeItems: "center", boxShadow: "0 6px 20px rgba(31, 26, 61, 0.3)"}}><svg width="34" height="34" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg></span><span style={{position: "absolute", left: "16px", bottom: "14px", background: "#fff", color: "#1F1A3D", fontWeight: "800", fontSize: "14px", padding: "6px 12px", borderRadius: "999px"}}>Watch the talk</span></a>
-              </div>
-              <figcaption style={{fontSize: "16px", fontWeight: "700"}}>&quot;Bitcoin for Families&quot; with Paul Itoi at the Plan B Forum</figcaption>
-            </figure>
-            <figure style={{margin: "0", display: "flex", flexDirection: "column", gap: "10px"}}>
-              <div style={{position: "relative", width: "100%", aspectRatio: "1.618 / 1", borderRadius: "30px", overflow: "hidden"}}>
-                <img src="/satoshi-pet/v2/bitcoin2025-stage.jpg" alt="Brian and Elizabeth Stark on stage at Bitcoin 2025 in Las Vegas" style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover"}} />
-                <a href="https://www.youtube.com/watch?v=fOUEiNAwiDE&t=22129s" target="_blank" rel="noopener" aria-label="Watch on YouTube from 6:08:49" style={{position: "absolute", inset: "0", display: "grid", placeItems: "center", textDecoration: "none"}}><span style={{width: "76px", height: "76px", borderRadius: "50%", background: "rgba(31, 26, 61, 0.82)", display: "grid", placeItems: "center", boxShadow: "0 6px 20px rgba(31, 26, 61, 0.3)"}}><svg width="34" height="34" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg></span><span style={{position: "absolute", left: "16px", bottom: "14px", background: "#fff", color: "#1F1A3D", fontWeight: "800", fontSize: "14px", padding: "6px 12px", borderRadius: "999px"}}>Watch from 6:08:49</span></a>
-              </div>
-              <figcaption style={{fontSize: "16px", fontWeight: "700"}}>Sharing the idea with Elizabeth Stark at Bitcoin 2025 in Las Vegas <span style={{fontWeight: "600", color: "#6B6680"}}>(photo: Ryan Gentry)</span></figcaption>
-            </figure>
           </div>
         </div>
       </section>
@@ -444,7 +425,7 @@ export function SatoshiPetLanding({
         </figure>
       </section>
 
-      <ForParents onOrder={v.order} orderWord={v.orderWord} />
+      <ForParents />
 
       <section id="buy" style={{background: "#1F1A3D", color: "#fff", padding: "64px 24px"}}>
         <div style={{maxWidth: "760px", margin: "0 auto", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "14px"}}>
@@ -456,7 +437,6 @@ export function SatoshiPetLanding({
           </p>
           {v.priceNote && <p style={{margin: "0", fontSize: "16px", fontWeight: "700", color: "rgba(255, 255, 255, 0.75)"}}>{v.priceNote}</p>}
           <a href="#order" onClick={v.order} style={{marginTop: "8px", background: "#f7931a", color: "#fff", textDecoration: "none", fontWeight: "800", fontSize: "20px", padding: "18px 36px", borderRadius: "999px"}}>{v.orderWord} now</a>
-          <p style={{margin: "0", fontSize: "15px", color: "rgba(255, 255, 255, 0.75)"}}>{v.payLine ?? "Pay with Bitcoin Lightning"} · Ships within the US</p>
           <a href="#diy" style={{color: "#fff", fontWeight: "800", fontSize: "15px"}}>Or build your own</a>
         </div>
       </section>
@@ -479,7 +459,7 @@ export function SatoshiPetLanding({
               <div style={{padding: "0 12px"}}>
                 <span style={{fontWeight: "800", color: "#6d28d9"}}>Play</span>
                 <h3 style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontSize: "30px", margin: "2px 0 4px"}}>Games keep it happy</h3>
-                <p style={{margin: "0", fontSize: "17px", lineHeight: "1.5"}}>Play solo or with friends.<br />Winner takes the pot.</p>
+                <p style={{margin: "0", fontSize: "17px", lineHeight: "1.5"}}>Play solo or with friends.<br />Beat your best score.</p>
               </div>
             </div>
             <div style={{background: "#FFE9CC", borderRadius: "36px", padding: "16px 16px 26px", display: "flex", flexDirection: "column", gap: "18px"}}>
@@ -663,6 +643,26 @@ export function SatoshiPetLanding({
               <p style={{margin: "14px 0 0", fontSize: "15px", color: "#6B6680"}}>Plus a 3D printer for the case, and a USB cable to flash the code.</p>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section id="watch" aria-labelledby="watch-title" style={{background: "#FFF7E8", padding: "56px 24px 0"}}>
+        <div style={{maxWidth: "860px", margin: "0 auto"}}>
+          <h2 id="watch-title" style={{margin: "0 0 12px", fontSize: "17px", fontWeight: "800", color: "#6B6680"}}>Watch</h2>
+          <ul style={{listStyle: "none", margin: "0", padding: "0", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(360px, 100%), 1fr))", gap: "12px"}}>
+            <li>
+              <a href="https://rumble.com/v75u176-bitcoin-for-families-brian-murray-and-paul-itoi-plan-forum.html" target="_blank" rel="noopener" style={{display: "flex", alignItems: "center", gap: "14px", textDecoration: "none", background: "#fff", borderRadius: "18px", padding: "10px"}}>
+                <img src="/satoshi-pet/v2/planb-talk.jpg" alt="" width={112} height={70} loading="lazy" style={{width: "112px", height: "70px", objectFit: "cover", borderRadius: "12px", flex: "none"}} />
+                <span style={{fontSize: "15px", lineHeight: "1.4"}}><b>Bitcoin for Families</b>, with Paul Itoi at Plan B Forum</span>
+              </a>
+            </li>
+            <li>
+              <a href="https://www.youtube.com/watch?v=fOUEiNAwiDE&t=22129s" target="_blank" rel="noopener" style={{display: "flex", alignItems: "center", gap: "14px", textDecoration: "none", background: "#fff", borderRadius: "18px", padding: "10px"}}>
+                <img src="/satoshi-pet/v2/bitcoin2025-stage.jpg" alt="" width={112} height={70} loading="lazy" style={{width: "112px", height: "70px", objectFit: "cover", borderRadius: "12px", flex: "none"}} />
+                <span style={{fontSize: "15px", lineHeight: "1.4"}}><b>Bitcoin 2025</b>, with Elizabeth Stark <span style={{color: "#6B6680"}}>(photo: Ryan Gentry)</span></span>
+              </a>
+            </li>
+          </ul>
         </div>
       </section>
 

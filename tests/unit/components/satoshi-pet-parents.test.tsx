@@ -33,12 +33,24 @@ describe('the homepage for parents', () => {
     expect(container.querySelector('h1')!.textContent).toBe('A Bitcoin pet that makes earning and saving fun.')
     expect(container.textContent).toContain('Kids earn real sats for chores, care for a virtual pet, and watch their savings grow.')
     expect(container.textContent).toContain('You love Bitcoin. Give your kids a fun way to discover it.')
+    expect(container.querySelector('[data-founder]')!.textContent).toContain("I'm a dad of four.")
+  })
+
+  it('never markets playing for sats', () => {
+    const { container } = landing()
+    expect(container.textContent).not.toMatch(/\bpot\b|\bbets?\b|betting|stake|wager|sats a game/i)
+  })
+
+  it('keeps the talks as a small Watch row by the FAQ, not in the story', () => {
+    const { container } = landing()
+    expect(container.querySelector('#story a[href*="youtube"], #story a[href*="rumble"]')).toBeNull()
+    expect(container.querySelectorAll('#watch a[href*="youtube.com"], #watch a[href*="rumble.com"]')).toHaveLength(2)
   })
 
   it('orders the page: savings, demo, story, parents and buying before the mechanics and DIY', () => {
     const { container } = landing()
     const ids = [...container.querySelectorAll('section[id]')].map((s) => s.id)
-    expect(ids).toEqual(['savings', 'demo', 'story', 'kids', 'parents', 'buy', 'how', 'scores', 'setup', 'diy', 'faq'])
+    expect(ids).toEqual(['savings', 'demo', 'story', 'kids', 'parents', 'buy', 'how', 'scores', 'setup', 'diy', 'watch', 'faq'])
   })
 
   it('shows the price again where parents decide, sats first', () => {

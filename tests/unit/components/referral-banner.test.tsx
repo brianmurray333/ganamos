@@ -56,7 +56,7 @@ describe('landing prices', () => {
     expect(container.querySelector('[data-price-note]')!.textContent).toBe('or $50 by card')
     expect(container.textContent).not.toMatch(/pre-order|save \d+%/i)
     expect(container.querySelector('[data-was-price]')).toBeNull()
-    expect(container.textContent).toMatch(/in stock and ready to ship/i)
+    expect(container.textContent).not.toMatch(/in stock|Bitcoin Lightning/i)
     expect(container.textContent).not.toMatch(/right away|business days/i)
   })
 
