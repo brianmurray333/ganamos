@@ -730,5 +730,12 @@ REVOKE ALL ON FUNCTION spend_coins(VARCHAR(36), UUID, UUID, INTEGER, VARCHAR(64)
 -- Post reward cap check is server-only (20261225010000_server_only_reward_cap_check)
 REVOKE ALL ON FUNCTION public.check_post_reward_cap(UUID, INTEGER) FROM PUBLIC, anon, authenticated;
 
--- get_my_profiles answers only for a signed-in user (see 20261226040000_get_my_profiles).
+-- Profiles: only the public columns are readable from the table; your own
+-- row and your linked accounts' come from get_my_profiles (see
+-- 20261226040000_get_my_profiles, 20261226040001_restrict_profile_columns).
+-- Undo the blanket GRANTs above for them so local/CI match production.
 REVOKE ALL ON FUNCTION public.get_my_profiles(UUID[]) FROM PUBLIC, anon;
+REVOKE ALL ON public.profiles FROM PUBLIC, anon, authenticated;
+GRANT SELECT (id, name, username, avatar_url, status, created_at, fixed_issues_count) ON public.profiles TO anon, authenticated;
+GRANT INSERT (id, email, name, username, avatar_url, balance, created_at, updated_at) ON public.profiles TO authenticated;
+GRANT UPDATE (name, username, avatar_url, updated_at, wallet_prompt_dismissed, wallet_prompt_dismissed_at) ON public.profiles TO authenticated;

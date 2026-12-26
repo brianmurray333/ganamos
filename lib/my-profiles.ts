@@ -4,7 +4,16 @@ import type { Profile } from "@/lib/database.types"
 /** A full profile row (the generated Profile type predates the status column) */
 export type MyProfile = Profile & { status?: string | null }
 
-/** Profile columns shown for anyone (names and avatars in lists, joins and search) */
+/**
+ * The profile columns anyone may read straight from the table (anon and
+ * signed-in users alike; 20261226040001_restrict_profile_columns). The rest
+ * of a row (email, balance, pet_coins, ...) is readable only through
+ * get_my_profiles: your own row and the rows of the accounts you're a linked
+ * parent of. Server code with the service role reads every column as before.
+ *
+ * A browser or user-session query on profiles must list its columns from
+ * this set: select("*"), or naming another column, is refused.
+ */
 export const PUBLIC_PROFILE_COLUMNS = "id, name, username, avatar_url, status, created_at, fixed_issues_count"
 
 /**
