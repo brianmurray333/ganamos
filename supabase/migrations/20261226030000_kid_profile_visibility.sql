@@ -16,6 +16,8 @@
 --     20261215000000_family_parents_share_kids), and are in the family group.
 --   * anyone who shares a group with the kid (both approved members), and an
 --     approved admin of a group the kid has asked to join (to review it).
+--   * the poster of a job (not deleted) the kid was assigned, submitted a
+--     fix to or fixed: they hired the kid, and review and pay them.
 --   * a parent acting as one of their kids: the app keeps the parent's own
 --     session when it switches to a kid (activeUserId), so auth.uid() is the
 --     parent and the kid's groupmates are visible to them through the kid.
@@ -61,6 +63,19 @@ AS $$
     -- The kid themself, or the caller's own (linked) kid
     WHEN EXISTS (SELECT 1 FROM viewer v WHERE v.id = p_target) THEN TRUE
     -- In a group with the kid (or reviewing the kid's request to join one)
+    -- The poster of a (not deleted) job the kid was assigned, submitted a
+    -- fix to or fixed: they hired the kid and review and pay them
+    WHEN EXISTS (
+      SELECT 1
+      FROM posts po
+      JOIN viewer v ON v.id = po.user_id
+      WHERE po.deleted_at IS NULL
+        AND (
+          po.assigned_to = p_target
+          OR po.fixed_by = p_target
+          OR po.submitted_fix_by_id = p_target::text
+        )
+    ) THEN TRUE
     ELSE EXISTS (
       SELECT 1
       FROM group_members mine
