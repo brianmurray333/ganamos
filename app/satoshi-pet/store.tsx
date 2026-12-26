@@ -11,13 +11,13 @@
  * enabled (`cardCheckout`, from lib/stripe.ts); bitcoin stays the default and
  * the headline price.
  */
-import { useState, useEffect, type ReactNode } from "react"
+import { useState, useEffect, useRef, type ReactNode } from "react"
 import { RETURNS_POLICY_HREF, STORE_POLICY_LINKS } from "@/lib/store-policies"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ArrowRight, ChevronDown, Loader2 } from "lucide-react"
+import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react"
 import { toast } from "@/components/ui/toast"
 import { SatoshiPetLanding } from "./landing"
 import { ReferralBanner } from "./referral-banner"
@@ -37,7 +37,6 @@ import {
   SHIPPING_AK_HI_USD_CENTS,
   formatUsdCents,
   petCardDevicePriceUsdCents,
-  IN_STOCK_TEXT,
   SUPPORT_EMAIL,
   GANAMOS_CONNECT_PET_URL,
   GANAMOS_SIGNUP_FOR_PET_URL,
@@ -50,27 +49,7 @@ import {
   validatePetOrderShipping,
   type PetOrderField,
 } from "@/lib/pet-order-validation"
-
-// US States for dropdown
-const US_STATES = [
-  { code: 'AL', name: 'Alabama' }, { code: 'AK', name: 'Alaska' }, { code: 'AZ', name: 'Arizona' },
-  { code: 'AR', name: 'Arkansas' }, { code: 'CA', name: 'California' }, { code: 'CO', name: 'Colorado' },
-  { code: 'CT', name: 'Connecticut' }, { code: 'DE', name: 'Delaware' }, { code: 'DC', name: 'District of Columbia' },
-  { code: 'FL', name: 'Florida' }, { code: 'GA', name: 'Georgia' }, { code: 'HI', name: 'Hawaii' },
-  { code: 'ID', name: 'Idaho' }, { code: 'IL', name: 'Illinois' }, { code: 'IN', name: 'Indiana' },
-  { code: 'IA', name: 'Iowa' }, { code: 'KS', name: 'Kansas' }, { code: 'KY', name: 'Kentucky' },
-  { code: 'LA', name: 'Louisiana' }, { code: 'ME', name: 'Maine' }, { code: 'MD', name: 'Maryland' },
-  { code: 'MA', name: 'Massachusetts' }, { code: 'MI', name: 'Michigan' }, { code: 'MN', name: 'Minnesota' },
-  { code: 'MS', name: 'Mississippi' }, { code: 'MO', name: 'Missouri' }, { code: 'MT', name: 'Montana' },
-  { code: 'NE', name: 'Nebraska' }, { code: 'NV', name: 'Nevada' }, { code: 'NH', name: 'New Hampshire' },
-  { code: 'NJ', name: 'New Jersey' }, { code: 'NM', name: 'New Mexico' }, { code: 'NY', name: 'New York' },
-  { code: 'NC', name: 'North Carolina' }, { code: 'ND', name: 'North Dakota' }, { code: 'OH', name: 'Ohio' },
-  { code: 'OK', name: 'Oklahoma' }, { code: 'OR', name: 'Oregon' }, { code: 'PA', name: 'Pennsylvania' },
-  { code: 'RI', name: 'Rhode Island' }, { code: 'SC', name: 'South Carolina' }, { code: 'SD', name: 'South Dakota' },
-  { code: 'TN', name: 'Tennessee' }, { code: 'TX', name: 'Texas' }, { code: 'UT', name: 'Utah' },
-  { code: 'VT', name: 'Vermont' }, { code: 'VA', name: 'Virginia' }, { code: 'WA', name: 'Washington' },
-  { code: 'WV', name: 'West Virginia' }, { code: 'WI', name: 'Wisconsin' }, { code: 'WY', name: 'Wyoming' },
-]
+import { US_STATES, stateTypeAhead } from "@/lib/us-states"
 
 type CheckoutStep = 'landing' | 'shipping'
 type PayMethod = 'bitcoin' | 'card'
@@ -152,6 +131,7 @@ export function SatoshiPetStore({
   const [postalCode, setPostalCode] = useState("")
   const [touched, setTouched] = useState<Partial<Record<PetOrderField, boolean>>>({})
   const [serverErrors, setServerErrors] = useState<FieldErrors>({})
+  const stateSearch = useRef({ text: "", at: 0 })
   
   // Order state
   const [isCalculatingShipping, setIsCalculatingShipping] = useState(false)
@@ -233,9 +213,23 @@ export function SatoshiPetStore({
   // Same validation rules as the server (lib/pet-order-validation.ts)
   const validation = validatePetOrderShipping({ email, fullName, addressLine1, addressLine2, city, state, postalCode })
   const clientErrors: FieldErrors = validation.ok ? {} : validation.errors
+  // A field's error shows only once the buyer has left the field (or tried to
+  // submit), never while they're still typing. Once a shown error is fixed it
+  // goes away at once, and the field is quiet again until the next blur.
   const fieldError = (field: PetOrderField): string | undefined =>
     serverErrors[field] || (touched[field] ? clientErrors[field] : undefined)
   const markTouched = (field: PetOrderField) => setTouched(t => ({ ...t, [field]: true }))
+  const clientErrorKey = (Object.keys(clientErrors) as PetOrderField[]).sort().join(",")
+  useEffect(() => {
+    setTouched(t => {
+      const fixed = (Object.keys(t) as PetOrderField[]).filter(f => t[f] && !clientErrors[f])
+      if (fixed.length === 0) return t
+      const next = { ...t }
+      for (const f of fixed) delete next[f]
+      return next
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientErrorKey, touched])
   const fieldProps = (field: PetOrderField) => {
     const err = fieldError(field)
     return {
@@ -399,19 +393,20 @@ export function SatoshiPetStore({
         {step === 'shipping' && (
           <section className="px-4 pt-6 pb-16 sm:pt-10">
             <div className="mx-auto max-w-lg">
-              <button
-                type="button"
-                onClick={() => setStep('landing')}
-                className="mb-5 inline-flex items-center rounded-full bg-white px-4 py-2 text-[15px] font-extrabold shadow-[inset_0_0_0_2px_#1F1A3D] hover:bg-[#FFF4E5]"
-              >
-                <ChevronDown className="mr-1 h-4 w-4 rotate-90" aria-hidden="true" />
-                Back
-              </button>
-
               <div className="rounded-[36px] bg-white p-6 shadow-[0_10px_0_#F1E6D2] sm:p-9">
-                {/* Product Summary */}
-                <div className="mb-7 flex items-center gap-3 sm:gap-4">
-                  <span className="grid h-16 w-16 flex-none place-items-center rounded-3xl bg-[#FFE9C7] sm:h-[72px] sm:w-[72px]" aria-hidden="true">
+                {/* Product Summary, with the way back to the store at its left */}
+                <div className="mb-7 flex items-center gap-2 sm:gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setStep('landing')}
+                    aria-label="Back"
+                    title="Back"
+                    className="-ml-2 grid h-10 w-10 flex-none place-items-center rounded-full text-[#1F1A3D] hover:bg-[#FFF4E5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8b5cf6] sm:-ml-3"
+                  >
+                    <ArrowLeft className="h-5 w-5" aria-hidden="true" strokeWidth={2.75} />
+                  </button>
+                  {/* The pet picture: on a phone the row needs its room for the name and price */}
+                  <span className="hidden h-16 w-16 flex-none place-items-center rounded-3xl bg-[#FFE9C7] sm:grid sm:h-[72px] sm:w-[72px]" aria-hidden="true">
                     <svg width="56" height="44" viewBox="0 0 300 180">
                       <rect x="8" y="8" width="284" height="164" rx="56" fill="#f7931a" stroke="#1F1A3D" strokeWidth="12" />
                       <rect x="52" y="38" width="156" height="104" rx="18" fill="#1F1A3D" />
@@ -421,8 +416,7 @@ export function SatoshiPetStore({
                     </svg>
                   </span>
                   <div className="min-w-0">
-                    <h2 className="m-0 whitespace-nowrap text-[24px] font-extrabold leading-tight" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>Satoshi Pet</h2>
-                    <p className="m-0 text-[15px] font-bold text-[#a35400]">{IN_STOCK_TEXT}</p>
+                    <h2 className="m-0 !whitespace-nowrap text-[24px] font-extrabold leading-tight" style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>Satoshi Pet</h2>
                   </div>
                   <div className="ml-auto text-right" data-checkout-price="">
                     {discountUsdCents > 0 && (() => {
@@ -431,10 +425,10 @@ export function SatoshiPetStore({
                         : formatUsdCents(payingByCard ? PET_LIST_PRICE_USD_CENTS : BITCOIN_PRICE_USD_CENTS)
                       return <p className="m-0 text-sm font-bold text-[#6B6680] line-through" aria-label={`Was ${was}`}>{was}</p>
                     })()}
-                    <p className={`m-0 inline-flex items-center gap-1.5 whitespace-nowrap font-extrabold ${!payingByCard && deviceSats !== null ? 'text-[20px] sm:text-[22px]' : 'text-[22px]'}`} style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>
+                    <p className={`m-0 inline-flex items-center gap-1.5 !whitespace-nowrap font-extrabold ${!payingByCard && deviceSats !== null ? 'text-[20px] sm:text-[22px]' : 'text-[22px]'}`} style={{ fontFamily: "var(--spv-baloo), sans-serif" }}>
                       {/* On a phone the sats need the room the coin takes */}
                       {!payingByCard && <img src="/satoshi-pet/v2/coin.png" alt="" width={20} height={20} className={`h-5 w-5 ${deviceSats !== null ? 'hidden sm:inline' : ''}`} />}
-                      {!payingByCard && deviceSats !== null ? <span>{fmtSats(deviceSats)}<span className="text-[15px]"> sats</span></span> : formatUsdCents(devicePriceForMethod)}
+                      {!payingByCard && deviceSats !== null ? <span className="!whitespace-nowrap">{fmtSats(deviceSats)}<span className="text-[15px]"> sats</span></span> : formatUsdCents(devicePriceForMethod)}
                     </p>
                     <p className="m-0 text-sm font-bold text-[#6B6680]">
                       {payingByCard ? "by card" : deviceSats !== null ? `≈ ${formatUsdCents(DEVICE_PRICE_USD_CENTS)}` : "in bitcoin"}
@@ -450,7 +444,7 @@ export function SatoshiPetStore({
                     onSubmit={(e) => { e.preventDefault(); handleCreateOrder() }}
                   >
                     <div>
-                      <Label htmlFor="email" className="text-[15px] font-extrabold text-[#1F1A3D]">Email <span aria-hidden="true">*</span></Label>
+                      <Label htmlFor="email" className="text-[15px] font-extrabold text-[#1F1A3D]">Email</Label>
                       <Input
                         id="email"
                         name="email"
@@ -471,7 +465,7 @@ export function SatoshiPetStore({
                     </div>
 
                     <div>
-                      <Label htmlFor="fullName" className="text-[15px] font-extrabold text-[#1F1A3D]">Full Name <span aria-hidden="true">*</span></Label>
+                      <Label htmlFor="fullName" className="text-[15px] font-extrabold text-[#1F1A3D]">Full Name</Label>
                       <Input
                         id="fullName"
                         name="name"
@@ -489,7 +483,7 @@ export function SatoshiPetStore({
                     </div>
 
                     <div>
-                      <Label htmlFor="addressLine1" className="text-[15px] font-extrabold text-[#1F1A3D]">Address <span aria-hidden="true">*</span></Label>
+                      <Label htmlFor="addressLine1" className="text-[15px] font-extrabold text-[#1F1A3D]">Address</Label>
                       <Input
                         id="addressLine1"
                         name="address-line1"
@@ -524,7 +518,7 @@ export function SatoshiPetStore({
 
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <Label htmlFor="city" className="text-[15px] font-extrabold text-[#1F1A3D]">City <span aria-hidden="true">*</span></Label>
+                        <Label htmlFor="city" className="text-[15px] font-extrabold text-[#1F1A3D]">City</Label>
                         <Input
                           id="city"
                           name="address-level2"
@@ -541,7 +535,7 @@ export function SatoshiPetStore({
                         {renderFieldError('city')}
                       </div>
                       <div>
-                        <Label htmlFor="state" className="text-[15px] font-extrabold text-[#1F1A3D]">State <span aria-hidden="true">*</span></Label>
+                        <Label htmlFor="state" className="text-[15px] font-extrabold text-[#1F1A3D]">State</Label>
                         <select
                           id="state"
                           name="address-level1"
@@ -550,6 +544,18 @@ export function SatoshiPetStore({
                           aria-required="true"
                           value={state}
                           onChange={(e) => setState(e.target.value)}
+                          onKeyDown={(e) => {
+                            // Letters jump to the matching state (stateTypeAhead)
+                            if (e.altKey || e.ctrlKey || e.metaKey || e.key.length !== 1 || !/[a-z ]/i.test(e.key)) return
+                            const now = Date.now()
+                            const search = stateSearch.current
+                            search.text = (now - search.at < 1000 ? search.text : "") + e.key
+                            search.at = now
+                            const code = stateTypeAhead(search.text.trimStart(), state)
+                            if (!code) return
+                            e.preventDefault()
+                            setState(code)
+                          }}
                           {...fieldProps('state')}
                           className="mt-1.5 w-full h-12 px-4 rounded-2xl border-2 border-[#E7DFF5] bg-white text-base text-[#1F1A3D] outline-none focus:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
                         >
@@ -563,7 +569,7 @@ export function SatoshiPetStore({
                     </div>
 
                     <div>
-                      <Label htmlFor="postalCode" className="text-[15px] font-extrabold text-[#1F1A3D]">ZIP Code <span aria-hidden="true">*</span></Label>
+                      <Label htmlFor="postalCode" className="text-[15px] font-extrabold text-[#1F1A3D]">ZIP Code</Label>
                       <Input
                         id="postalCode"
                         name="postal-code"
@@ -587,9 +593,30 @@ export function SatoshiPetStore({
                         <legend className="mb-2 text-[15px] font-extrabold text-[#1F1A3D]">How would you like to pay?</legend>
                         <div className="grid gap-3">
                           {([
-                            ['bitcoin', 'Bitcoin (Lightning)', deviceSats !== null ? `${fmtSats(deviceSats)} sats` : formatUsdCents(DEVICE_PRICE_USD_CENTS), deviceSats !== null ? `≈ ${formatUsdCents(DEVICE_PRICE_USD_CENTS)}: save ${formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)} on the card price` : `Save ${formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)}: pay in sats at the live rate`],
-                            ['card', 'Card', `${formatUsdCents(CARD_DEVICE_PRICE_USD_CENTS)}`, 'Credit or debit card, on Stripe\'s secure checkout'],
-                          ] as const).map(([value, label, price, note]) => (
+                            {
+                              value: 'bitcoin',
+                              label: 'Bitcoin',
+                              icon: <img src="/satoshi-pet/v2/coin.png" alt="" width={22} height={22} className="h-[22px] w-[22px] flex-none" />,
+                              detail: null,
+                              price: deviceSats !== null ? `${fmtSats(deviceSats)} sats` : formatUsdCents(DEVICE_PRICE_USD_CENTS),
+                              subPrice: deviceSats !== null ? `≈ ${formatUsdCents(DEVICE_PRICE_USD_CENTS)}` : 'in sats',
+                            },
+                            {
+                              value: 'card',
+                              label: 'Card',
+                              icon: null,
+                              // Card brands Stripe Checkout takes (self-hosted badges: public/satoshi-pet/v2/pay)
+                              detail: (
+                                <span className="mt-1 flex items-center gap-1.5">
+                                  {[['visa', 'Visa'], ['mastercard', 'Mastercard'], ['amex', 'American Express']].map(([file, name]) => (
+                                    <img key={file} src={`/satoshi-pet/v2/pay/${file}.svg`} alt={name} title={name} width={32} height={20} className="h-5 w-8" />
+                                  ))}
+                                </span>
+                              ),
+                              price: formatUsdCents(CARD_DEVICE_PRICE_USD_CENTS),
+                              subPrice: null,
+                            },
+                          ] as const).map(({ value, label, icon, detail, price, subPrice }) => (
                             <label
                               key={value}
                               className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 bg-white px-4 py-3 ${payMethod === value ? 'border-[#8b5cf6] shadow-[0_0_0_2px_#8b5cf6_inset]' : 'border-[#E7DFF5]'}`}
@@ -603,10 +630,13 @@ export function SatoshiPetStore({
                                 className="h-5 w-5 flex-none cursor-pointer appearance-none rounded-full border-2 border-[#C9BFE0] bg-white checked:border-[#8b5cf6] checked:bg-[#8b5cf6] checked:shadow-[inset_0_0_0_3px_#fff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8b5cf6]"
                               />
                               <span className="min-w-0 flex-1">
-                                <span className="block text-[16px] font-extrabold text-[#1F1A3D]">{label}</span>
-                                <span className="block text-sm text-[#6B6680]">{note}</span>
+                                <span className="flex items-center gap-2 text-[16px] font-extrabold text-[#1F1A3D]">{icon}{label}</span>
+                                {detail}
                               </span>
-                              <span className="flex-none text-[18px] font-extrabold text-[#1F1A3D]">{price}</span>
+                              <span className="flex-none text-right">
+                                <span className="block !whitespace-nowrap text-[18px] font-extrabold leading-tight text-[#1F1A3D]">{price}</span>
+                                {subPrice && <span className="block !whitespace-nowrap text-sm font-bold text-[#6B6680]">{subPrice}</span>}
+                              </span>
                             </label>
                           ))}
                         </div>
@@ -625,7 +655,6 @@ export function SatoshiPetStore({
                       <p className="text-sm font-bold text-[#15803d]">
                         {formatUsdCents(BITCOIN_DISCOUNT_USD_CENTS)} off for paying in bitcoin{discountUsdCents > 0 && referral ? `, plus ${formatUsdCents(discountUsdCents)} off from ${referral.friendName}` : ''}
                       </p>
-                      <p className="text-sm text-[#6B6680]">{IN_STOCK_TEXT}</p>
                       <div className="flex justify-between gap-3 text-[15px] font-bold text-[#1F1A3D]">
                         <span>Shipping (US)</span>
                         {isCalculatingShipping ? (
@@ -667,7 +696,6 @@ export function SatoshiPetStore({
                           <span>-{formatUsdCents(discountUsdCents)}</span>
                         </div>
                       )}
-                      <p className="text-sm text-[#6B6680]">{IN_STOCK_TEXT}</p>
                       <div className="flex justify-between text-[15px] font-bold text-[#1F1A3D]">
                         <span>Shipping (US)</span>
                         {isCalculatingShipping ? (
@@ -712,15 +740,12 @@ export function SatoshiPetStore({
                     </Button>
                   </form>
 
-                <p className="mt-4 text-center text-[15px] font-bold text-[#1F1A3D]">
-                  All sales final. Damaged or not working on arrival? We&apos;ll replace it.
-                  {" "}<a href={RETURNS_POLICY_HREF} className="underline">Details</a>
-                </p>
-                <p className="mt-3 text-center text-sm text-[#6B6680]">
+                <p className="mt-4 text-center text-sm text-[#6B6680]" data-checkout-fine-print="">
                   {payingByCard
-                    ? <>You&apos;ll pay on Stripe&apos;s secure checkout page next. We never see your card number.</>
+                    ? <>You&apos;ll pay on Stripe&apos;s secure checkout page next; we never see your card number.</>
                     : <>You&apos;ll pay in sats with Bitcoin Lightning on the next step, at the rate when you place the order.</>}
-                  {" "}See <a href="/shipping" className="font-bold underline">Shipping &amp; Returns</a>,
+                  {" "}All sales final; damaged or not working on arrival? We&apos;ll replace it.
+                  {" "}See <a href={RETURNS_POLICY_HREF} className="font-bold underline">Shipping &amp; Returns</a>,
                   {" "}our <a href="/privacy" className="font-bold underline">Privacy Policy</a>
                   {" "}and <a href="/terms" className="font-bold underline">Terms</a>.
                 </p>
