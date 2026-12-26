@@ -484,15 +484,19 @@ describe('Bitcoin Price Cron Endpoint Integration Tests', () => {
       expect(data.reason).toBe('out_of_range')
     })
 
-    it('should not store a price more than 25% from the previous reading', async () => {
+    it('should not store a price more than 25% from the median of recent readings', async () => {
       const mockRequest = createMockRequestWithAuth('test-cron-secret-12345')
       mockDIAApiSuccess(65000)
       const insert = vi.fn()
       const chain: any = {
         select: vi.fn(() => chain),
         eq: vi.fn(() => chain),
+        gte: vi.fn(() => chain),
         order: vi.fn(() => chain),
-        limit: vi.fn(async () => ({ data: [{ price: '50000.00', created_at: new Date().toISOString() }], error: null })),
+        limit: vi.fn(async () => ({
+          data: [10, 40, 70].map((m) => ({ price: '50000.00', created_at: new Date(Date.now() - m * 60_000).toISOString() })),
+          error: null,
+        })),
         insert,
       }
       mockSupabaseClient.from.mockReturnValue(chain)
