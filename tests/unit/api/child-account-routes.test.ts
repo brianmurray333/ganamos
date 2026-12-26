@@ -148,6 +148,38 @@ describe('POST /api/wallet/transfer acting for a child', () => {
   })
 })
 
+describe('POST /api/wallet/transfer to a kid account', () => {
+  let fake: ReturnType<typeof setup>
+  beforeEach(() => {
+    fake = setup()
+    // ganamos_can_view_profile for the session user: their own kids only here
+    fake.rpcHandlers.ganamos_can_view_profile = (args: any, role: any) => {
+      expect(role).toBe('session')
+      const linked = fake.rows('connected_accounts', (c) => c.primary_user_id === fake.user!.id && c.connected_user_id === args.p_target)
+      return { data: linked.length > 0, error: null }
+    }
+  })
+
+  it('a parent can send to their own kid', async () => {
+    fake.row('profiles', PARENT)!.balance = 1000
+    fake.tables.transactions.push({ id: 't0', user_id: PARENT, type: 'deposit', amount: 1000, status: 'completed' })
+    const res = await transfer(jsonRequest('http://x/api/wallet/transfer', { toUsername: 'annie', amount: 100 }))
+    expect(res.status).toBe(200)
+    expect(fake.row('profiles', ACTIVE_KID)!.balance).toBe(400)
+  })
+
+  it("someone else's kid answers as an unknown username, and learns nothing about them", async () => {
+    fake.row('profiles', PARENT)!.balance = 1000
+    const res = await transfer(jsonRequest('http://x/api/wallet/transfer', { toUsername: 'carl', amount: 100 }))
+    expect(res.status).toBe(404)
+    const body = await res.json()
+    expect(JSON.stringify(body)).not.toContain('Carl')
+    expect(body.error).toBe('User not found: No user with username "carl"')
+    expect(fake.row('profiles', OTHER_KID)!.balance).toBe(900)
+    expect(fake.row('profiles', PARENT)!.balance).toBe(1000)
+  })
+})
+
 describe('POST /api/wallet/withdraw acting for a child', () => {
   beforeEach(() => { setup() })
   const body = (userId: string) => ({ paymentRequest: 'lnbc1test', amount: 100, userId })

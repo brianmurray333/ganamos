@@ -11,6 +11,7 @@ import { authorizePostReview, isSelfDealingReview, logParentReview } from "@/lib
 import { isActiveChildOf } from "@/lib/connected-account-access"
 import { cancelPostAndRefund } from "@/lib/post-cancel"
 import { createFundedPost } from "@/lib/post-create"
+import { isKidAccountEmail } from "@/lib/kid-account"
 import { AUTO_APPROVE_CONFIDENCE, createAdminClient, notifyRewardOnHold, generateClaimToken, isPostFundingInvoiceMemo, isPostRewardFunded, payAnonymousRewardViaLightning, payFixReward, resolvePayoutInvoice, verifyClaimToken, verifyFixForPost } from "@/lib/payouts"
 
 /**
@@ -2268,20 +2269,37 @@ export async function closeIssueAction(
       return { success: false, error: 'This post\'s reward was never funded. Cannot issue reward.' }
     }
 
-    // Look up the fixer by username
-    const { data: fixerProfile, error: fixerError } = await supabase
+    // Look up the fixer by username. Service role (the caller is authorized
+    // above): profiles RLS hides kid accounts from people who aren't their
+    // parents, groupmates or the poster of a job the kid was given or fixed.
+    const { data: foundFixer, error: fixerLookupError } = await admin
       .from('profiles')
-      .select('id, username')
+      .select('id, username, email')
       .eq('username', fixerUsername)
       // Only active accounts can be paid (same as close_issue_atomic)
       .or('status.is.null,status.eq.active')
       .single()
-
+    let fixerProfile: { id: string; username: string } | null = foundFixer
+      ? { id: foundFixer.id, username: foundFixer.username }
+      : null
+    let fixerError = fixerLookupError
     // SECURITY: an admin (or admin's parent) can't name themselves or their own
     // child as the fixer to collect the reward on someone else's post
     if (fixerProfile && (await isSelfDealingReview(createAdminClient(), user.id, closeAccess, fixerProfile.id, post.user_id))) {
       console.error('SECURITY ALERT: Self-dealing issue close blocked', { postId, reviewerId: user.id, fixerId: fixerProfile.id, via: closeAccess.allowed ? closeAccess.via : null })
       return { success: false, error: await selfDealingMessage(createAdminClient(), user.id, post.user_id) }
+    }
+
+    // Nobody can name a kid they may not see (same rule as profiles RLS, for
+    // the caller's own session): it answers as an unknown username
+    if (fixerProfile && isKidAccountEmail(foundFixer?.email)) {
+      const { data: canSee, error: canSeeError } = await (supabase as any).rpc('ganamos_can_view_profile', {
+        p_target: fixerProfile.id,
+      })
+      if (canSeeError || canSee !== true) {
+        fixerProfile = null
+        fixerError = canSeeError || fixerError
+      }
     }
 
     if (fixerError || !fixerProfile) {

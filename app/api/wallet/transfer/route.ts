@@ -8,6 +8,7 @@ import { sendRateLimitAlert } from "@/lib/security-alerts"
 import { alertLargeTransfer } from "@/lib/sms-alerts"
 import { authenticatedRequestClient } from "@/lib/request-auth"
 import { getChildLinkState } from "@/lib/connected-account-access"
+import { isKidAccountEmail } from "@/lib/kid-account"
 
 export async function POST(request: Request) {
   try {
@@ -124,6 +125,22 @@ export async function POST(request: Request) {
         success: false, 
         error: `User not found: No user with username "${toUsername}"` 
       }, { status: 404 })
+    }
+
+    // A kid's account can be found only by their parents and the people in a
+    // group with them (the same rule as profiles RLS, checked for the caller's
+    // own session): anyone else gets the same answer as an unknown username,
+    // so a username can't be used to learn a kid's name
+    if (isKidAccountEmail(receiver.email)) {
+      const { data: canSee, error: canSeeError } = await (supabase as any).rpc('ganamos_can_view_profile', {
+        p_target: receiver.id,
+      })
+      if (canSeeError || canSee !== true) {
+        return NextResponse.json({
+          success: false,
+          error: `User not found: No user with username "${toUsername}"`
+        }, { status: 404 })
+      }
     }
 
     // Prevent self-transfer
