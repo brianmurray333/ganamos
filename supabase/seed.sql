@@ -729,3 +729,6 @@ REVOKE ALL ON FUNCTION spend_coins(VARCHAR(36), UUID, UUID, INTEGER, VARCHAR(64)
 
 -- Post reward cap check is server-only (20261225010000_server_only_reward_cap_check)
 REVOKE ALL ON FUNCTION public.check_post_reward_cap(UUID, INTEGER) FROM PUBLIC, anon, authenticated;
+
+-- get_my_profiles answers only for a signed-in user (see 20261226040000_get_my_profiles).
+REVOKE ALL ON FUNCTION public.get_my_profiles(UUID[]) FROM PUBLIC, anon;

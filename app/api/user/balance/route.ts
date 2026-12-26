@@ -1,5 +1,6 @@
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { NextResponse } from "next/server"
+import { fetchMyProfile } from "@/lib/my-profiles"
 
 export async function GET() {
   const supabase = createServerSupabaseClient()
@@ -12,10 +13,10 @@ export async function GET() {
     return NextResponse.json({ success: false, error: "Not authenticated" }, { status: 401 })
   }
 
-  // Get the user's balance
-  const { data: profile, error } = await supabase.from("profiles").select("balance").eq("id", session.user.id).single()
+  // Get the user's balance (your own row: get_my_profiles)
+  const { data: profile, error } = await fetchMyProfile(supabase, session.user.id)
 
-  if (error) {
+  if (error || !profile) {
     console.error("Error fetching balance:", error)
     return NextResponse.json({ success: false, error: "Failed to fetch balance" }, { status: 500 })
   }

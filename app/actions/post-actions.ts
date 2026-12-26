@@ -2346,8 +2346,8 @@ export async function closeIssueAction(
     // NOTIFICATION: Send email to post owner when a group admin closes their issue
     if (isGroupAdminClosingOthersPost) {
       try {
-        // Fetch post owner's profile
-        const { data: postOwnerProfile } = await supabase
+        // Fetch post owner's profile (service role)
+        const { data: postOwnerProfile } = await createAdminClient()
           .from('profiles')
           .select('name, email')
           .eq('id', post.user_id)

@@ -166,8 +166,8 @@ export async function POST(request: Request) {
     const { error: familyError } = await supabase.rpc("ganamos_ensure_family")
     if (familyError) console.error("Couldn't add the child to the family yet:", familyError)
 
-    // Get the full profile to return
-    const { data: childProfile } = await supabase.from("profiles").select("*").eq("id", childUserId).single()
+    // Get the full profile to return (service role, like the writes above)
+    const { data: childProfile } = await adminSupabase.from("profiles").select("*").eq("id", childUserId).single()
 
     return NextResponse.json({
       success: true,

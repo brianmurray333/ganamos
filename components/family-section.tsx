@@ -91,7 +91,7 @@ export function FamilySection({
       
       const { data, error } = await supabase
         .from('family_members')
-        .select('member_id, profiles!family_members_member_id_fkey(*)')
+        .select('member_id, profiles!family_members_member_id_fkey(id, username, name, avatar_url)')
         .eq('user_id', user.id)
       
       if (error) {
@@ -99,9 +99,10 @@ export function FamilySection({
         return
       }
       
-      // Extract the profile data from the joined query
+      // Extract the profile data from the joined query. Someone you added
+      // isn't one of your accounts: no balance on their tile (-1 shows none)
       const members = data
-        ?.map((row: any) => row.profiles)
+        ?.map((row: any) => (row.profiles ? { ...row.profiles, balance: -1 } : null))
         .filter((profile: Profile | null) => profile !== null) as Profile[]
       
       setFamilyMembers(members || [])

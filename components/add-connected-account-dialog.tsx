@@ -119,7 +119,7 @@ export function AddConnectedAccountDialog({ open, onOpenChange, onAccountAdded, 
       // Get the profile by username or user ID
       const { data: profileData, error: profileError } = await supabase
         .from("profiles")
-        .select("*")
+        .select("id, username, name, avatar_url")
         .eq(isUUID ? "id" : "username", scannedData)
         .single()
 

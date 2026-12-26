@@ -15,8 +15,7 @@ import {
   ChevronLeft,
   ChevronRight
 } from "lucide-react"
-import { searchUsers } from "@/app/actions/admin-actions"
-import { createBrowserSupabaseClient } from "@/lib/supabase"
+import { listUsers, searchUsers } from "@/app/actions/admin-actions"
 import { toast } from "@/components/ui/toast"
 
 interface UserResult {
@@ -40,24 +39,19 @@ export default function AdminUsersPage() {
   const [hasSearched, setHasSearched] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
   const [totalCount, setTotalCount] = useState(0)
-  
-  const supabase = createBrowserSupabaseClient()
+
 
   // Load initial users list
   useEffect(() => {
     const loadUsers = async () => {
       setIsLoading(true)
       try {
-        const { data, error, count } = await supabase
-          .from("profiles")
-          .select("id, email, name, username, balance, created_at, avatar_url", { count: "exact" })
-          .order("created_at", { ascending: false })
-          .range((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE - 1)
+        // Server-side (service role): kids' profiles aren't readable from the browser
+        const result = await listUsers(currentPage, ITEMS_PER_PAGE)
+        if (!result.success) throw new Error(result.error)
 
-        if (error) throw error
-        
-        setAllUsers(data || [])
-        setTotalCount(count || 0)
+        setAllUsers((result.users || []) as UserResult[])
+        setTotalCount(result.count || 0)
       } catch (error) {
         console.error("Error loading users:", error)
         toast.error("Failed to load users")
@@ -69,7 +63,7 @@ export default function AdminUsersPage() {
     if (!hasSearched) {
       loadUsers()
     }
-  }, [currentPage, hasSearched, supabase])
+  }, [currentPage, hasSearched])
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault()

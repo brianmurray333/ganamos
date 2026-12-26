@@ -342,6 +342,20 @@ export function createFakeSupabase(initial: Tables = {}) {
 
   const SERVICE_ROLE_ONLY = new Set(['pay_fix_reward', 'credit_deposit', 'refund_post_reward'])
 
+  // get_my_profiles (20261226040000): the signed-in user's own full row and
+  // those of the accounts they're a linked parent of
+  function getMyProfiles(args: { p_ids?: string[] } | undefined, role: ClientRole) {
+    const me = role === 'session' ? fake.user?.id : null
+    if (!me) return { data: [], error: null }
+    const linked = new Set(
+      (tables.connected_accounts || []).filter((c) => c.primary_user_id === me).map((c) => c.connected_user_id)
+    )
+    const rows = (tables.profiles || []).filter(
+      (p) => (p.id === me || linked.has(p.id)) && (!args?.p_ids || args.p_ids.includes(p.id))
+    )
+    return { data: JSON.parse(JSON.stringify(rows)), error: null }
+  }
+
   function rpcFor(role: ClientRole) {
     return vi.fn(async (fn: string, args: any) => {
       const entry: LoggedOp = { role, table: fn, op: 'rpc', payload: args, filters: [], rowsAffected: 0 }
@@ -359,6 +373,7 @@ export function createFakeSupabase(initial: Tables = {}) {
       if (fn === 'pay_fix_reward') return payFixReward(args)
       if (fn === 'credit_deposit') return creditDeposit(args)
       if (fn === 'refund_post_reward') return refundPostReward(args)
+      if (fn === 'get_my_profiles') return getMyProfiles(args, role)
       return raise(`fake-supabase: unexpected rpc ${fn}`)
     })
   }

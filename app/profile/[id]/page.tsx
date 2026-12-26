@@ -24,7 +24,6 @@ export default function UserProfilePage({ params }: { params: { id: string } }) 
   const [profileData, setProfileData] = useState<{
     id: string
     name: string
-    email?: string
     avatar_url?: string
   } | null>(null)
   const supabase = createBrowserSupabaseClient()
@@ -40,7 +39,7 @@ export default function UserProfilePage({ params }: { params: { id: string } }) 
         // Fetch profile data (exclude deleted accounts)
         const { data: profileData, error: profileError } = await supabase
           .from("profiles")
-          .select("id, name, email, avatar_url")
+          .select("id, name, avatar_url")
           .eq("id", userId)
           .neq("status", "deleted")
           .single()
@@ -181,8 +180,9 @@ export default function UserProfilePage({ params }: { params: { id: string } }) 
               </div>
               <div>
                 <h2 className="text-xl font-bold">{formatName()}</h2>
-                {isOwnProfile && profileData.email && (
-                  <p className="text-sm text-muted-foreground">{profileData.email}</p>
+                {/* Your own email: from your sign-in */}
+                {isOwnProfile && user?.email && (
+                  <p className="text-sm text-muted-foreground">{user.email}</p>
                 )}
               </div>
             </div>

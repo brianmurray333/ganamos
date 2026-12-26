@@ -129,7 +129,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
       
       const { data, error } = await supabase
         .from('family_members')
-        .select('member_id, profiles!family_members_member_id_fkey(id, username, name, avatar_url, balance)')
+        .select('member_id, profiles!family_members_member_id_fkey(id, username, name, avatar_url)')
         .eq('user_id', user.id)
       
       if (error) {
