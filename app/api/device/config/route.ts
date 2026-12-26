@@ -18,6 +18,7 @@ import { releasedNewGames } from "@/lib/game-types"
 import { gameBestsForDevice, type GameBests } from "@/lib/game-bests"
 import { parseReferralSeen, referralStateForDevice, type ReferralNotice } from "@/lib/referrals"
 import { featherStateForDevice, parseFeatherSeen, type FeatherAwardNotice, type FeatherState } from "@/lib/feather"
+import { parseRankDropSeen, rankDropForDevice, type RankDropNotice } from "@/lib/rank-drops"
 
 // Force dynamic rendering and disable caching
 export const dynamic = 'force-dynamic'
@@ -647,6 +648,20 @@ export async function GET(request: NextRequest) {
       console.warn("[Device Config] Could not load game bests:", error)
     }
 
+    // Pushed down a leaderboard (lib/rank-drops.ts): "Bolt beat your score!
+    // You're #4". Shape (firmware contract):
+    //   rankDrop: { game: "flappy", name: "Bolt", score: 27, rank: 4, n: 1,
+    //               at: "2026-12-26T19:16:44.966Z" }
+    // only while unseen (up to 3 days), this pet's newest. Once shown the pet
+    // sends X-RankDrop-Seen: <at>; that notice (and any older one) then stops
+    // being sent. Left out if it fails.
+    let rankDrop: RankDropNotice | null = null
+    try {
+      rankDrop = await rankDropForDevice(supabase, device.id, parseRankDropSeen(request.headers.get("x-rankdrop-seen")))
+    } catch (error) {
+      console.warn("[Device Config] Could not load the rank drop:", error)
+    }
+
     // Build config object - only include rejection fields if there's an actual rejection
     const config: Record<string, any> = {
       deviceId: device.id,
@@ -702,6 +717,7 @@ export async function GET(request: NextRequest) {
       feather,
       ...(featherAward ? { featherAward } : {}),
       ...(bests ? { bests } : {}),
+      ...(rankDrop ? { rankDrop } : {}),
     }
     
     // Always send rejection fields - empty strings when no rejection to clear Arduino's cached state
