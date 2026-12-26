@@ -49,8 +49,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [sidebarOpen, setSidebarOpen] = useState(false)
   
   // Kill switch states
-  const [withdrawalsEnabled, setWithdrawalsEnabled] = useState(true)
-  const [signupsEnabled, setSignupsEnabled] = useState(true)
+  // null until loaded, so a switch never shows a state it isn't in
+  const [withdrawalsEnabled, setWithdrawalsEnabled] = useState<boolean | null>(null)
+  const [signupsEnabled, setSignupsEnabled] = useState<boolean | null>(null)
+  const [settingsLoadFailed, setSettingsLoadFailed] = useState(false)
   const [isTogglingWithdrawals, setIsTogglingWithdrawals] = useState(false)
   const [isTogglingSignups, setIsTogglingSignups] = useState(false)
   const router = useRouter()
@@ -152,15 +154,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         if (result.success && result.settings) {
           setWithdrawalsEnabled(result.settings.withdrawalsEnabled)
           setSignupsEnabled(result.settings.signupsEnabled)
+        } else {
+          setSettingsLoadFailed(true)
         }
       } catch (error) {
         console.error("Error fetching system settings:", error)
+        setSettingsLoadFailed(true)
       }
     }
     fetchSettings()
   }, [isAuthenticated])
 
   const handleToggleWithdrawals = async () => {
+    if (withdrawalsEnabled === null) return
     const newValue = !withdrawalsEnabled
     if (!newValue && !confirm("Are you sure you want to DISABLE withdrawals?")) return
     
@@ -181,6 +187,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   const handleToggleSignups = async () => {
+    if (signupsEnabled === null) return
     const newValue = !signupsEnabled
     setIsTogglingSignups(true)
     try {
@@ -301,6 +308,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               Kill Switches
             </div>
             
+            {withdrawalsEnabled === null || signupsEnabled === null ? (
+              settingsLoadFailed ? (
+                <div className="px-3 py-2.5 text-xs text-red-300">Couldn&apos;t load the switches. Refresh to try again.</div>
+              ) : (
+                <div aria-busy="true" aria-label="Loading kill switches" className="space-y-3">
+                  <div className="h-[42px] rounded-lg bg-gray-800/50 animate-pulse" />
+                  <div className="h-[42px] rounded-lg bg-gray-800/50 animate-pulse" />
+                </div>
+              )
+            ) : (
+            <div className="space-y-3 animate-in fade-in duration-300">
             {/* Withdrawals Toggle */}
             <div tabIndex={0} aria-describedby="kill-switch-withdrawals-info" className={cn(
               "group relative flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-500",
@@ -364,6 +382,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 />
               )}
             </div>
+            </div>
+            )}
           </div>
 
           <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-gray-800">
