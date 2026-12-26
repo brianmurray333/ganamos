@@ -63,6 +63,9 @@ export interface CardCheckoutInput {
  * Stripe doesn't collect another. Metadata carries the order id and number
  * only (no buyer details).
  */
+/** Product picture on Stripe's checkout page (a public, absolute URL) */
+export const PET_CHECKOUT_IMAGE_URL = "https://www.ganamos.earth/satoshi-pet/v2/case-spin.png"
+
 export function buildCheckoutSessionParams(input: CardCheckoutInput): Stripe.Checkout.SessionCreateParams {
   const now = input.now ?? new Date()
   const metadata = { order_id: input.orderId, order_number: input.orderNumber }
@@ -86,6 +89,7 @@ export function buildCheckoutSessionParams(input: CardCheckoutInput): Stripe.Che
           unit_amount: input.devicePriceUsdCents,
           product_data: {
             name: input.referred ? "Satoshi Pet (friend price)" : "Satoshi Pet",
+            images: [PET_CHECKOUT_IMAGE_URL],
             ...(tax ? { tax_code: "txcd_99999999" } : {}),
           },
           ...(tax ? { tax_behavior: "exclusive" as const } : {}),

@@ -725,17 +725,13 @@ export function SatoshiPetStore({
                       type="submit"
                       className="w-full h-14 mt-6 rounded-full text-lg font-extrabold bg-[#f7931a] text-white hover:bg-[#e8850f] disabled:bg-[#f7931a]/45 disabled:opacity-100"
                       disabled={!isFormValid || isCreatingOrder}
+                      aria-busy={isCreatingOrder}
                     >
+                      {payingByCard ? "Continue to card payment" : "Continue to Payment"}
                       {isCreatingOrder ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin mr-2" aria-hidden="true" />
-                          Creating Order...
-                        </>
+                        <Loader2 className="ml-2 h-4 w-4 animate-spin" aria-hidden="true" />
                       ) : (
-                        <>
-                          {payingByCard ? "Continue to card payment" : "Continue to Payment"}
-                          <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
-                        </>
+                        <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
                       )}
                     </Button>
                   </form>
