@@ -4,9 +4,10 @@
  * A referrer is a managed kid account (an @ganamos.app login, created by a
  * parent) that is active. A friend ordering through the link pays
  * REFERRAL_DISCOUNT_USD_CENTS less (createPetOrder decides, never the browser).
- * When the order is paid, pet_order_referral_reward (SQL, service role only)
- * decides once whether the kid is rewarded: see
- * supabase/migrations/20261224010000_referrals.sql for the rules.
+ * When the order is paid (a card order: when it ships), pet_order_referral_reward
+ * (SQL, service role only) decides once whether the kid is rewarded: see
+ * supabase/migrations/20261224010000_referrals.sql for the rules and
+ * 20261226000000_card_payments.sql for card orders.
  *
  * Nothing here returns ids, emails or balances to a browser: the public shape
  * is PublicReferral (first name and the pet) and the leaderboard entries.
@@ -14,7 +15,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { getWornItem } from "@/lib/pet-shop/device"
 import { getShopItem } from "@/lib/pet-shop/catalog"
-import { REFERRAL_DISCOUNT_USD_CENTS } from "@/lib/pet-order-constants"
+import { REFERRAL_DISCOUNT_USD_CENTS, REFERRAL_REWARD_USD_CENTS } from "@/lib/pet-order-constants"
+import { MAX_REFERRAL_REWARD_SATS, MIN_REFERRAL_REWARD_SATS, latestOrderBtcUsdRate, usdCentsToSats } from "@/lib/pet-pricing"
 import type { PublicReferral } from "@/lib/referral-types"
 import { petWearingArt } from "@/lib/pet-shop/pet-art"
 import { normalizeReferralUsername } from "@/lib/referral-username"
@@ -111,16 +113,54 @@ export type ReferralRewardResult = {
 }
 
 /**
+ * A shipped card order whose reward amount wasn't set when it was created (no
+ * usable BTC/USD rate then) gets $5 in sats at the rate now, before the
+ * reward is decided. Returns false when it still has no amount (no usable
+ * rate now either): the caller leaves the reward undecided, and the sweep
+ * tries again. Only fills an empty amount; never changes one.
+ */
+async function ensureCardReferralRewardSats(supabase: any, orderId: string): Promise<boolean> {
+  const { data: o, error } = await supabase
+    .from("pet_orders")
+    .select("id, payment_method, referral_reward_sats, shipped_at")
+    .eq("id", orderId)
+    .maybeSingle()
+  if (error || !o) return false
+  // Not a card order, already has an amount, or not shipped (undecided either way)
+  if (o.payment_method !== "card" || o.referral_reward_sats != null || !o.shipped_at) return true
+  const rate = await latestOrderBtcUsdRate(supabase)
+  if (rate === null) return false
+  const sats = usdCentsToSats(REFERRAL_REWARD_USD_CENTS, rate)
+  if (sats < MIN_REFERRAL_REWARD_SATS || sats > MAX_REFERRAL_REWARD_SATS) return false
+  const { error: updateError } = await supabase
+    .from("pet_orders")
+    .update({ referral_reward_sats: sats, bitcoin_price_usd: Math.round(rate * 100) / 100 })
+    .eq("id", orderId)
+    .eq("payment_method", "card")
+    .is("referral_reward_sats", null)
+  if (updateError) return false
+  // A concurrent call may have filled it first: either way it has an amount now
+  const { data: after } = await supabase.from("pet_orders").select("referral_reward_sats").eq("id", orderId).maybeSingle()
+  return after?.referral_reward_sats != null
+}
+
+/**
  * Decide the referral reward for a paid order (idempotent: the database keeps
- * one decision per order). Never throws: a failure here must not undo or
- * hide a recorded payment; the reconcile cron retries undecided orders.
+ * one decision per order). For a card order this is called again when it
+ * ships: until then the database answers 'not_shipped' and records nothing.
+ * Never throws: a failure here must not undo or hide a recorded payment; the
+ * reconcile cron retries undecided orders.
  */
 export async function payReferralReward(
   supabase: any,
-  order: { id: string; order_number?: string; referrer_id?: string | null }
+  order: { id: string; order_number?: string; referrer_id?: string | null; payment_method?: string | null }
 ): Promise<ReferralRewardResult | null> {
   if (!order?.referrer_id) return null
   try {
+    if (order.payment_method === "card" && !(await ensureCardReferralRewardSats(supabase, order.id))) {
+      console.warn(`[referrals] Reward for ${order.order_number} not decided yet: no usable BTC/USD rate for the amount`)
+      return null
+    }
     const { data, error } = await supabase.rpc("pet_order_referral_reward", { p_order_id: order.id })
     if (error || !data) {
       console.error(`[referrals] Reward failed for ${order.order_number}:`, error)
@@ -156,9 +196,10 @@ export async function payReferralReward(
 }
 
 /**
- * Cron: paid, referred orders from the last `withinDays` days with no
- * decision yet (the reward call failed after the payment was recorded) get
- * one now. Cancelled orders are left alone.
+ * Cron: paid, referred orders with no decision yet (the reward call failed
+ * after the payment was recorded) get one now: Lightning orders paid in the
+ * last `withinDays` days, and card orders shipped in that time (a card
+ * order's reward is decided when it ships). Cancelled orders are left alone.
  */
 export async function sweepReferralRewards(
   supabase: any,
@@ -174,11 +215,11 @@ export async function sweepReferralRewards(
   for (let page = 0; page < 50; page++) {
     const { data: orders, error } = await supabase
       .from("pet_orders")
-      .select("id, order_number, referrer_id")
+      .select("id, order_number, referrer_id, payment_method")
       .eq("payment_status", "paid")
       .neq("order_status", "cancelled")
       .not("referrer_id", "is", null)
-      .gte("paid_at", since)
+      .or(`and(payment_method.eq.lightning,paid_at.gte."${since}"),and(payment_method.eq.card,shipped_at.gte."${since}")`)
       .order("paid_at", { ascending: true })
       .order("id", { ascending: true })
       .range(page * pageSize, page * pageSize + pageSize - 1)
@@ -187,7 +228,7 @@ export async function sweepReferralRewards(
     const ids = (orders as Array<{ id: string }>).map((o) => o.id)
     const { data: decided } = await supabase.from("referral_rewards").select("order_id").in("order_id", ids)
     const done = new Set(((decided as Array<{ order_id: string }> | null) ?? []).map((r) => r.order_id))
-    for (const o of orders as Array<{ id: string; order_number: string; referrer_id: string }>) {
+    for (const o of orders as Array<{ id: string; order_number: string; referrer_id: string; payment_method: string | null }>) {
       if (done.has(o.id)) continue
       const r = await payReferralReward(supabase, o)
       if (r?.ok && r.status) count++

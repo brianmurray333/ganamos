@@ -438,7 +438,7 @@ export async function renewPetOrderInvoice(orderNumber: string, accessToken: str
         console.error(`[pet-orders] Invoice for ${order.order_number} settled for ${paid} sats, expected ${order.total_price_sats}`)
         return { success: false, error: "Payment amount mismatch" }
       }
-      const result = await markPetOrderPaid(adminSupabase, order, paid)
+      const result = await markPetOrderPaid(adminSupabase, order, { method: "lightning", sats: paid })
       return result.status === "paid" ? { success: true, paid: true } : { success: false, error: "Failed to record payment" }
     }
     if (!isInvoiceDead(inv, invoiceExpiresAt(order), new Date())) {
