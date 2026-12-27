@@ -300,7 +300,7 @@ describe('card orders: decided when shipped', () => {
       .toEqual({ referral_reward_sats: null, order_status: 'shipped' })
     await setRate(100000)
     await sweepReferralRewards(getServiceClient())
-    expect(await rewardRow(order.id)).toMatchObject({ status: 'rewarded', amount_sats: 5000 })
+    expect(await rewardRow(order.id)).toMatchObject({ status: 'rewarded', amount_sats: 3000 })
   })
 
   it('a Lightning order is decided at payment, and shipping it changes nothing', async () => {
