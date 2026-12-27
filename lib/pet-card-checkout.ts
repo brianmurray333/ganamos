@@ -70,7 +70,23 @@ export interface CardCheckoutInput {
  * details).
  */
 /** Product picture on Stripe's checkout page (a public, absolute URL) */
-export const PET_CHECKOUT_IMAGE_URL = "https://www.ganamos.earth/satoshi-pet/v2/case-spin.png"
+export const PET_CHECKOUT_IMAGE_URL = "https://www.ganamos.earth/satoshi-pet/checkout-product.jpg"
+/** The paw icon shown next to the name at the top of Stripe's page (a public, absolute URL) */
+export const PET_CHECKOUT_ICON_URL = "https://www.ganamos.earth/satoshi-pet/icon-512.png"
+
+/**
+ * Satoshi Pet's look on Stripe's hosted page, set per session so the shared
+ * Stripe account's other branding is untouched: name, paw icon, the site's
+ * cream background, bitcoin-orange button, pill shapes and Nunito.
+ */
+export const PET_CHECKOUT_BRANDING: Stripe.Checkout.SessionCreateParams.BrandingSettings = {
+  display_name: "Satoshi Pet",
+  icon: { type: "url", url: PET_CHECKOUT_ICON_URL },
+  background_color: "#FFF7E8",
+  button_color: "#F7931A",
+  border_style: "pill",
+  font_family: "nunito",
+}
 
 export function buildCheckoutSessionParams(input: CardCheckoutInput): Stripe.Checkout.SessionCreateParams {
   const now = input.now ?? new Date()
@@ -86,6 +102,8 @@ export function buildCheckoutSessionParams(input: CardCheckoutInput): Stripe.Che
   }
   return {
     mode: "payment",
+    branding_settings: PET_CHECKOUT_BRANDING,
+    custom_text: { submit: { message: "We\u2019ll email you when your Satoshi Pet ships." } },
     allowed_payment_method_types: ["card"],
     line_items: [
       {

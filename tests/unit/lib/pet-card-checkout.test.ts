@@ -119,6 +119,15 @@ describe('buildCheckoutSessionParams', () => {
     expect(p.allowed_payment_method_types).toEqual(['card'])
     // Link is offered (its bank option is handled as a clearing payment)
     expect(p.wallet_options).toBeUndefined()
+    expect(p.branding_settings).toEqual({
+      display_name: 'Satoshi Pet',
+      icon: { type: 'url', url: 'https://www.ganamos.earth/satoshi-pet/icon-512.png' },
+      background_color: '#FFF7E8',
+      button_color: '#F7931A',
+      border_style: 'pill',
+      font_family: 'nunito',
+    })
+    expect(p.custom_text?.submit?.message).toBe('We\u2019ll email you when your Satoshi Pet ships.')
     expect(p.line_items).toHaveLength(1)
     expect(p.line_items[0].price_data).toMatchObject({ currency: 'usd', unit_amount: 5000 })
     expect(p.shipping_options[0].shipping_rate_data.fixed_amount).toEqual({ amount: 600, currency: 'usd' })

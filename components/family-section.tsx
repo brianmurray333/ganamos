@@ -307,12 +307,12 @@ export function FamilySection({
 
   // Viewing as a kid: parents first (a kid sees mum and dad before their
   // siblings), A-Z; then everyone else by balance, high to low.
-  // Your own view: your kids first, then the other parents, then anyone
-  // you've added, each A-Z, so a big balance never pushes a kid back.
+  // Your own view: the other parents first, then your kids, then anyone
+  // you've added, each A-Z, so a big balance never reorders them.
   const isParentTile = (p: Profile) => !!(p as Profile & { isParent?: boolean }).isParent
   const byName = (a: Profile, b: Profile) => (a.name || a.username || "").localeCompare(b.name || b.username || "")
   const rank = (p: Profile) =>
-    familyParentIds.has(p.id) ? 1 : (connectedAccounts || []).some((c) => c?.id === p.id) ? 0 : 2
+    familyParentIds.has(p.id) ? 0 : (connectedAccounts || []).some((c) => c?.id === p.id) ? 1 : 2
   const sortedAccounts = getAccountsToShow().sort((a, b) =>
     viewingAsKid
       ? Number(isParentTile(b)) - Number(isParentTile(a)) ||
