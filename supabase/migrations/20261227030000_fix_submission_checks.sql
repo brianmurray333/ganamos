@@ -43,10 +43,13 @@ BEGIN
     RETURN json_build_object('success', false, 'error', 'Job ID is required');
   END IF;
 
-  SELECT id, user_id, group_id, assigned_to INTO v_post
-  FROM posts WHERE id = p_job_id AND deleted_at IS NULL;
+  SELECT id, user_id, group_id, assigned_to, deleted_at INTO v_post
+  FROM posts WHERE id = p_job_id;
   IF NOT FOUND THEN
     RETURN json_build_object('success', false, 'error', 'Job not found');
+  END IF;
+  IF v_post.deleted_at IS NOT NULL THEN
+    RETURN json_build_object('success', false, 'error', 'Job is no longer available', 'reason', 'already_claimed');
   END IF;
 
   v_public := v_post.group_id IS NULL AND v_post.assigned_to IS NULL
