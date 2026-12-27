@@ -323,16 +323,25 @@ actor APIClient {
         }
     }
 
+    /// Your own profile, or a linked (child) account's: private columns
+    /// (email, balance) are readable only through get_my_profiles.
     func profile(accessToken: String, userID: UUID) async throws -> UserProfile {
+        guard let profile = try await myProfiles(accessToken: accessToken, ids: [userID]).first(where: { $0.id == userID }) else {
+            throw APIError.server("Profile not found.")
+        }
+        return profile
+    }
+
+    /// Full profile rows the signed-in user may see: their own and their
+    /// linked (child) accounts'. Ids they can't see are left out.
+    private func myProfiles(accessToken: String, ids: [UUID]) async throws -> [UserProfile] {
         guard let baseURL = configuration.supabaseURL else { throw APIError.notConfigured }
-        var components = URLComponents(url: baseURL.appending(path: "rest/v1/profiles"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "select", value: "id,email,name,username,avatar_url,balance,fixed_issues_count"),
-            URLQueryItem(name: "id", value: "eq.\(userID.uuidString.lowercased())")
-        ]
-        var request = authorizedRequest(url: components.url!, accessToken: accessToken)
-        request.setValue("application/vnd.pgrst.object+json", forHTTPHeaderField: "Accept")
-        return try await decode(request, as: UserProfile.self)
+        if ids.isEmpty { return [] }
+        var request = authorizedRequest(url: baseURL.appending(path: "rest/v1/rpc/get_my_profiles"), accessToken: accessToken)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["p_ids": ids.map { $0.uuidString.lowercased() }])
+        return try await decode(request, as: [UserProfile].self)
     }
 
     func updateProfile(name: String, username: String, avatarURL: String? = nil, accessToken: String, userID: UUID) async throws {
@@ -538,7 +547,7 @@ actor APIClient {
         var seen = Set<UUID>()
         return try await ProfileOverview(
             postsCount: postCount,
-            familyMembers: members.filter { seen.insert($0.id).inserted }.sorted { $0.balance > $1.balance },
+            familyMembers: members.filter { seen.insert($0.id).inserted }.sorted { ($0.balance ?? 0) > ($1.balance ?? 0) },
             pet: pet
         )
     }
@@ -564,7 +573,7 @@ actor APIClient {
         let childAccounts = try await children.map { FamilyAccount(member: $0, kind: .child) }
         let quickContacts = try await contacts.map { FamilyAccount(member: $0, kind: .quickContact) }
         var seen = Set<UUID>()
-        return (childAccounts + quickContacts).filter { seen.insert($0.id).inserted }.sorted { $0.member.balance > $1.member.balance }
+        return (childAccounts + quickContacts).filter { seen.insert($0.id).inserted }.sorted { ($0.member.balance ?? 0) > ($1.member.balance ?? 0) }
     }
 
     func searchProfiles(query: String, accessToken: String, excluding userID: UUID) async throws -> [FamilyMember] {
@@ -572,7 +581,7 @@ actor APIClient {
         let clean = query.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "@"))
         var components = URLComponents(url: baseURL.appending(path: "rest/v1/profiles"), resolvingAgainstBaseURL: false)!
         components.queryItems = [
-            URLQueryItem(name: "select", value: "id,name,username,avatar_url,balance"),
+            URLQueryItem(name: "select", value: "id,name,username,avatar_url"),
             URLQueryItem(name: "or", value: "(username.ilike.*\(clean)*,name.ilike.*\(clean)*)"),
             URLQueryItem(name: "id", value: "neq.\(userID.uuidString.lowercased())"),
             URLQueryItem(name: "limit", value: "8"),
@@ -630,18 +639,22 @@ actor APIClient {
         guard let baseURL = configuration.supabaseURL else { throw APIError.notConfigured }
         var components = URLComponents(url: baseURL.appending(path: "rest/v1/connected_accounts"), resolvingAgainstBaseURL: false)!
         components.queryItems = [
-            URLQueryItem(name: "select", value: "profile:connected_user_id(id,name,username,avatar_url,balance)"),
+            URLQueryItem(name: "select", value: "connected_user_id"),
             URLQueryItem(name: "primary_user_id", value: "eq.\(userID.uuidString.lowercased())")
         ]
-        struct Row: Decodable { let profile: FamilyMember? }
-        return try await decode(authorizedRequest(url: components.url!, accessToken: accessToken), as: [Row].self).compactMap(\.profile)
+        struct Row: Decodable { let connected_user_id: UUID }
+        let ids = try await decode(authorizedRequest(url: components.url!, accessToken: accessToken), as: [Row].self).map(\.connected_user_id)
+        // A child's balance is readable only through get_my_profiles
+        return try await myProfiles(accessToken: accessToken, ids: ids)
+            .filter { $0.id != userID }
+            .map { FamilyMember(id: $0.id, name: $0.name, username: $0.username, avatarURL: $0.avatarURL, balance: $0.balance) }
     }
 
     private func familyMembers(accessToken: String, userID: UUID) async throws -> [FamilyMember] {
         guard let baseURL = configuration.supabaseURL else { throw APIError.notConfigured }
         var components = URLComponents(url: baseURL.appending(path: "rest/v1/family_members"), resolvingAgainstBaseURL: false)!
         components.queryItems = [
-            URLQueryItem(name: "select", value: "profile:member_id(id,name,username,avatar_url,balance)"),
+            URLQueryItem(name: "select", value: "profile:member_id(id,name,username,avatar_url)"),
             URLQueryItem(name: "user_id", value: "eq.\(userID.uuidString.lowercased())")
         ]
         struct Row: Decodable { let profile: FamilyMember? }

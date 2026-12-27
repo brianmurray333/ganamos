@@ -596,7 +596,7 @@ struct FamilyAccountsView: View {
                                             .font(.caption).foregroundStyle(GanamosColor.mutedText)
                                     }
                                     Spacer()
-                                    SatsBadge(amount: account.member.balance)
+                                    if let balance = account.member.balance { SatsBadge(amount: balance) }
                                 }
                             }.foregroundStyle(.white)
                         }
@@ -645,7 +645,7 @@ struct FamilyMemberView: View {
                         .frame(width: 100, height: 100).clipShape(Circle())
                         Text(account.displayName).font(.title2.bold())
                         if let username = member.username { Text("@\(username)").foregroundStyle(GanamosColor.mutedText) }
-                        SatsBadge(amount: member.balance)
+                        if let balance = member.balance { SatsBadge(amount: balance) }
                     }.frame(maxWidth: .infinity)
                 }
                 Button {

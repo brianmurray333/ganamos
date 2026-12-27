@@ -12,7 +12,8 @@
  *    stranger doesn't get the parent's
  *  - anon can't write profiles; a signed-in user creates and edits only the
  *    columns the app writes
- *  - kid rows: same with or without the kid-visibility policy
+ *  - kid rows: private columns closed to everyone but the parent; public
+ *    columns only to those the kid-visibility policy allows
  *
  * Run: npm run test:integration
  */
@@ -194,10 +195,11 @@ describe('profile column privileges', () => {
     await expectRefused(stranger, 'id, email, balance', kid.id)
     await expectRefused(getAnonClient(), 'id, email, balance', kid.id)
 
-    // Public columns: hidden from strangers only when the kid policy is installed
+    // Public columns: hidden from strangers (20261226030000_kid_profile_visibility)
+    expect(await kidPolicyInstalled()).toBe(true)
     const { data: pub, error } = await stranger.from('profiles').select('id, name').eq('id', kid.id)
     expect(error).toBeNull()
-    expect(pub).toEqual((await kidPolicyInstalled()) ? [] : [{ id: kid.id, name: 'Kid Example' }])
+    expect(pub).toEqual([])
 
     // The parent sees the kid either way: public columns from the table, the rest from get_my_profiles
     const parentDb = getAuthenticatedClient(parent.id)
