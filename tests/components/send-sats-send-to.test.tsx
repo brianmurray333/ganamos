@@ -156,3 +156,45 @@ it('Continue stays for a username typed in full', async () => {
   expect(screen.queryByPlaceholderText('Lightning invoice or @username')).toBeNull()
   expect(screen.getByText('@samsome')).toBeInTheDocument()
 })
+
+it('Enter never picks a result left over from an earlier query', async () => {
+  db.searchResults = [{ id: 'u1', name: 'Sam Someone', username: 'samsome', avatar_url: null }]
+  render(<SendSatsFlow variant="sheet" onClose={vi.fn()} onSent={vi.fn()} />)
+  await settle()
+  fireEvent.click(screen.getByLabelText('Choose who to send to'))
+  await search('sam')
+  // Replace the query and press Enter before the new search has run
+  const box = screen.getByPlaceholderText('Lightning invoice or @username')
+  fireEvent.change(box, { target: { value: 'pat' } })
+  fireEvent.keyDown(box, { key: 'Enter' })
+  await settle()
+  // Still choosing: nobody was picked
+  expect(screen.getByPlaceholderText('Lightning invoice or @username')).toBeInTheDocument()
+})
+
+it('co-parents load again if the dialog closed before the first lookup finished', async () => {
+  let release: (v: any) => void = () => {}
+  let first = true
+  global.fetch = vi.fn((url: any) => {
+    if (String(url).includes('/api/family') && first) {
+      first = false
+      // Never answers before the dialog closes
+      return new Promise((r) => { release = r })
+    }
+    return Promise.resolve({
+      ok: true,
+      json: async () => (String(url).includes('/api/family') ? { family: { members: roles } } : { success: true, price: 50000 }),
+    })
+  }) as any
+  render(<SendSatsFlow variant="sheet" onClose={vi.fn()} onSent={vi.fn()} />)
+  await settle()
+  fireEvent.click(screen.getByLabelText('Choose who to send to'))
+  await settle()
+  fireEvent.click(screen.getAllByLabelText('Close').at(-1)!)
+  await settle()
+  release({ ok: true, json: async () => ({ family: { members: roles } }) })
+  await settle()
+  fireEvent.click(screen.getByLabelText('Choose who to send to'))
+  await settle()
+  expect(quickRow()).toEqual(['Send to Kid One', 'Send to Pat Parent'])
+})
