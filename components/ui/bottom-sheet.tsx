@@ -15,6 +15,16 @@
  * viewport instead: its bottom sits on top of the keyboard and its max height
  * is a share of what's still visible.
  *
+ * The sheet moving up doesn't move a focused field with it: iOS decided the
+ * field was visible at focus time, before the keyboard animated in, so a
+ * field low in the sheet ended up under the keyboard's accessory bar. When a
+ * text field gains focus, once the keyboard has settled (the visual viewport
+ * stops resizing, or ~350ms if it never fires) the field is centered in its
+ * scroll container inside the sheet (only that container scrolls, never the
+ * page). It's redone if the keyboard changes height while the field still
+ * has focus. If part of the scroll body is still behind the keyboard, it gets
+ * that much bottom padding so it can scroll far enough (see revealField).
+ *
  * Only the handle/header area starts a drag; the scrolling body (and anything
  * in it, e.g. a map) never moves the sheet. Pass `dismissible={false}` to
  * block every dismiss path (X, drag, Escape, outside tap) while something
@@ -32,6 +42,62 @@ export const BottomSheetTitle = DialogPrimitive.Title
 export const BottomSheetDescription = DialogPrimitive.Description
 
 const DISMISS_DISTANCE = 90 // px dragged down to close
+const KEYBOARD_SETTLE_MS = 350 // iOS keyboard slide-in is ~250-300ms
+
+/** Inputs that bring up the on-screen keyboard */
+export function isTextEntry(el: EventTarget | null): el is HTMLElement {
+  if (!(el instanceof HTMLElement)) return false
+  if (el.isContentEditable || el instanceof HTMLTextAreaElement) return true
+  if (!(el instanceof HTMLInputElement)) return false
+  return !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes(el.type)
+}
+
+const PAD_ATTR = "data-sheet-kb-pad" // the scroll body's own inline padding-bottom, while we add to it
+const BASE_ATTR = "data-sheet-kb-base" // its computed padding-bottom before that
+
+/**
+ * Centers `field` in the visible part of its scroll container inside
+ * `boundary`, like scrollIntoView({ block: "center" }) but without ever
+ * scrolling the page. "Visible" stops at the top of the keyboard (the visual
+ * viewport): normally the sheet already rests on the keyboard, but if part of
+ * the container is still behind it, the container gets that much extra
+ * bottom padding so it can scroll far enough (undone by restoreKeyboardPadding).
+ */
+export function revealField(field: HTMLElement, boundary: HTMLElement, behavior: ScrollBehavior = "smooth") {
+  let scroller: HTMLElement | null = field.parentElement
+  while (scroller && scroller !== boundary) {
+    const { overflowY } = getComputedStyle(scroller)
+    if (overflowY === "auto" || overflowY === "scroll") break
+    scroller = scroller.parentElement
+  }
+  if (!scroller || scroller === boundary) return
+  const vv = window.visualViewport
+  const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight
+  const box = scroller.getBoundingClientRect()
+  const covered = Math.max(0, Math.round(box.bottom - visibleBottom))
+  if (covered > 0) {
+    if (!scroller.hasAttribute(PAD_ATTR)) {
+      scroller.setAttribute(PAD_ATTR, scroller.style.paddingBottom)
+      scroller.setAttribute(BASE_ATTR, getComputedStyle(scroller).paddingBottom || "0px")
+    }
+    scroller.style.paddingBottom = `calc(${scroller.getAttribute(BASE_ATTR) || "0px"} + ${covered}px)`
+  }
+  const viewTop = Math.max(box.top, vv ? vv.offsetTop : 0)
+  const viewBottom = Math.min(box.bottom, visibleBottom)
+  const rect = field.getBoundingClientRect()
+  const delta = rect.top + rect.height / 2 - (viewTop + viewBottom) / 2
+  if (Math.abs(delta) < 4) return
+  scroller.scrollTo({ top: scroller.scrollTop + delta, behavior })
+}
+
+/** Puts back the scroll bodies' own bottom padding once the keyboard is gone */
+export function restoreKeyboardPadding(boundary: HTMLElement) {
+  boundary.querySelectorAll<HTMLElement>(`[${PAD_ATTR}]`).forEach((el) => {
+    el.style.paddingBottom = el.getAttribute(PAD_ATTR) || ""
+    el.removeAttribute(PAD_ATTR)
+    el.removeAttribute(BASE_ATTR)
+  })
+}
 
 type ContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   /** Fixed area above the scrolling body (title etc.); also the drag area */
@@ -108,6 +174,42 @@ export const BottomSheetContent = React.forwardRef<React.ElementRef<typeof Dialo
         vv.removeEventListener("resize", schedule)
         vv.removeEventListener("scroll", schedule)
         if (raf) cancelAnimationFrame(raf)
+      }
+    }, [])
+
+    // Keep a focused text field visible above the keyboard (see the top)
+    React.useEffect(() => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const reveal = () => {
+        clearTimeout(timer)
+        // Wait until the keyboard (and the sheet riding on it) stops moving
+        timer = setTimeout(() => {
+          const el = innerRef.current
+          const field = document.activeElement
+          if (!el || !isTextEntry(field) || !el.contains(field)) return
+          revealField(field, el)
+        }, KEYBOARD_SETTLE_MS)
+      }
+      const onFocusIn = (e: FocusEvent) => {
+        if (isTextEntry(e.target) && innerRef.current?.contains(e.target as Node)) reveal()
+      }
+      const onFocusOut = (e: FocusEvent) => {
+        const el = innerRef.current
+        if (!el || (isTextEntry(e.relatedTarget) && el.contains(e.relatedTarget as Node))) return
+        clearTimeout(timer)
+        restoreKeyboardPadding(el)
+      }
+      const onResize = () => {
+        if (isTextEntry(document.activeElement) && innerRef.current?.contains(document.activeElement)) reveal()
+      }
+      document.addEventListener("focusin", onFocusIn)
+      document.addEventListener("focusout", onFocusOut)
+      window.visualViewport?.addEventListener("resize", onResize)
+      return () => {
+        clearTimeout(timer)
+        document.removeEventListener("focusin", onFocusIn)
+        document.removeEventListener("focusout", onFocusOut)
+        window.visualViewport?.removeEventListener("resize", onResize)
       }
     }, [])
 
