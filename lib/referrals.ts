@@ -115,7 +115,7 @@ export type ReferralRewardResult = {
 
 /**
  * A shipped card order whose reward amount wasn't set when it was created (no
- * usable BTC/USD rate then) gets $5 in sats at the rate now, before the
+ * usable BTC/USD rate then) gets $3 in sats (REFERRAL_REWARD_USD_CENTS) at the rate now, before the
  * reward is decided. Returns false when it still has no amount (no usable
  * rate now either): the caller leaves the reward undecided, and the sweep
  * tries again. Only fills an empty amount; never changes one.

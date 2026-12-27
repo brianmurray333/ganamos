@@ -22,17 +22,34 @@ import {
 import {
   PET_LIST_PRICE_USD_CENTS,
   BITCOIN_PRICE_USD_CENTS,
+  BITCOIN_DISCOUNT_USD_CENTS,
+  REFERRAL_DISCOUNT_USD_CENTS,
+  REFERRAL_REWARD_USD_CENTS,
   petDevicePriceUsdCents,
+  petCardDevicePriceUsdCents,
   formatUsdCents,
 } from '@/lib/pet-order-constants'
 import { createFakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
 
 describe('the owner prices (US cents)', () => {
-  it('$50 list, $45 in bitcoin, $40 in bitcoin through a friend', () => {
-    expect(PET_LIST_PRICE_USD_CENTS).toBe(5000)
-    expect(BITCOIN_PRICE_USD_CENTS).toBe(4500)
-    expect(petDevicePriceUsdCents(false)).toBe(4500)
-    expect(petDevicePriceUsdCents(true)).toBe(4000)
+  it('$33 list, $30 in bitcoin, $27 in bitcoin through a friend', () => {
+    expect(PET_LIST_PRICE_USD_CENTS).toBe(3300)
+    expect(BITCOIN_DISCOUNT_USD_CENTS).toBe(300)
+    expect(BITCOIN_PRICE_USD_CENTS).toBe(3000)
+    expect(petDevicePriceUsdCents(false)).toBe(3000)
+    expect(petDevicePriceUsdCents(true)).toBe(2700)
+  })
+
+  it('by card: $33, or $30 through a friend', () => {
+    expect(petCardDevicePriceUsdCents(false)).toBe(3300)
+    expect(petCardDevicePriceUsdCents(true)).toBe(3000)
+  })
+
+  it("a friend's link: $3 off for the buyer, $3 in sats for the referrer", () => {
+    expect(REFERRAL_DISCOUNT_USD_CENTS).toBe(300)
+    expect(REFERRAL_REWARD_USD_CENTS).toBe(300)
+    expect(formatUsdCents(REFERRAL_DISCOUNT_USD_CENTS)).toBe('$3')
+    expect(formatUsdCents(REFERRAL_REWARD_USD_CENTS)).toBe('$3')
   })
 
   it('shipping: $6 in the US, $11 to Alaska and Hawaii, none abroad', () => {
@@ -122,17 +139,18 @@ describe('usdCentsToRoundSats (what a bitcoin order is charged)', () => {
 describe('pricePetOrder', () => {
   it.each([
     // [rate, referred, state, device sats, shipping sats, reward, friend discount sats]
-    [100_000, false, 'TX', 45_000, 6_000, null, 0],
-    [100_000, true, 'TX', 40_000, 6_000, 5_000, 5_000],
-    [97_250, false, 'TX', 46_000, 6_000, null, 0],
-    [97_250, true, 'TX', 41_000, 6_000, 5_141, 5_000], // reward exact ($5), not rounded
-    [50_000, true, 'AK', 80_000, 22_000, 10_000, 10_000],
-    [250_000, false, 'HI', 18_000, 4_000, null, 0],
-    [97_123.456, true, 'CA', 41_000, 6_000, 5_148, 5_000], // rate rounded to $97,123.46
+    [100_000, false, 'TX', 30_000, 6_000, null, 0],
+    [100_000, true, 'TX', 27_000, 6_000, 3_000, 3_000],
+    [97_250, false, 'TX', 31_000, 6_000, null, 0], // 30,848
+    [97_250, true, 'TX', 28_000, 6_000, 3_085, 3_000], // 27,763; reward exact ($3), not rounded
+    [50_000, true, 'AK', 54_000, 22_000, 6_000, 6_000],
+    [250_000, false, 'HI', 12_000, 4_000, null, 0],
+    [97_123.456, true, 'CA', 28_000, 6_000, 3_089, 3_000], // rate rounded to $97,123.46
+    [490_000, true, 'TX', 6_000, 1_000, 612, 0], // 5,510 and 6,122 both round to 6,000
   ])('at $%d (referred: %s, %s)', (rate, referred, state, deviceSats, shipSats, reward, discountSats) => {
     const p = pricePetOrder({ referred, state, btcUsdRate: rate })!
     expect(p).not.toBeNull()
-    expect(p.devicePriceUsdCents).toBe(referred ? 4000 : 4500)
+    expect(p.devicePriceUsdCents).toBe(referred ? 2700 : 3000)
     expect(p.shippingUsdCents).toBe(state === 'AK' || state === 'HI' ? 1100 : 600)
     expect(p.totalUsdCents).toBe(p.devicePriceUsdCents + p.shippingUsdCents)
     expect(p.devicePriceSats).toBe(deviceSats)
@@ -166,8 +184,10 @@ describe('pricePetOrder', () => {
     expect(shippingRoundSats(600, undefined)).toBeNull()
   })
 
-  it('the $5 reward is inside the payout\'s sane range across the whole rate range', () => {
-    for (const rate of [MIN_ORDER_BTC_USD_RATE, 60_000, 150_000, MAX_ORDER_BTC_USD_RATE]) {
+  it('the $3 reward is inside the payout\'s sane range across the whole rate range', () => {
+    expect(MIN_REFERRAL_REWARD_SATS).toBe(500)
+    expect(MAX_REFERRAL_REWARD_SATS).toBe(50_000)
+    for (const rate of [MIN_ORDER_BTC_USD_RATE, 60_000, 150_000, 300_000, 490_000, MAX_ORDER_BTC_USD_RATE]) {
       const r = pricePetOrder({ referred: true, state: 'TX', btcUsdRate: rate })!.referralRewardSats!
       expect(r).toBeGreaterThanOrEqual(MIN_REFERRAL_REWARD_SATS)
       expect(r).toBeLessThanOrEqual(MAX_REFERRAL_REWARD_SATS)

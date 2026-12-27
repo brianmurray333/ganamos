@@ -377,18 +377,18 @@ describe('createPetOrder', () => {
     const row = fake.tables.pet_orders[0]
     expect(row.is_preorder).toBe(false)
     expect(row.price_usd_cents).toBe(petDevicePriceUsdCents(false))
-    expect(row.price_usd_cents).toBe(4500)
+    expect(row.price_usd_cents).toBe(3000)
     expect(row.shipping_usd_cents).toBe(600)
     expect(row.bitcoin_price_usd).toBe(80000)
-    // $45 and $6 at $80,000 are 56,250 and 7,500 sats: charged in round
+    // $30 and $6 at $80,000 are 37,500 and 7,500 sats: charged in round
     // thousands (x,500 rounds up), as the store shows them
-    expect(row.device_price_sats).toBe(56000)
+    expect(row.device_price_sats).toBe(38000)
     expect(row.shipping_price_sats).toBe(8000)
-    expect(row.total_price_sats).toBe(64000)
+    expect(row.total_price_sats).toBe(46000)
     // What the store displays for this rate is what the invoice charges
     expect(row.device_price_sats).toBe(petBitcoinPriceSats(false, 80000))
     expect(row.shipping_price_sats).toBe(shippingRoundSats(600, 80000))
-    expect(row).toMatchObject({ device_price_usd: 45, shipping_price_usd: 6, total_price_usd: 51 })
+    expect(row).toMatchObject({ device_price_usd: 30, shipping_price_usd: 6, total_price_usd: 36 })
     expect(row.referrer_id).toBeNull()
     expect(row.referral_discount_sats).toBe(0)
     expect(result.discountSats).toBe(0)
@@ -421,7 +421,7 @@ describe('createPetOrder', () => {
 
   it('Alaska and Hawaii: $11 shipping, in sats at the same rate', async () => {
     await createPetOrder({ ...validShipping, state: 'HI', postalCode: '96813' })
-    expect(fake.tables.pet_orders[0]).toMatchObject({ shipping_usd_cents: 1100, shipping_price_sats: 14000, total_price_sats: 56000 + 14000 })
+    expect(fake.tables.pet_orders[0]).toMatchObject({ shipping_usd_cents: 1100, shipping_price_sats: 14000, total_price_sats: 38000 + 14000 })
   })
 
   it('calculateShippingCost quotes dollars', async () => {

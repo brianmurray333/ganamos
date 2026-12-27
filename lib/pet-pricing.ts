@@ -10,7 +10,7 @@
  * The bitcoin price is charged in round sats: the device and the shipping
  * are each rounded to the nearest 1,000 sats (half up; shipping at least
  * 1,000), so the number on the page is the number on the invoice. The
- * referrer's reward is not rounded: it is exactly $5 at the rate.
+ * referrer's reward is not rounded: it is exactly $3 at the rate.
  *
  * No rate, no order: a missing, stale or implausible rate refuses the order.
  * There is no fallback price.
@@ -31,17 +31,21 @@ const SATS_PER_BTC = 100_000_000
 /**
  * A rate outside this range is treated as bad data and no order is priced.
  * Tighter than the chores fallback range (lib/inbound/chores.ts): here a bad
- * rate sets what a buyer pays. The bounds match the SQL payout's sane range
- * for the $5 referral reward (1,000 to 50,000 sats, 20261225040000_usd_pricing.sql):
- * $5 is 50,000 sats at $10,000 and 1,000 sats at $500,000.
+ * rate sets what a buyer pays. Every reward priced in this range fits the
+ * SQL payout's range (MIN/MAX_REFERRAL_REWARD_SATS): the $3 reward is 30,000
+ * sats at $10,000 and 600 sats at $500,000.
  */
 export const MIN_ORDER_BTC_USD_RATE = 10_000
 export const MAX_ORDER_BTC_USD_RATE = 500_000
 /** The cron refreshes every 30 minutes; a rate older than this refuses the order */
 export const MAX_ORDER_RATE_AGE_MS = 2 * 60 * 60 * 1000
 
-/** Same range the SQL payout accepts for a stored referral reward */
-export const MIN_REFERRAL_REWARD_SATS = 1_000
+/**
+ * Same range the SQL payout accepts for a stored referral reward
+ * (20261227020000_referral_reward_min.sql). The max stays at 50,000 so
+ * orders that were promised the old $5 reward still pay.
+ */
+export const MIN_REFERRAL_REWARD_SATS = 500
 export const MAX_REFERRAL_REWARD_SATS = 50_000
 
 export const PRICE_UNAVAILABLE_ERROR =
@@ -119,7 +123,7 @@ export interface PetOrderPrice {
   totalSats: number
   /** The friend discount in sats: the regular round sats price less the friend one (0 when not referred) */
   referralDiscountSats: number
-  /** The referrer's reward in sats ($5 at this rate); null when not referred */
+  /** The referrer's reward in sats ($3 at this rate); null when not referred */
   referralRewardSats: number | null
 }
 
@@ -160,7 +164,7 @@ export interface PetCardOrderPrice {
   /** The rate used for the reward, rounded to cents; null when no usable rate */
   btcUsdRate: number | null
   /**
-   * The referrer's reward in sats ($5 at this rate); null when not referred,
+   * The referrer's reward in sats ($3 at this rate); null when not referred,
    * or when there is no usable rate (it is then set at the rate when the
    * order ships: lib/referrals.ts)
    */
