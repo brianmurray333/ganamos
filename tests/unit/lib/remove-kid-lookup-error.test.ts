@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const cancel = vi.hoisted(() => ({ fn: vi.fn(async () => ({ ok: true })) }))
+const cancel = vi.hoisted(() => ({ fn: vi.fn(async (..._args: any[]) => ({ ok: true })) }))
 vi.mock('@/lib/post-cancel', () => ({ cancelPostAndRefund: (...a: any[]) => cancel.fn(...a) }))
 
 import { removeKidAccount, previewKidRemoval } from '@/lib/remove-kid'
