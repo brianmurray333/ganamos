@@ -18,10 +18,10 @@ export const SITE_GAMES: readonly SiteGame[] = [
   { id: "flappy", name: "Flappy Pet", unit: "WALLS", playable: true },
   { id: "satcatcher", name: "Sat Catcher", unit: "SATS", playable: true },
   { id: "pickleball", name: "Pickleball", unit: "RALLY", playable: true },
-  // Units to be matched to the firmware's scoring: Pong counts returns
-  // (paddle hits), Sat Fighter rounds won.
+  // Pong counts returns (paddle hits); Sat Fighter scores points (firmware
+  // 0.1.30 on; its old win-streak scores were archived)
   { id: "pong", name: "Pong", unit: "HITS", playable: false },
-  { id: "satfighter", name: "Sat Fighter", unit: "WINS", playable: false },
+  { id: "satfighter", name: "Sat Fighter", unit: "POINTS", playable: false },
 ]
 
 /** The released games, in site order */
