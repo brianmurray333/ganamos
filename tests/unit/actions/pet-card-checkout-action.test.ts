@@ -256,6 +256,23 @@ describe('checkPetCardPayment', () => {
     expect(fake.tables.pet_orders[0].payment_status).toBe('paid')
   })
 
+  it('a complete but unpaid session (a bank payment clearing) is reported as processing, so the page stops checking', async () => {
+    const row = await placeOrder()
+    h.stripe.checkout.sessions.retrieve.mockResolvedValue({
+      id: row.stripe_checkout_session_id, client_reference_id: row.id, metadata: { order_id: row.id }, mode: 'payment', status: 'complete',
+      payment_status: 'unpaid', currency: 'usd', amount_total: row.price_usd_cents + row.shipping_usd_cents, total_details: { amount_tax: 0 }, payment_intent: 'pi_1',
+    })
+    expect(await checkPetCardPayment(row.order_number, row.access_token)).toEqual({ success: true, paid: false, processing: true })
+    expect(fake.tables.pet_orders[0]).toMatchObject({ payment_status: 'processing', stripe_payment_intent_id: 'pi_1' })
+    // Once recorded, answered from the database (no Stripe call)
+    h.stripe.checkout.sessions.retrieve.mockClear()
+    expect(await checkPetCardPayment(row.order_number, row.access_token)).toEqual({ success: true, paid: false, processing: true })
+    expect(h.stripe.checkout.sessions.retrieve).not.toHaveBeenCalled()
+    // Failed: a final unpaid state
+    fake.tables.pet_orders[0].payment_status = 'failed'
+    expect(await checkPetCardPayment(row.order_number, row.access_token)).toEqual({ success: true, paid: false, expired: true })
+  })
+
   it('an open session stays pending; a Lightning order is not found here', async () => {
     const row = await placeOrder()
     h.stripe.checkout.sessions.retrieve.mockResolvedValue({ id: row.stripe_checkout_session_id, client_reference_id: row.id, status: 'open', payment_status: 'unpaid' })

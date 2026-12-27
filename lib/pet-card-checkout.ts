@@ -16,11 +16,13 @@
  * the cron and the order page can only record each change once.
  */
 import type Stripe from "stripe"
+import { Resend } from "resend"
 import { sendEmail } from "@/lib/email"
 import { escapeHtml, renderEmail } from "@/lib/email-layout"
-import { formatUsdCents } from "@/lib/pet-order-constants"
+import { SUPPORT_EMAIL, formatUsdCents } from "@/lib/pet-order-constants"
 import {
   PET_ORDER_COLUMNS,
+  PET_SITE_URL,
   markPetOrderPaid,
   orderPageUrl,
   orderPaymentMethod,
@@ -57,12 +59,15 @@ export interface CardCheckoutInput {
 }
 
 /**
- * The Checkout Session for a card order. Card only (Apple Pay and Google Pay
- * ride on card), so every payment is confirmed when it completes; no delayed
- * bank debits. Link is hidden: it offers its own bank and pay-later options
- * (which settle later) that the card filter alone does not remove. Our own form collected and checked the shipping address, so
- * Stripe doesn't collect another. Metadata carries the order id and number
- * only (no buyer details).
+ * The Checkout Session for a card order. Card only (Apple Pay, Google Pay
+ * and Link ride on card). Stripe treats allowed_payment_method_types as a
+ * filter on what it would offer, and still shows Link with it, including
+ * Link's bank option ("Instant bank payments"). A bank payment completes the
+ * session unpaid and clears days later: the order waits as 'processing' and
+ * is never shippable until Stripe says it is paid (handleStripeEvent). Our
+ * own form collected and checked the shipping address, so Stripe doesn't
+ * collect another. Metadata carries the order id and number only (no buyer
+ * details).
  */
 /** Product picture on Stripe's checkout page (a public, absolute URL) */
 export const PET_CHECKOUT_IMAGE_URL = "https://www.ganamos.earth/satoshi-pet/v2/case-spin.png"
@@ -82,7 +87,6 @@ export function buildCheckoutSessionParams(input: CardCheckoutInput): Stripe.Che
   return {
     mode: "payment",
     allowed_payment_method_types: ["card"],
-    wallet_options: { link: { display: "never" } },
     line_items: [
       {
         quantity: 1,
@@ -128,6 +132,10 @@ export function buildCheckoutSessionParams(input: CardCheckoutInput): Stripe.Che
 
 export type CardSessionResult =
   | { status: "paid"; order: PetOrderRow; newlyPaid: boolean }
+  /** Complete but unpaid: a bank payment is clearing. Never shippable until it is paid */
+  | { status: "processing"; order: PetOrderRow; newlyProcessing: boolean }
+  /** The bank payment failed: the order is cancelled, never shippable */
+  | { status: "failed"; order: PetOrderRow; newlyFailed: boolean }
   | { status: "pending"; order: PetOrderRow }
   | { status: "expired"; order: PetOrderRow }
   /** Not for one of our card orders, or it failed a check: nothing recorded (an ALERT is logged) */
@@ -144,43 +152,61 @@ function idOf(v: unknown): string | null {
 const nonNegInt = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0
 
 /**
- * Check a Checkout Session against the order it names and record what it
- * says: paid (once, by markPetOrderPaid), expired, or still open. The session
- * must come from Stripe (a verified webhook event, or retrieved by the
- * server), never from a browser.
+ * The card order a Checkout Session names, checked: the session is the one
+ * stored on a card order, and its metadata (when set) names the same order.
  */
-export async function applyCheckoutSession(supabase: any, session: Stripe.Checkout.Session): Promise<CardSessionResult> {
+async function loadSessionOrder(
+  supabase: any,
+  session: Stripe.Checkout.Session
+): Promise<{ order: PetOrderRow } | { order: null; result: CardSessionResult }> {
   const orderId = session?.client_reference_id
   if (typeof orderId !== "string" || !UUID_RE.test(orderId)) {
     console.warn(`[stripe] Session ${session?.id} has no order reference: ignored`)
-    return { status: "ignored", reason: "no_order_reference" }
+    return { order: null, result: { status: "ignored", reason: "no_order_reference" } }
   }
   const { data: order, error } = await supabase.from("pet_orders").select(PET_ORDER_COLUMNS).eq("id", orderId).maybeSingle()
-  if (error) return { status: "error", error: "Failed to load order" }
+  if (error) return { order: null, result: { status: "error", error: "Failed to load order" } }
   if (!order) {
     console.error(`[stripe] ALERT: session ${session.id} names an unknown order: nothing recorded`)
-    return { status: "ignored", reason: "no_order" }
+    return { order: null, result: { status: "ignored", reason: "no_order" } }
   }
   if (orderPaymentMethod(order) !== "card" || order.stripe_checkout_session_id !== session.id) {
     console.error(`[stripe] ALERT: session ${session.id} doesn't match order ${order.order_number}: nothing recorded`)
-    return { status: "ignored", reason: "session_mismatch" }
+    return { order: null, result: { status: "ignored", reason: "session_mismatch" } }
   }
   const metaOrderId = session.metadata?.order_id
   if (metaOrderId != null && metaOrderId !== order.id) {
     console.error(`[stripe] ALERT: session ${session.id} metadata names another order: nothing recorded`)
-    return { status: "ignored", reason: "session_mismatch" }
+    return { order: null, result: { status: "ignored", reason: "session_mismatch" } }
   }
+  return { order }
+}
+
+/**
+ * Check a Checkout Session against the order it names and record what it
+ * says: paid (once, by markPetOrderPaid), processing (complete but unpaid: a
+ * bank payment is clearing), expired, or still open. The session must come
+ * from Stripe (a verified webhook event, or retrieved by the server), never
+ * from a browser.
+ */
+export async function applyCheckoutSession(supabase: any, session: Stripe.Checkout.Session): Promise<CardSessionResult> {
+  const loaded = await loadSessionOrder(supabase, session)
+  if (!loaded.order) return loaded.result
+  const order = loaded.order
 
   if (session.status === "expired") return expireCardOrder(supabase, order)
   if (session.status !== "complete") return { status: "pending", order }
 
-  // Complete: every check must pass before anything is recorded
+  // Complete: every check must pass before anything is recorded. 'unpaid'
+  // means a delayed (bank) payment is clearing: the same checks, then it is
+  // recorded as processing, never as paid.
+  const clearing = session.payment_status === "unpaid"
   const total = session.amount_total
   const tax = session.total_details?.amount_tax ?? 0
   const expected = orderTotalUsdCents(order)
   const problems: string[] = []
   if (session.mode !== "payment") problems.push(`mode ${session.mode}`)
-  if (session.payment_status !== "paid") problems.push(`payment_status ${session.payment_status}`)
+  if (session.payment_status !== "paid" && !clearing) problems.push(`payment_status ${session.payment_status}`)
   if (String(session.currency).toLowerCase() !== "usd") problems.push(`currency ${session.currency}`)
   if (!nonNegInt(total) || !nonNegInt(tax) || tax > total) problems.push("amounts")
   if (expected === null) problems.push("order has no USD total")
@@ -188,10 +214,11 @@ export async function applyCheckoutSession(supabase: any, session: Stripe.Checko
     problems.push(`paid ${(total as number) - tax} for an order of ${expected}`)
   }
   if (problems.length) {
-    // An unpaid complete session can't happen with card-only checkout; anything else is an ALERT
     console.error(`[stripe] ALERT: session ${session.id} for ${order.order_number} failed checks (${problems.join(", ")}): nothing recorded`)
     return { status: "ignored", reason: "checks_failed" }
   }
+
+  if (clearing) return markCardOrderProcessing(supabase, order, idOf(session.payment_intent))
 
   // A refund recorded before this payment (the refund event came first): the
   // order is cancelled before the payment is recorded, so the payment is kept
@@ -214,11 +241,111 @@ export async function applyCheckoutSession(supabase: any, session: Stripe.Checko
   return { status: "error", error: "Unexpected payment result" }
 }
 
+/**
+ * pending → processing: the session completed with a bank payment that is
+ * still clearing. Stores the PaymentIntent (so a refund or dispute finds the
+ * order) and emails the buyer once (only the request whose UPDATE moved the
+ * row). Never from paid or failed, so a late or replayed completed event
+ * can't undo either. The order stays unshippable: shipPetOrder needs 'paid'.
+ */
+async function markCardOrderProcessing(supabase: any, order: PetOrderRow, paymentIntentId: string | null): Promise<CardSessionResult> {
+  // Also goes into a filter below, so only a well-formed id
+  if (!paymentIntentId || !/^pi_[A-Za-z0-9_]{1,250}$/.test(paymentIntentId)) {
+    console.error(`[stripe] ALERT: unpaid session for ${order.order_number} has no usable PaymentIntent: nothing recorded`)
+    return { status: "ignored", reason: "checks_failed" }
+  }
+  if (order.stripe_payment_intent_id != null && order.stripe_payment_intent_id !== paymentIntentId) {
+    console.error(`[stripe] ALERT: unpaid session for ${order.order_number} names another PaymentIntent: nothing recorded`)
+    return { status: "ignored", reason: "session_mismatch" }
+  }
+  const { data, error } = await supabase
+    .from("pet_orders")
+    .update({ payment_status: "processing", stripe_payment_intent_id: paymentIntentId })
+    .eq("id", order.id)
+    .eq("payment_method", "card")
+    .eq("stripe_checkout_session_id", order.stripe_checkout_session_id)
+    .in("payment_status", ["pending", "expired"])
+    .or(`stripe_payment_intent_id.is.null,stripe_payment_intent_id.eq.${paymentIntentId}`)
+    .select(PET_ORDER_COLUMNS)
+  if (error) return { status: "error", error: "Failed to record the clearing payment" }
+  const updated: PetOrderRow | undefined = data?.[0]
+  if (!updated) {
+    // Already processing, paid or failed (a retry, or the events came out of order): report what's stored
+    const { data: current, error: readError } = await supabase.from("pet_orders").select(PET_ORDER_COLUMNS).eq("id", order.id).maybeSingle()
+    if (readError || !current) return { status: "error", error: "Failed to load order" }
+    return currentCardSessionResult(current)
+  }
+  // A cancelled order (refunded first, or cancelled by the admin) gets no "we'll ship" email
+  if (updated.order_status !== "cancelled") await sendCardBuyerEmail(updated, "clearing")
+  return { status: "processing", order: updated, newlyProcessing: true }
+}
+
+/** What a card order's stored payment status says, for a change that didn't apply */
+function currentCardSessionResult(order: PetOrderRow): CardSessionResult {
+  switch (order.payment_status) {
+    case "paid":
+      return { status: "paid", order, newlyPaid: false }
+    case "processing":
+      return { status: "processing", order, newlyProcessing: false }
+    case "failed":
+      return { status: "failed", order, newlyFailed: false }
+    case "expired":
+      return { status: "expired", order }
+    default:
+      return { status: "pending", order }
+  }
+}
+
+/**
+ * checkout.session.async_payment_failed: the bank payment didn't go through.
+ * The order becomes failed and cancelled (never shippable) and the buyer is
+ * emailed once, with a link to order again. Only from pending or processing:
+ * a paid order is never touched. Nothing here records money.
+ */
+export async function applyAsyncPaymentFailed(supabase: any, session: Stripe.Checkout.Session): Promise<CardSessionResult> {
+  const loaded = await loadSessionOrder(supabase, session)
+  if (!loaded.order) return loaded.result
+  const order = loaded.order
+  if (session.payment_status === "paid") {
+    console.error(`[stripe] ALERT: failed-payment event for ${order.order_number} has a paid session: nothing recorded`)
+    return { status: "ignored", reason: "checks_failed" }
+  }
+  const pi = idOf(session.payment_intent)
+  if (pi && order.stripe_payment_intent_id != null && order.stripe_payment_intent_id !== pi) {
+    console.error(`[stripe] ALERT: failed-payment event for ${order.order_number} names another PaymentIntent: nothing recorded`)
+    return { status: "ignored", reason: "session_mismatch" }
+  }
+  const { data, error } = await supabase
+    .from("pet_orders")
+    .update({
+      payment_status: "failed",
+      // An order the admin already moved on (shipped needs paid, so only cancelled) keeps its status
+      ...(UNSHIPPED.includes(order.order_status) ? { order_status: "cancelled" } : {}),
+    })
+    .eq("id", order.id)
+    .eq("payment_method", "card")
+    .eq("stripe_checkout_session_id", order.stripe_checkout_session_id)
+    .in("payment_status", ["pending", "processing"])
+    .eq("order_status", order.order_status)
+    .select(PET_ORDER_COLUMNS)
+  if (error) return { status: "error", error: "Failed to record the failed payment" }
+  const updated: PetOrderRow | undefined = data?.[0]
+  if (!updated) {
+    const { data: current, error: readError } = await supabase.from("pet_orders").select(PET_ORDER_COLUMNS).eq("id", order.id).maybeSingle()
+    if (readError || !current) return { status: "error", error: "Failed to load order" }
+    // Changed concurrently while still failable (e.g. the admin changed its status): Stripe retries
+    if (current.payment_status === "pending" || current.payment_status === "processing") {
+      return { status: "error", error: "Order changed while recording the failed payment" }
+    }
+    return currentCardSessionResult(current)
+  }
+  await sendCardBuyerEmail(updated, "failed")
+  return { status: "failed", order: updated, newlyFailed: true }
+}
+
 /** pending → expired for a card order whose session expired unpaid (no email) */
 async function expireCardOrder(supabase: any, order: PetOrderRow): Promise<CardSessionResult> {
-  if (order.payment_status !== "pending") {
-    return order.payment_status === "paid" ? { status: "paid", order, newlyPaid: false } : { status: "expired", order }
-  }
+  if (order.payment_status !== "pending") return currentCardSessionResult(order)
   const { data, error } = await supabase
     .from("pet_orders")
     .update({ payment_status: "expired" })
@@ -446,6 +573,8 @@ export function disputeAllowsShipping(disputeStatus: unknown): boolean {
 
 export const HANDLED_STRIPE_EVENTS = [
   "checkout.session.completed",
+  "checkout.session.async_payment_succeeded",
+  "checkout.session.async_payment_failed",
   "checkout.session.expired",
   "charge.refunded",
   "charge.dispute.created",
@@ -455,9 +584,17 @@ export const HANDLED_STRIPE_EVENTS = [
 /** Apply one verified event. Throws on a failure Stripe should retry. */
 export async function handleStripeEvent(supabase: any, event: Stripe.Event, stripe: Pick<Stripe, "checkout"> | null = null): Promise<string> {
   switch (event.type) {
+    // A bank payment that cleared: its session now says paid, and goes through
+    // the same checks and the same paid path (markPetOrderPaid) as a card payment
     case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded":
     case "checkout.session.expired": {
       const r = await applyCheckoutSession(supabase, event.data.object as Stripe.Checkout.Session)
+      if (r.status === "error") throw new Error(r.error)
+      return r.status === "ignored" ? `ignored:${r.reason}` : r.status
+    }
+    case "checkout.session.async_payment_failed": {
+      const r = await applyAsyncPaymentFailed(supabase, event.data.object as Stripe.Checkout.Session)
       if (r.status === "error") throw new Error(r.error)
       return r.status === "ignored" ? `ignored:${r.reason}` : r.status
     }
@@ -517,14 +654,21 @@ export interface CardReconcileSummary {
   paid: number
   expired: number
   pending: number
+  /** Bank payments still clearing (recorded as processing) */
+  processing: number
   ignored: number
   errors: number
 }
 
+/** How long the cron keeps checking a bank payment that is clearing (they take 3 to 5 business days, sometimes more) */
+const PROCESSING_RECONCILE_DAYS = 21
+
 /**
  * Cron fallback for missed webhooks: pending card orders created between 10
- * minutes and 2 days ago are looked up in Stripe and run through the same
- * checks as the webhook.
+ * minutes and 2 days ago, and processing ones (a bank payment clearing)
+ * created in the last 21 days, are looked up in Stripe and run through the
+ * same checks as the webhook. A cleared bank payment's session says paid; a
+ * failed one is left to its webhook event (the session alone doesn't say).
  */
 export async function reconcilePendingCardOrders(
   supabase: any,
@@ -542,9 +686,18 @@ export async function reconcilePendingCardOrders(
     .order("created_at", { ascending: true })
     .limit(options.limit ?? 50)
   if (error) throw new Error(`Failed to load pending card orders: ${error.message}`)
+  const { data: clearing, error: clearingError } = await supabase
+    .from("pet_orders")
+    .select(PET_ORDER_COLUMNS)
+    .eq("payment_method", "card")
+    .eq("payment_status", "processing")
+    .gte("created_at", new Date(now.getTime() - PROCESSING_RECONCILE_DAYS * 24 * 3600_000).toISOString())
+    .order("created_at", { ascending: true })
+    .limit(options.limit ?? 50)
+  if (clearingError) throw new Error(`Failed to load clearing card orders: ${clearingError.message}`)
 
-  const summary: CardReconcileSummary = { checked: 0, paid: 0, expired: 0, pending: 0, ignored: 0, errors: 0 }
-  for (const order of (orders as PetOrderRow[]) ?? []) {
+  const summary: CardReconcileSummary = { checked: 0, paid: 0, expired: 0, pending: 0, processing: 0, ignored: 0, errors: 0 }
+  for (const order of [...((orders as PetOrderRow[]) ?? []), ...((clearing as PetOrderRow[]) ?? [])]) {
     summary.checked++
     try {
       const session = await stripe.checkout.sessions.retrieve(order.stripe_checkout_session_id)
@@ -552,7 +705,8 @@ export async function reconcilePendingCardOrders(
       if (r.status === "paid") summary.paid += r.newlyPaid ? 1 : 0
       else if (r.status === "expired") summary.expired++
       else if (r.status === "pending") summary.pending++
-      else if (r.status === "ignored") summary.ignored++
+      else if (r.status === "processing") summary.processing++
+      else if (r.status === "ignored" || r.status === "failed") summary.ignored++
       else summary.errors++
     } catch (e) {
       console.error(`[stripe] Reconcile failed for ${order.order_number}:`, e instanceof Error ? e.message : e)
@@ -565,7 +719,8 @@ export async function reconcilePendingCardOrders(
 /**
  * The order page's check while a card payment is being confirmed: look the
  * session up in Stripe and record it the same way (useful when the webhook
- * is slow). Only for a pending card order.
+ * is slow). Only for a pending card order; any other is reported as stored
+ * (a clearing bank payment is left to its webhook and the cron).
  */
 export async function syncCardOrderFromStripe(
   supabase: any,
@@ -573,8 +728,7 @@ export async function syncCardOrderFromStripe(
   order: PetOrderRow
 ): Promise<CardSessionResult> {
   if (orderPaymentMethod(order) !== "card" || !order.stripe_checkout_session_id) return { status: "ignored", reason: "not_card" }
-  if (order.payment_status === "paid") return { status: "paid", order, newlyPaid: false }
-  if (order.payment_status !== "pending") return { status: "expired", order }
+  if (order.payment_status !== "pending") return currentCardSessionResult(order)
   const session = await stripe.checkout.sessions.retrieve(order.stripe_checkout_session_id)
   return applyCheckoutSession(supabase, session)
 }
@@ -632,5 +786,83 @@ async function sendCardAdminNotice(order: PetOrderRow, kind: CardNotice): Promis
     if (!r?.success) console.error(`[stripe] ${kind} email for ${order.order_number} failed`)
   } catch (e) {
     console.error(`[stripe] ${kind} email for ${order.order_number} failed:`, e)
+  }
+}
+
+/* ------------------------------ buyer emails ------------------------------ */
+
+type CardBuyerNotice = "clearing" | "failed"
+
+/**
+ * The buyer's email when a bank payment (Link's bank option) is clearing, or
+ * when it failed. Same look as the shipping email (Satoshi Pet brand).
+ */
+export function renderCardBuyerEmail(order: PetOrderRow, kind: CardBuyerNotice): { subject: string; html: string } {
+  const firstName = String(order.full_name || "").trim().split(/\s+/)[0]
+  const linkStyle = "color:#6d28d9;font-weight:700;"
+  const totalCents = orderTotalUsdCents(order)
+  const details: Array<[string, string]> = [["Order", escapeHtml(order.order_number)]]
+  if (totalCents !== null) details.push(["Amount", escapeHtml(formatUsdCents(totalCents + (Number(order.tax_usd_cents) || 0)))])
+  const footer = `You're getting this because you ordered a <a href="${PET_SITE_URL}" style="color:#6d28d9;text-decoration:none;">Satoshi Pet</a>. The order link above shows your address, so please don't share it.`
+  const help = `Questions? Reply to this email or write to <a href="mailto:${SUPPORT_EMAIL}" style="${linkStyle}">${SUPPORT_EMAIL}</a>.`
+
+  if (kind === "clearing") {
+    const html = renderEmail({
+      title: "Payment received",
+      preheader: `Order ${order.order_number}: your bank transfer is clearing. We'll ship as soon as it does.`,
+      greeting: firstName ? escapeHtml(firstName) : undefined,
+      paragraphs: [
+        "Thanks for your Satoshi Pet order! Payment received \u2014 your bank transfer usually clears in 3\u20135 business days. We'll ship as soon as it does.",
+      ],
+      details: [...details, ["Status", "Payment clearing"]],
+      callout: {
+        tone: "purple",
+        title: "What happens next",
+        html: "We'll email you when your payment clears and your order is confirmed, and again when it ships. Nothing else to do.",
+      },
+      button: { label: "View your order", href: escapeHtml(orderPageUrl(order.order_number, order.access_token)) },
+      afterParagraphs: [help],
+      brand: "satoshipet",
+      footer,
+    })
+    return { subject: `Payment received: ${order.order_number} - Satoshi Pet`, html }
+  }
+
+  const html = renderEmail({
+    title: "Your payment didn't go through",
+    preheader: `Order ${order.order_number}: the bank payment didn't go through, so the order was cancelled.`,
+    greeting: firstName ? escapeHtml(firstName) : undefined,
+    paragraphs: [
+      "The bank payment for your Satoshi Pet order didn't go through, so we cancelled the order and won't ship it.",
+      "You can order again whenever you like, by card or with bitcoin.",
+    ],
+    details: [...details, ["Status", "Cancelled (payment failed)"]],
+    button: { label: "Order again", href: escapeHtml(STORE_URL) },
+    afterParagraphs: [help],
+    brand: "satoshipet",
+    footer: `You're getting this because you ordered a <a href="${PET_SITE_URL}" style="color:#6d28d9;text-decoration:none;">Satoshi Pet</a>.`,
+  })
+  return { subject: `Payment didn't go through: ${order.order_number} - Satoshi Pet`, html }
+}
+
+/** Send a buyer email. Never throws: an email failure must not undo a recorded change. */
+async function sendCardBuyerEmail(order: PetOrderRow, kind: CardBuyerNotice): Promise<void> {
+  const apiKey = process.env.RESEND_API_KEY
+  if (!apiKey) {
+    console.warn(`[stripe] RESEND_API_KEY not configured, skipping the ${kind} email for ${order.order_number}`)
+    return
+  }
+  try {
+    const { subject, html } = renderCardBuyerEmail(order, kind)
+    const { error } = (await new Resend(apiKey).emails.send({
+      from: "Satoshi Pet <orders@ganamos.earth>",
+      to: order.email,
+      replyTo: SUPPORT_EMAIL,
+      subject,
+      html,
+    })) ?? {}
+    if (error) console.error(`[stripe] ${kind} email for ${order.order_number} failed:`, error.message || error)
+  } catch (e) {
+    console.error(`[stripe] ${kind} email for ${order.order_number} failed:`, e instanceof Error ? e.message : e)
   }
 }

@@ -195,8 +195,16 @@ function paymentIsUsable(order: PetOrderRow, payment: PetOrderPayment): boolean 
 }
 
 /**
+ * Payment statuses a payment can be recorded from. 'processing' is a card
+ * order whose bank payment (Link's bank option) is still clearing: only a
+ * checked Stripe session that says paid moves it on (lib/pet-card-checkout.ts).
+ */
+const PAYABLE_STATUSES = ["pending", "expired", "processing"]
+
+/**
  * Atomically mark the order paid, by its id and the payment's own key. Only
- * the caller whose UPDATE actually moves the row from pending/expired to paid
+ * the caller whose UPDATE actually moves the row from pending/expired (or a
+ * card order's processing) to paid
  * sends the emails and asks for the referral reward (a card order's reward is
  * decided later, when it ships: the database answers 'not_shipped' here).
  * Callers must have confirmed the payment: for Lightning, with the node that
@@ -222,7 +230,7 @@ export async function markPetOrderPaid(
     order,
     payment
   )
-    .in("payment_status", ["pending", "expired"])
+    .in("payment_status", PAYABLE_STATUSES)
     .neq("order_status", "cancelled")
     .select(PET_ORDER_COLUMNS)
 
@@ -264,7 +272,7 @@ async function markCancelledOrderPaid(supabase: any, order: PetOrderRow, payment
     order,
     payment
   )
-    .in("payment_status", ["pending", "expired"])
+    .in("payment_status", PAYABLE_STATUSES)
     .eq("order_status", "cancelled")
     .select(PET_ORDER_COLUMNS)
   if (error) {

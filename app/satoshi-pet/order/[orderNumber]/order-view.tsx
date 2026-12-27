@@ -145,6 +145,10 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
   // Back from Stripe: the payment is being confirmed (the webhook, or the check below)
   const confirmingCard = isCard && !!full && order.paymentStatus === "pending"
   const cardExpired = isCard && isExpired
+  // A bank payment (through Link) is clearing: days, not seconds. No polling; we email when it clears
+  const clearingCard = isCard && order.paymentStatus === "processing" && order.orderStatus !== "cancelled"
+  // The bank payment failed: the order was cancelled
+  const cardFailed = isCard && order.paymentStatus === "failed"
   const refunded = isCard && !!full && (full.refundedUsdCents ?? 0) > 0
 
   // The happy pet: paid orders that aren't cancelled
@@ -157,6 +161,9 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
       : "Confirmed"
     : cardExpired ? "Checkout expired"
     : isExpired ? "Invoice expired"
+    : cardFailed ? "Payment failed"
+    : order.orderStatus === "cancelled" ? "Cancelled"
+    : clearingCard ? "Payment clearing"
     : confirmingCard ? "Confirming payment"
     : order.paymentStatus === "pending" ? "Awaiting payment"
     : "Not paid"
@@ -168,6 +175,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
       : "You're all set!"
     : canPay ? "Complete your payment"
     : confirmingCard ? "Almost there\u2026"
+    : cardFailed ? "Payment didn\u2019t go through"
     : statusLabel
 
   // Short lines, so none ends with one word on its own (text-wrap: pretty helps too)
@@ -185,10 +193,14 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
           : "Confirming your card payment. This page updates by itself."
         : cardExpired
           ? "This checkout closed before it was paid, so you weren't charged."
-          : "This order hasn't been paid yet."
+          : clearingCard
+            ? "Bank payments take 3\u20135 business days. We'll email you and ship as soon as it clears."
+            : cardFailed
+              ? "Your bank payment didn't go through, so this order was cancelled and won't ship."
+              : "This order hasn't been paid yet."
 
-  // Waiting on a payment: the status text shimmers
-  const pending = order.paymentStatus === "pending"
+  // Waiting on a payment (or a bank payment clearing): the status text shimmers
+  const pending = order.paymentStatus === "pending" || clearingCard
 
   const total = isCard && order.totalUsdCents != null
     ? formatUsdCents(order.totalUsdCents + (full?.taxUsdCents ?? 0))
@@ -234,7 +246,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
       <main className="mx-auto w-full max-w-[560px] flex-1 px-4 pb-8 text-center">
         {celebrating ? (
           <PetStage mood="happy" celebrate={celebrate && !isShipped} />
-        ) : confirmingCard ? (
+        ) : confirmingCard || clearingCard ? (
           <PetStage mood="waiting" />
         ) : canPay ? (
           <PetStage mood="waiting" />
@@ -245,7 +257,7 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
         )}
 
         <h1 className="mt-2 text-[34px] font-extrabold leading-[1.1] [font-family:var(--spv-baloo),sans-serif] [text-wrap:balance] sm:text-[40px]">{heading}</h1>
-        <p className="mx-auto mt-1 max-w-[30em] text-[14px] text-[#3d3760] [text-wrap:pretty] sm:text-[16px]" role={confirmingCard ? "status" : undefined}>{subtext}</p>
+        <p className="mx-auto mt-1 max-w-[30em] text-[14px] text-[#3d3760] [text-wrap:pretty] sm:text-[16px]" role={confirmingCard || clearingCard ? "status" : undefined} data-testid="order-subtext">{subtext}</p>
 
         {canPay && full ? (
           <div className="mt-5">
@@ -286,10 +298,10 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
         {!canPay && (
           <div className="mt-6 flex flex-col items-center">
             <a
-              href={cardExpired ? "/" : "/satoshi-pet/setup"}
+              href={cardExpired || cardFailed ? "/" : "/satoshi-pet/setup"}
               className="inline-flex h-12 min-w-[240px] items-center justify-center rounded-full bg-[#f7931a] px-8 text-base font-extrabold !text-white no-underline hover:bg-[#e8850f]"
             >
-              {cardExpired ? "Start a new order" : "View setup guide"}
+              {cardExpired || cardFailed ? "Start a new order" : "View setup guide"}
             </a>
           </div>
         )}
@@ -333,8 +345,9 @@ export default function OrderView({ orderNumber, accessToken }: { orderNumber: s
 /**
  * While a card payment is being confirmed: ask the server to look the
  * Stripe session up (it records the payment with the same checks as the
- * webhook) and reload the order once it is paid or expired. A setTimeout
- * chain, never overlapping; paused while the tab is hidden.
+ * webhook) and reload the order once it is paid, clearing (a bank payment:
+ * the page then shows that state and stops checking) or expired. A
+ * setTimeout chain, never overlapping; paused while the tab is hidden.
  */
 function CardPaymentWatcher({ orderNumber, accessToken, onChange }: { orderNumber: string; accessToken: string; onChange: () => void }) {
   const onChangeRef = useRef(onChange)
@@ -353,7 +366,7 @@ function CardPaymentWatcher({ orderNumber, accessToken, onChange }: { orderNumbe
       try {
         const result = await checkPetCardPayment(orderNumber, accessToken)
         if (cancelled) return
-        if (result.success && (result.paid || result.expired)) {
+        if (result.success && (result.paid || result.processing || result.expired)) {
           if (result.paid) toast.success("Payment Received!", { description: "Your order has been confirmed" })
           onChangeRef.current()
           return
