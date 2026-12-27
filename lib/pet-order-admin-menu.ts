@@ -70,6 +70,18 @@ export function orderActionMenu(
   return { disabled: busy, ship, statuses, statusesDisabled: refundPending, email, refund }
 }
 
+/**
+ * The payment badge's text. 'processing' is a card order paid by bank
+ * transfer (through Link) that hasn't cleared: no Mark shipped (not paid),
+ * not counted as revenue.
+ */
+export function paymentStatusLabel(status: string): string {
+  if (status === "paid") return "Paid"
+  if (status === "pending") return "Unpaid"
+  if (status === "processing") return "Payment clearing (bank)"
+  return status
+}
+
 /* --------------------------- refund pending polling --------------------------- */
 
 /** How often, and for how long, the page re-fetches after a refund until its webhook is recorded */

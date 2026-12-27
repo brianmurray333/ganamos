@@ -125,6 +125,26 @@ describe('POST /api/stripe/webhook', () => {
     expect(fake.row('pet_orders', ORDER_ID)!.payment_status).toBe('paid')
   })
 
+  it('a bank payment: completed unpaid is recorded as processing, then the verified succeeded event marks it paid', async () => {
+    expect((await POST(signedRequest(JSON.stringify(completedEvent('evt_bank_c', { payment_status: 'unpaid' }))))).status).toBe(200)
+    expect(fake.row('pet_orders', ORDER_ID)).toMatchObject({ payment_status: 'processing', stripe_payment_intent_id: 'pi_test_abc' })
+    expect(h.send).toHaveBeenCalledTimes(1)
+    const succeeded = { ...completedEvent('evt_bank_s'), type: 'checkout.session.async_payment_succeeded' }
+    expect((await POST(signedRequest(JSON.stringify(succeeded)))).status).toBe(200)
+    expect(fake.row('pet_orders', ORDER_ID)).toMatchObject({ payment_status: 'paid', order_status: 'confirmed' })
+    expect(h.send).toHaveBeenCalledTimes(3)
+    // An unsigned succeeded event is refused
+    const forged = { ...completedEvent('evt_forged'), type: 'checkout.session.async_payment_succeeded' }
+    expect((await POST(signedRequest(JSON.stringify(forged), { signature: 'garbage' }))).status).toBe(400)
+  })
+
+  it('a verified failed event cancels the clearing order', async () => {
+    await POST(signedRequest(JSON.stringify(completedEvent('evt_bank_c2', { payment_status: 'unpaid' }))))
+    const failed = { ...completedEvent('evt_bank_f', { payment_status: 'unpaid' }), type: 'checkout.session.async_payment_failed' }
+    expect((await POST(signedRequest(JSON.stringify(failed)))).status).toBe(200)
+    expect(fake.row('pet_orders', ORDER_ID)).toMatchObject({ payment_status: 'failed', order_status: 'cancelled' })
+  })
+
   it('acknowledges event types it does not handle', async () => {
     const res = await POST(signedRequest(JSON.stringify({ id: 'evt_x', object: 'event', type: 'customer.created', data: { object: {} } })))
     expect(res.status).toBe(200)

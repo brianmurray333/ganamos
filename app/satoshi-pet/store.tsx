@@ -310,7 +310,9 @@ export function SatoshiPetStore({
     },
     {
       q: "When will it ship?",
-      a: "Devices are in stock and ready to ship. We ship orders quickly and email you when yours is on its way.",
+      a: `Devices are in stock and ready to ship. We ship orders quickly and email you when yours is on its way.${cardEnabled
+          ? " Paying by bank transfer (through Link)? It usually clears in 3–5 business days, and we ship as soon as it does."
+          : ""}`,
     },
     {
       q: "Can I get a refund?",

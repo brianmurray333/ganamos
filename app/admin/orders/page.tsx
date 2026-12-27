@@ -52,13 +52,16 @@ import {
   REFUND_POLL_INTERVAL_MS,
   REFUND_POLL_TIMEOUT_MS,
   orderActionMenu,
+  paymentStatusLabel,
   pollUntil,
   refundRecorded,
   type OrderStatus,
 } from "@/lib/pet-order-admin-menu"
 
-// pet_orders.payment_status, per the table's CHECK constraint (order_status: lib/pet-order-admin-menu.ts)
-type PaymentStatus = "pending" | "paid" | "expired" | "failed"
+// pet_orders.payment_status, per the table's CHECK constraint (order_status: lib/pet-order-admin-menu.ts).
+// processing: a card order paid by bank transfer (through Link) that is still clearing; not shippable
+// and not counted as revenue until it is paid
+type PaymentStatus = "pending" | "paid" | "expired" | "failed" | "processing"
 
 interface Order {
   id: string
@@ -107,6 +110,7 @@ const paymentColors: Record<PaymentStatus, string> = {
   pending: "bg-yellow-500/20 text-yellow-300 border-yellow-500/30",
   expired: "bg-gray-500/20 text-gray-300 border-gray-500/30",
   failed: "bg-red-500/20 text-red-400 border-red-500/30",
+  processing: "bg-blue-500/20 text-blue-300 border-blue-500/30",
 }
 
 export default function AdminOrdersPage() {
@@ -369,6 +373,7 @@ export default function AdminOrdersPage() {
           <SelectContent className="bg-gray-900 border-gray-800">
             <SelectItem value="paid">Paid only</SelectItem>
             <SelectItem value="pending">Awaiting payment</SelectItem>
+            <SelectItem value="processing">Payment clearing (bank)</SelectItem>
             <SelectItem value="expired">Expired (unpaid)</SelectItem>
             <SelectItem value="failed">Failed</SelectItem>
             <SelectItem value="all">All payments</SelectItem>
@@ -433,7 +438,7 @@ export default function AdminOrdersPage() {
                         </td>
                         <td className="p-4">
                           <Badge className={`${paymentColors[order.payment_status] || ""} uppercase font-bold`}>
-                            {isPaid ? "Paid" : order.payment_status === "pending" ? "Unpaid" : order.payment_status}
+                            {paymentStatusLabel(order.payment_status)}
                           </Badge>
                           <p className="text-xs text-gray-400 mt-1">{isCard(order) ? "Card" : "Lightning"}</p>
                           {isPaid && order.paid_at && (

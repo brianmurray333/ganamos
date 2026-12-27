@@ -16,6 +16,7 @@ vi.mock('resend', () => {
 vi.mock('@/lib/email', () => ({ sendEmail: vi.fn(async () => ({ success: true, messageId: 'm-1' })) }))
 
 import {
+  applyAsyncPaymentFailed,
   applyCheckoutSession,
   applyChargeRefunded,
   applyDispute,
@@ -24,8 +25,10 @@ import {
   processStripeEvent,
   reconcilePendingCardOrders,
   syncCardOrderFromStripe,
+  renderCardBuyerEmail,
   CHECKOUT_SESSION_LIFETIME_SECONDS,
 } from '@/lib/pet-card-checkout'
+import { shipPetOrder } from '@/lib/pet-order-shipping'
 import { sendEmail } from '@/lib/email'
 import { createFakeSupabase, type FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
 
@@ -114,7 +117,8 @@ describe('buildCheckoutSessionParams', () => {
     const p: any = buildCheckoutSessionParams(input)
     expect(p.mode).toBe('payment')
     expect(p.allowed_payment_method_types).toEqual(['card'])
-    expect(p.wallet_options).toEqual({ link: { display: 'never' } })
+    // Link is offered (its bank option is handled as a clearing payment)
+    expect(p.wallet_options).toBeUndefined()
     expect(p.branding_settings).toEqual({
       display_name: 'Satoshi Pet',
       icon: { type: 'url', url: 'https://www.ganamos.earth/satoshi-pet/icon-512.png' },
@@ -185,7 +189,9 @@ describe('applyCheckoutSession', () => {
     ['underpaid', { amount_total: 5599 }],
     ['tax counted as price', { amount_total: 5600, total_details: { amount_tax: 1 } }],
     ['another currency', { currency: 'eur' }],
-    ['not paid', { payment_status: 'unpaid' }],
+    ['no payment required', { payment_status: 'no_payment_required' }],
+    ['not a payment, and unpaid', { mode: 'setup', payment_status: 'unpaid' }],
+    ['unpaid but underpaid', { payment_status: 'unpaid', amount_total: 5599 }],
     ['not a payment', { mode: 'setup' }],
     ['no amount', { amount_total: null }],
   ])('pays nothing when the session is %s', async (_label, overrides) => {
@@ -478,5 +484,241 @@ describe('reconcile fallback and the order page check', () => {
     expect(await syncCardOrderFromStripe(db(), stripe, order())).toMatchObject({ status: 'paid', newlyPaid: true })
     expect(await syncCardOrderFromStripe(db(), stripe, order())).toMatchObject({ status: 'paid', newlyPaid: false })
     expect(stripe.checkout.sessions.retrieve).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('delayed (bank) payments: Link bank transfers', () => {
+  const unpaid = (overrides: Record<string, any> = {}) => session({ payment_status: 'unpaid', ...overrides })
+  const buyerMails = () => h.send.mock.calls.map((c: any) => c[0]).filter((m: any) => m.to === 'buyer@example.com')
+  const adminMails = () => h.send.mock.calls.map((c: any) => c[0]).filter((m: any) => m.to === 'admin@example.com')
+  const stripeFor = (s: any) => ({ checkout: { sessions: { list: vi.fn(async () => ({ data: [s] })), retrieve: vi.fn(async () => s) } } }) as any
+
+  it('completed but unpaid: processing, PaymentIntent stored, nothing paid, one "payment received" email', async () => {
+    const r = await processStripeEvent(db(), event('checkout.session.completed', unpaid(), 'evt_c1'))
+    expect(r).toEqual({ duplicate: false, outcome: 'processing' })
+    expect(order()).toMatchObject({
+      payment_status: 'processing', order_status: 'pending', stripe_payment_intent_id: PI, amount_paid_usd_cents: null,
+    })
+    expect(order().paid_at ?? null).toBeNull()
+    expect(buyerMails()).toHaveLength(1)
+    expect(adminMails()).toHaveLength(0)
+    const mail = buyerMails()[0]
+    expect(mail.subject).toBe('Payment received: SP-CARD22 - Satoshi Pet')
+    expect(mail.html).toContain('Payment received \u2014 your bank transfer usually clears in 3\u20135 business days. We\'ll ship as soon as it does.')
+    expect(mail.html).toContain('https://satoshipet.com/order/SP-CARD22?t=')
+    expect(mail.from).toBe('Satoshi Pet <orders@ganamos.earth>')
+
+    // The same event again (event log), a new delivery of the same state, and the cron: nothing new
+    expect(await processStripeEvent(db(), event('checkout.session.completed', unpaid(), 'evt_c1'))).toEqual({ duplicate: true, outcome: 'duplicate' })
+    expect(await applyCheckoutSession(db(), unpaid())).toMatchObject({ status: 'processing', newlyProcessing: false })
+    expect(h.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('async payment succeeded: paid once, through the normal paid path (confirmation, admin notice, referral)', async () => {
+    fake.tables.pet_orders[0].referrer_id = 'kid-1'
+    fake.tables.pet_orders[0].referral_reward_sats = 5000
+    const rewardCalls: string[] = []
+    fake.rpcHandlers.pet_order_referral_reward = (args: any) => {
+      rewardCalls.push(args.p_order_id)
+      return { data: { ok: false, reason: 'not_shipped' }, error: null }
+    }
+    await processStripeEvent(db(), event('checkout.session.completed', unpaid(), 'evt_c2'))
+    h.send.mockClear()
+
+    const succeeded = event('checkout.session.async_payment_succeeded', session(), 'evt_s2')
+    expect(await processStripeEvent(db(), succeeded)).toEqual({ duplicate: false, outcome: 'paid' })
+    expect(order()).toMatchObject({ payment_status: 'paid', order_status: 'confirmed', amount_paid_usd_cents: 5600, stripe_payment_intent_id: PI })
+    expect(order().paid_at).toBeTruthy()
+    expect(buyerMails()).toHaveLength(1)
+    expect(buyerMails()[0].subject).toBe('Order Confirmed: SP-CARD22 - Satoshi Pet')
+    expect(adminMails()).toHaveLength(1)
+    expect(rewardCalls).toEqual([ORDER_ID])
+
+    // Replayed, re-delivered under a new id, or a stale completed(unpaid) arriving late: no change, no email
+    expect(await processStripeEvent(db(), succeeded)).toEqual({ duplicate: true, outcome: 'duplicate' })
+    expect(await processStripeEvent(db(), event('checkout.session.async_payment_succeeded', session(), 'evt_s2b'))).toEqual({ duplicate: false, outcome: 'paid' })
+    expect(await processStripeEvent(db(), event('checkout.session.completed', unpaid(), 'evt_c2_late'))).toEqual({ duplicate: false, outcome: 'paid' })
+    expect(order().payment_status).toBe('paid')
+    expect(h.send).toHaveBeenCalledTimes(2)
+    expect(rewardCalls).toEqual([ORDER_ID])
+  })
+
+  it('succeeded before completed (out of order): paid, and the late completed event sends no clearing email', async () => {
+    expect((await processStripeEvent(db(), event('checkout.session.async_payment_succeeded', session(), 'evt_s3'))).outcome).toBe('paid')
+    h.send.mockClear()
+    expect((await processStripeEvent(db(), event('checkout.session.completed', unpaid(), 'evt_c3'))).outcome).toBe('paid')
+    expect(order().payment_status).toBe('paid')
+    expect(h.send).not.toHaveBeenCalled()
+  })
+
+  it('async payment succeeded still runs every check: a session for another order or underpaid pays nothing', async () => {
+    await processStripeEvent(db(), event('checkout.session.completed', unpaid(), 'evt_c4'))
+    expect((await processStripeEvent(db(), event('checkout.session.async_payment_succeeded', session({ id: 'cs_test_other' }), 'evt_s4'))).outcome)
+      .toBe('ignored:session_mismatch')
+    expect((await processStripeEvent(db(), event('checkout.session.async_payment_succeeded', session({ amount_total: 100 }), 'evt_s5'))).outcome)
+      .toBe('ignored:checks_failed')
+    expect(order().payment_status).toBe('processing')
+  })
+
+  it('async payment failed: failed and cancelled, never shippable, one email with a link to order again', async () => {
+    await processStripeEvent(db(), event('checkout.session.completed', unpaid(), 'evt_c6'))
+    h.send.mockClear()
+    const failed = event('checkout.session.async_payment_failed', unpaid(), 'evt_f6')
+    expect(await processStripeEvent(db(), failed)).toEqual({ duplicate: false, outcome: 'failed' })
+    expect(order()).toMatchObject({ payment_status: 'failed', order_status: 'cancelled', amount_paid_usd_cents: null })
+    expect(buyerMails()).toHaveLength(1)
+    expect(buyerMails()[0].subject).toBe("Payment didn't go through: SP-CARD22 - Satoshi Pet")
+    expect(buyerMails()[0].html).toContain('href="https://satoshipet.com"')
+    expect(buyerMails()[0].html).toContain('Order again')
+
+    // Replays and a late completed(unpaid) change nothing and send nothing
+    expect(await processStripeEvent(db(), failed)).toEqual({ duplicate: true, outcome: 'duplicate' })
+    expect((await processStripeEvent(db(), event('checkout.session.async_payment_failed', unpaid(), 'evt_f6b'))).outcome).toBe('failed')
+    expect((await processStripeEvent(db(), event('checkout.session.completed', unpaid(), 'evt_c6_late'))).outcome).toBe('failed')
+    expect(order().payment_status).toBe('failed')
+    expect(h.send).toHaveBeenCalledTimes(1)
+
+    const ship = await shipPetOrder(db(), ORDER_ID, { trackingNumber: '9400111899223856920000', carrier: 'USPS' })
+    expect(ship.success).toBe(false)
+    expect(order().order_status).toBe('cancelled')
+  })
+
+  it('a failed event never touches a paid order, and a "failed" event whose session says paid is ignored', async () => {
+    await applyCheckoutSession(db(), session())
+    h.send.mockClear()
+    expect(await applyAsyncPaymentFailed(db(), unpaid())).toMatchObject({ status: 'paid', newlyPaid: false })
+    expect(order()).toMatchObject({ payment_status: 'paid', order_status: 'confirmed' })
+    expect(await applyAsyncPaymentFailed(db(), session())).toMatchObject({ status: 'ignored', reason: 'checks_failed' })
+    expect(await applyAsyncPaymentFailed(db(), unpaid({ id: 'cs_test_other' }))).toMatchObject({ status: 'ignored', reason: 'session_mismatch' })
+    expect(h.send).not.toHaveBeenCalled()
+  })
+
+  it('concurrent deliveries of completed(unpaid) record processing and email once', async () => {
+    fake.latency = fake.barrier(op => op.table === 'pet_orders' && op.op === 'update', 3)
+    const results = await Promise.all([1, 2, 3].map(() => applyCheckoutSession(db(), unpaid())))
+    expect(results.filter(r => r.status === 'processing' && (r as any).newlyProcessing)).toHaveLength(1)
+    expect(h.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('Mark shipped is refused while the payment is clearing', async () => {
+    await applyCheckoutSession(db(), unpaid())
+    const ship = await shipPetOrder(db(), ORDER_ID, { trackingNumber: '9400111899223856920000', carrier: 'USPS' })
+    expect(ship).toMatchObject({ success: false })
+    expect((ship as any).error).toMatch(/not paid/)
+    expect(order()).toMatchObject({ order_status: 'pending', payment_status: 'processing' })
+    expect(order().shipped_at ?? null).toBeNull()
+  })
+
+  it('a full refund while clearing cancels the order; the payment clearing later is kept on the cancelled order (admin only)', async () => {
+    await applyCheckoutSession(db(), unpaid())
+    h.send.mockClear()
+    const charge: any = { id: 'ch_1', payment_intent: PI, amount: 5600, amount_refunded: 5600, refunded: true }
+    expect(await applyChargeRefunded(db(), charge)).toMatchObject({ status: 'recorded', detail: 'full_refund_cancelled' })
+    expect(order()).toMatchObject({ payment_status: 'processing', order_status: 'cancelled', refunded_usd_cents: 5600 })
+
+    expect((await processStripeEvent(db(), event('checkout.session.async_payment_succeeded', session(), 'evt_s8'))).outcome).toBe('paid')
+    expect(order()).toMatchObject({ payment_status: 'paid', order_status: 'cancelled' })
+    expect(buyerMails()).toHaveLength(0)
+    expect(adminMails().map((m: any) => m.subject)).toEqual(['Paid after cancellation, already refunded: SP-CARD22 - $56 by card'])
+    const ship = await shipPetOrder(db(), ORDER_ID, { trackingNumber: '9400111899223856920000', carrier: 'USPS' })
+    expect(ship.success).toBe(false)
+  })
+
+  it('a refund that arrives before the completed event: the clearing order is cancelled and gets no "we will ship" email', async () => {
+    expect(await applyChargeRefunded(db(), { id: 'ch_1', payment_intent: PI, amount: 5600, amount_refunded: 5600, refunded: true } as any, stripeFor(unpaid())))
+      .toMatchObject({ detail: 'full_refund_cancelled' })
+    expect(await applyCheckoutSession(db(), unpaid())).toMatchObject({ status: 'processing', newlyProcessing: true })
+    expect(order()).toMatchObject({ payment_status: 'processing', order_status: 'cancelled' })
+    expect(buyerMails()).toHaveLength(0)
+  })
+
+  it('a dispute while clearing is recorded; once paid the order still cannot ship', async () => {
+    await applyCheckoutSession(db(), unpaid())
+    expect(await applyDispute(db(), { id: 'dp_1', payment_intent: PI, status: 'needs_response' } as any, 'created')).toMatchObject({ status: 'recorded' })
+    await processStripeEvent(db(), event('checkout.session.async_payment_succeeded', session(), 'evt_s9'))
+    expect(order()).toMatchObject({ payment_status: 'paid', dispute_status: 'needs_response' })
+    const ship = await shipPetOrder(db(), ORDER_ID, { trackingNumber: '9400111899223856920000', carrier: 'USPS' })
+    expect(ship).toMatchObject({ success: false })
+    expect((ship as any).error).toMatch(/disputed/)
+  })
+
+  it('refuses an unpaid session with a malformed or different PaymentIntent', async () => {
+    expect(await applyCheckoutSession(db(), unpaid({ payment_intent: 'pi_x,order_status.eq.shipped' }))).toMatchObject({ status: 'ignored' })
+    expect(await applyCheckoutSession(db(), unpaid({ payment_intent: null }))).toMatchObject({ status: 'ignored' })
+    fake.tables.pet_orders[0].stripe_payment_intent_id = 'pi_other'
+    expect(await applyCheckoutSession(db(), unpaid())).toMatchObject({ status: 'ignored', reason: 'session_mismatch' })
+    expect(order().payment_status).toBe('pending')
+    expect(h.send).not.toHaveBeenCalled()
+  })
+
+  it('the cron picks up a cleared payment whose webhook was missed; the order page check leaves a clearing order alone', async () => {
+    await applyCheckoutSession(db(), unpaid())
+    h.send.mockClear()
+    const pageStripe = stripeFor(session())
+    expect(await syncCardOrderFromStripe(db(), pageStripe, order())).toMatchObject({ status: 'processing' })
+    expect(pageStripe.checkout.sessions.retrieve).not.toHaveBeenCalled()
+
+    // Still clearing: counted, nothing changes
+    expect(await reconcilePendingCardOrders(db(), stripeFor(unpaid()))).toMatchObject({ checked: 1, processing: 1, paid: 0 })
+    expect(order().payment_status).toBe('processing')
+    expect(h.send).not.toHaveBeenCalled()
+    // Cleared
+    expect(await reconcilePendingCardOrders(db(), stripeFor(session()))).toMatchObject({ checked: 1, paid: 1 })
+    expect(order().payment_status).toBe('paid')
+    expect(buyerMails()).toHaveLength(1)
+  })
+
+  it('a clearing payment with sales tax stores the tax first, so the email and order page show the full total', async () => {
+    const taxed = unpaid({ amount_total: 6062, total_details: { amount_tax: 462 } })
+    expect(await applyCheckoutSession(db(), taxed)).toMatchObject({ status: 'processing', newlyProcessing: true })
+    expect(order()).toMatchObject({ payment_status: 'processing', tax_usd_cents: 462, amount_paid_usd_cents: null })
+    expect(buyerMails()).toHaveLength(1)
+    expect(buyerMails()[0].html).toContain('$60.62')
+    // Tax counted as price is refused here too
+    fake.tables.pet_orders[0] = cardOrder()
+    expect(await applyCheckoutSession(db(), unpaid({ amount_total: 5600, total_details: { amount_tax: 1 } }))).toMatchObject({ status: 'ignored', reason: 'checks_failed' })
+    expect(order().tax_usd_cents).toBeNull()
+  })
+
+  it('the cron rotates through every clearing order: order 51 and later are checked, not only the oldest 50', async () => {
+    const ids: string[] = []
+    fake.tables.pet_orders = []
+    for (let i = 0; i < 120; i++) {
+      const id = `${String(i).padStart(8, '0')}-2222-4333-8444-555555555555`
+      ids.push(id)
+      fake.tables.pet_orders.push(cardOrder({
+        id, order_number: `SP-C${String(i).padStart(5, '0')}`, stripe_checkout_session_id: `cs_test_${i}`,
+        stripe_payment_intent_id: `pi_test_${i}`, payment_status: 'processing',
+        created_at: new Date(Date.now() - 5 * 24 * 3600_000 + i * 60_000).toISOString(),
+      }))
+    }
+    // Still clearing in Stripe: nothing changes, but record which sessions were looked up
+    const seen = new Set<string>()
+    const stripe = { checkout: { sessions: { retrieve: vi.fn(async (id: string) => {
+      seen.add(id)
+      const i = Number(id.replace('cs_test_', ''))
+      return unpaid({ id, client_reference_id: ids[i], metadata: { order_id: ids[i] }, payment_intent: `pi_test_${i}` })
+    }) } } } as any
+    const t0 = Math.floor(Date.now() / 300_000) * 300_000
+    for (let run = 0; run < 3; run++) {
+      const summary = await reconcilePendingCardOrders(db(), stripe, { now: new Date(t0 + run * 300_000 + 1000) })
+      expect(summary).toMatchObject({ checked: 50, processing: 50, errors: 0 })
+    }
+    expect(seen.size).toBe(120)
+    expect(seen.has('cs_test_50')).toBe(true)
+    expect(seen.has('cs_test_119')).toBe(true)
+    expect(h.send).not.toHaveBeenCalled()
+  })
+
+  it('renders both buyer emails with the order and amount, escaping buyer text', () => {
+    const o = cardOrder({ full_name: '<b>Eve</b> X', tax_usd_cents: 462 })
+    const clearing = renderCardBuyerEmail(o, 'clearing')
+    expect(clearing.html).toContain('SP-CARD22')
+    expect(clearing.html).toContain('$60.62')
+    expect(clearing.html).toContain('Payment clearing')
+    expect(clearing.html).not.toContain('<b>Eve</b>')
+    const failed = renderCardBuyerEmail(o, 'failed')
+    expect(failed.html).toContain('didn&#39;t go through')
+    expect(failed.html).not.toContain('?t=')
   })
 })

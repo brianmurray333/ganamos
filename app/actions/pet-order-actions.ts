@@ -410,10 +410,14 @@ export async function createPetCardCheckout(params: CreateOrderParams): Promise<
  * The order page while a card payment is being confirmed: requires the
  * order's access token. Looks the session up in Stripe (server-side) and
  * records it with the same checks as the webhook. Returns no buyer details.
+ * `processing`: a bank payment is clearing (days, not seconds), so the page
+ * stops checking and shows that state; `expired` covers every other final
+ * unpaid state (expired, failed).
  */
 export async function checkPetCardPayment(orderNumber: string, accessToken: string): Promise<{
   success: boolean
   paid?: boolean
+  processing?: boolean
   expired?: boolean
   error?: string
 }> {
@@ -427,12 +431,14 @@ export async function checkPetCardPayment(orderNumber: string, accessToken: stri
       return { success: false, error: "Order not found" }
     }
     if (order.payment_status === "paid") return { success: true, paid: true }
+    if (order.payment_status === "processing") return { success: true, paid: false, processing: true }
     if (order.payment_status !== "pending") return { success: true, paid: false, expired: true }
     const stripe = getStripe()
     if (!stripe) return { success: true, paid: false }
     const result = await syncCardOrderFromStripe(adminSupabase, stripe, order)
     if (result.status === "paid") return { success: true, paid: true }
-    if (result.status === "expired") return { success: true, paid: false, expired: true }
+    if (result.status === "processing") return { success: true, paid: false, processing: true }
+    if (result.status === "expired" || result.status === "failed") return { success: true, paid: false, expired: true }
     return { success: true, paid: false }
   } catch (error) {
     console.error("Error checking card payment:", error instanceof Error ? error.message : error)

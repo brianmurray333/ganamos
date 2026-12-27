@@ -1,9 +1,11 @@
 import { describe, it, expect, vi } from 'vitest'
+import { summarizePetOrderRevenue } from '@/lib/pet-order-money'
 import {
   ORDER_STATUSES,
   REFUND_POLL_INTERVAL_MS,
   REFUND_POLL_TIMEOUT_MS,
   orderActionMenu,
+  paymentStatusLabel,
   pollUntil,
   refundRecorded,
 } from '@/lib/pet-order-admin-menu'
@@ -87,6 +89,26 @@ describe('orderActionMenu', () => {
 
   it('while an action on the order is running: the whole menu is disabled', () => {
     expect(orderActionMenu(card(), { busy: true }).disabled).toBe(true)
+  })
+})
+
+describe('a card order whose bank payment is clearing (processing)', () => {
+  const clearing = card({ payment_status: 'processing', order_status: 'pending', amount_paid_usd_cents: null })
+
+  it('shows "Payment clearing (bank)", offers no Mark shipped or Refund, and keeps shipped/delivered disabled', () => {
+    expect(paymentStatusLabel('processing')).toBe('Payment clearing (bank)')
+    expect(paymentStatusLabel('paid')).toBe('Paid')
+    expect(paymentStatusLabel('pending')).toBe('Unpaid')
+    const m = orderActionMenu(clearing)
+    expect(m.ship).toBeNull()
+    expect(m.refund).toBeNull()
+    expect(m.statuses.find(s => s.value === 'shipped')!.disabled).toBe(true)
+    expect(m.statuses.find(s => s.value === 'delivered')!.disabled).toBe(true)
+  })
+
+  it('is left out of paid orders and revenue until it is paid', () => {
+    expect(summarizePetOrderRevenue([clearing as any])).toEqual({ paidOrders: 0, sats: 0, cardUsdCents: 0 })
+    expect(summarizePetOrderRevenue([card() as any]).paidOrders).toBe(1)
   })
 })
 
