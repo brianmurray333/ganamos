@@ -85,12 +85,12 @@ beforeEach(() => {
 const settle = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve() })
 const tileNames = () => screen.getAllByRole('button').map((b) => b.textContent)
 
-it('shows a co-parent with their balance, between the kids and the quick contacts', async () => {
+it('shows a co-parent with their balance, first, before the kids and the quick contacts', async () => {
   db.myProfiles = [person('me', 'Me Myself', 1), person('cp', 'Pat Parent', 2500)]
   db.favorites = [{ member_id: 'f1', profiles: { id: 'f1', username: 'f1', name: 'Fran Friend', avatar_url: null } }]
   render(<FamilySection onAddAccount={vi.fn()} />)
   await settle()
-  expect(tileNames()).toEqual(['Kid500', 'Pat2k', 'Fran', 'Add'])
+  expect(tileNames()).toEqual(['Pat2k', 'Kid500', 'Fran', 'Add'])
   // Balance came through get_my_profiles, only for the other parents
   expect(db.rpcCalls).toEqual([{ name: 'get_my_profiles', args: { p_ids: ['cp'] } }])
   // Nothing private was read from the table
@@ -102,7 +102,7 @@ it('a co-parent who is also a quick contact appears once, with their balance', a
   db.favorites = [{ member_id: 'cp', profiles: { id: 'cp', username: 'cp', name: 'Pat Parent', avatar_url: null } }]
   render(<FamilySection onAddAccount={vi.fn()} />)
   await settle()
-  expect(tileNames()).toEqual(['Kid500', 'Pat300', 'Add'])
+  expect(tileNames()).toEqual(['Pat300', 'Kid500', 'Add'])
 })
 
 it('a co-parent tile opens send sats only: no switch, no remove', async () => {
@@ -126,7 +126,7 @@ it('a parent get_my_profiles does not return shows public fields, no balance', a
   db.publicProfiles = [{ id: 'cp', name: 'Pat Parent', username: 'cp', avatar_url: null }]
   render(<FamilySection onAddAccount={vi.fn()} />)
   await settle()
-  expect(tileNames()).toEqual(['Kid500', 'Pat', 'Add'])
+  expect(tileNames()).toEqual(['Pat', 'Kid500', 'Add'])
   expect(db.profileSelects).toEqual([PUBLIC_PROFILE_COLUMNS])
 })
 
