@@ -1,5 +1,6 @@
 "use client"
 
+import { withAssignees } from "@/lib/post-assignees"
 import { useState, useEffect, useRef, useMemo } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Image from "next/image"
@@ -547,7 +548,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         if (supabase) {
           const { data, error } = await supabase
             .from("posts")
-            .select(`
+            .select(withAssignees(`
               *,
               group:group_id(
                 id,
@@ -558,7 +559,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                 id,
                 name
               )
-            `)
+            `, !!user))
             .eq("id", params.id)
             .single()
           // Set when this post was just created from /post/new (consumed once).
@@ -587,7 +588,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
       }
     }
     fetchPost()
-  }, [params.id, toast, supabase, awaitingSubmission, postVersion])
+  }, [params.id, toast, supabase, awaitingSubmission, postVersion, !!user])
 
   // Keep the page live: when this post's status changes elsewhere (a fix is
   // submitted, approved or sent back, the post is deleted) reload it, so e.g.

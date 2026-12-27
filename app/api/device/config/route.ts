@@ -12,7 +12,7 @@ import { clientIp, recordPairingCodeSeen, recordPetSighting, wasPairingCodeScann
 import { wasDeviceUnpaired } from "@/lib/device-unpairs"
 import { bestFirmwareOffer, firmwareReleasesAbove } from "@/lib/firmware"
 import { PET_ECONOMY } from "@/lib/pet-economy"
-import { listOpenJobPosts, petJobText, PET_NEW_JOB_CHARS } from "@/lib/device-jobs"
+import { ASSIGNEE_JOIN, listOpenJobPosts, petJobText, PET_NEW_JOB_CHARS, sentTo } from "@/lib/device-jobs"
 import { currentWeeklyItem } from "@/lib/pet-shop/catalog"
 import { releasedNewGames } from "@/lib/game-types"
 import { gameBestsForDevice, type GameBests } from "@/lib/game-bests"
@@ -474,9 +474,10 @@ export async function GET(request: NextRequest) {
 
     try {
       const lastJobsSeen: string = device.last_jobs_seen_at ?? device.created_at
-      const openJobs = (q: any) =>
+      const JOB_FIELDS = "id, title, description, reward, created_at"
+      const openJobs = (q: any, fields: string = JOB_FIELDS) =>
         q
-          .select("id, title, description, reward, created_at")
+          .select(fields)
           .eq("fixed", false)
           .eq("claimed", false)
           .is("deleted_at", null)
@@ -487,33 +488,35 @@ export async function GET(request: NextRequest) {
           const fromStart = nightSeen ? q.gt("created_at", nightSeen) : q.gte("created_at", overnight!.start.toISOString())
           return fromStart.lt("created_at", overnight!.end.toISOString())
         }
-        const [g, a] = await Promise.all([
+        const [g, a, sent] = await Promise.all([
           groupIds.length > 0
             ? night(openJobs(supabase.from("posts")).in("group_id", groupIds))
             : Promise.resolve({ data: [] }),
           night(openJobs(supabase.from("posts")).eq("assigned_to", device.user_id)),
+          night(sentTo(openJobs(supabase.from("posts"), `${JOB_FIELDS}, ${ASSIGNEE_JOIN}`), device.user_id)),
         ])
         const nightById = new Map<string, { reward: number }>()
-        for (const j of [...(g.data || []), ...(a.data || [])]) nightById.set(j.id, j)
+        for (const j of [...(g.data || []), ...(a.data || []), ...(sent.data || [])]) nightById.set(j.id, j)
         overnightJobs = {
           count: nightById.size,
           sats: [...nightById.values()].reduce((sum, j) => sum + (Number(j.reward) || 0), 0),
         }
       }
 
-      const openJobsSince = (q: any) =>
-        openJobs(q)
+      const openJobsSince = (q: any, fields?: string) =>
+        openJobs(q, fields)
           .gt("created_at", lastJobsSeen)
           .order("created_at", { ascending: true })
           .order("id", { ascending: true })
           .limit(MAX_NEW_JOBS + TIE_SLACK)
 
-      const [groupRes, assignedRes] = await Promise.all([
+      const [groupRes, assignedRes, sentRes] = await Promise.all([
         groupIds.length > 0 ? openJobsSince(supabase.from("posts")).in("group_id", groupIds) : Promise.resolve({ data: [] }),
         openJobsSince(supabase.from("posts")).eq("assigned_to", device.user_id),
+        sentTo(openJobsSince(supabase.from("posts"), `${JOB_FIELDS}, ${ASSIGNEE_JOIN}`), device.user_id),
       ])
       const byId = new Map<string, { id: string; title: string; description: string | null; reward: number; created_at: string }>()
-      for (const j of [...(groupRes.data || []), ...(assignedRes.data || [])]) byId.set(j.id, j)
+      for (const j of [...(groupRes.data || []), ...(assignedRes.data || []), ...(sentRes.data || [])]) byId.set(j.id, j)
       // Postgres keeps microseconds but Date only milliseconds: keep the extra
       // digits so jobs a few microseconds apart still sort in posting order
       const timeKey = (ts: string) =>

@@ -28,7 +28,10 @@ export interface CreateFundedPostParams {
   longitude?: number | null
   reward: number
   groupId?: string | null
+  /** Legacy single assignee; merged with `assignees` by the RPC */
   assignedTo?: string | null
+  /** Who the job is for (up to 10); the RPC checks each one */
+  assignees?: string[] | null
   city?: string | null
   createdBy?: string | null
   createdByAvatar?: string | null
@@ -65,6 +68,8 @@ export async function createFundedPost(
     p_created_by_avatar: params.createdByAvatar ?? null,
     p_expires_at: params.expiresAt ?? null,
     p_memo: params.memo ?? null,
+    // Only sent when there are any, so callers that never pass it work the same
+    ...(params.assignees && params.assignees.length > 0 ? { p_assignees: params.assignees } : {}),
   })
 
   if (error) {

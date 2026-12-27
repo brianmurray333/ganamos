@@ -179,8 +179,13 @@ describe('admin Referrals: release and decline', () => {
 
 describe('admin Referrals: the list', () => {
   it('summarizes, puts held rewards first, then newest, and flags refunded referral orders and busy days', async () => {
-    // 21 more paid referrals in one day for the kid: over the threshold
-    const now = Date.now()
+    // 21 more paid referrals in one day for the kid: over the threshold.
+    // Days are New York calendar days: anchor at today's New York noon (or
+    // yesterday's, if that's still ahead) so the 21 minutes never straddle
+    // midnight there, whatever time the suite runs.
+    const nyNoonUtcHour = new Date().toLocaleString('en-US', { timeZone: 'America/New_York', timeZoneName: 'short' }).includes('EDT') ? 16 : 17
+    let now = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate(), nyNoonUtcHour)
+    if (now > Date.now()) now -= 24 * 60 * 60 * 1000
     for (let i = 0; i < 21; i++) {
       fake.tables.pet_orders.push({ id: `o-busy-${i}`, order_number: `SP-B${i}`, payment_status: 'paid', order_status: i === 0 ? 'cancelled' : 'confirmed', referrer_id: KID })
       fake.tables.referral_rewards.push({ id: `r-busy-${i}`, order_id: `o-busy-${i}`, referrer_id: KID, status: 'rewarded', amount_sats: 10000, referral_number: i + 2, created_at: new Date(now - 60_000 * (i + 1)).toISOString() })

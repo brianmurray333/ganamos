@@ -10,6 +10,7 @@ import { reverseGeocode, getTravelTimes, getCurrentLocationWithName, type Travel
 import { Car, Footprints, CheckCircle, Clock, Circle, Timer, PawPrint, User } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
+import { postAssignees, type AssigneeProfile } from "@/lib/post-assignees"
 import { BigWordsPanel, isPhotoless, rememberBigWordsColor, type BigWordsColorName } from "@/components/big-words-panel"
 
 // State abbreviation mapping
@@ -619,29 +620,8 @@ export function PostCard({
                     </span>
                   </div>
                 )}
-                {/* Assigned to individual - show lock icon with first name */}
-                {post.assigned_to_user && (
-                  <div className="flex items-center ml-2">
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      width="14"
-                      height="14"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="mr-1 text-muted-foreground"
-                    >
-                      <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-                      <path d="m7 11V7a5 5 0 0 1 10 0v4" />
-                    </svg>
-                    <span className="text-phi-sm text-muted-foreground truncate max-w-20">
-                      {post.assigned_to_user.name?.split(" ")[0] || "Assigned"}
-                    </span>
-                  </div>
-                )}
+                {/* Sent to people: one shows a lock and their first name; several show stacked avatars */}
+                <AssigneesBadge people={postAssignees(post)} />
               </div>
             </div>
 
@@ -773,5 +753,55 @@ export function PostCard({
         }
       `}</style>
     </>
+  )
+}
+
+const assigneeFirstName = (p: AssigneeProfile) => p.name?.trim().split(/\s+/)[0] || (p.username ? `@${p.username}` : "")
+
+/** Who a job was sent to, on the card's meta line: up to 3 avatars, then +N */
+export function AssigneesBadge({ people }: { people: AssigneeProfile[] }) {
+  if (people.length === 0) return null
+  if (people.length === 1) {
+    return (
+      <div className="flex items-center ml-2">
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="mr-1 text-muted-foreground"
+        >
+          <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+          <path d="m7 11V7a5 5 0 0 1 10 0v4" />
+        </svg>
+        <span className="text-phi-sm text-muted-foreground truncate max-w-20">
+          {assigneeFirstName(people[0]) || "Assigned"}
+        </span>
+      </div>
+    )
+  }
+  const shown = people.slice(0, 3)
+  const more = people.length - shown.length
+  const names = people.map(assigneeFirstName).filter(Boolean)
+  const label = `Sent to ${people.length} people${names.length ? `: ${names.join(", ")}` : ""}`
+  return (
+    <div className="flex items-center ml-2" role="img" aria-label={label} title={label}>
+      <div className="flex -space-x-1.5">
+        {shown.map((p) => (
+          <Avatar key={p.id} className="h-[18px] w-[18px] ring-2 ring-background">
+            {p.avatar_url ? <AvatarImage src={p.avatar_url} alt="" /> : null}
+            <AvatarFallback className="bg-purple-100 text-[9px] font-semibold text-purple-800 dark:bg-purple-500/25 dark:text-purple-100">
+              {(assigneeFirstName(p).replace("@", "")[0] || "?").toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+        ))}
+      </div>
+      {more > 0 && <span className="ml-1 text-phi-sm text-muted-foreground">+{more}</span>}
+    </div>
   )
 }

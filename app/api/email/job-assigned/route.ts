@@ -1,24 +1,38 @@
 import { NextResponse } from "next/server"
+import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
+import { cookies } from "next/headers"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { renderEmail, escapeHtml } from "@/lib/email-layout"
+import { isActiveChildOf } from "@/lib/connected-account-access"
+
+/** Assignment emails go out right after posting; older jobs aren't emailed again */
+const SEND_WINDOW_MS = 30 * 60 * 1000
 
 /**
  * Send email notification when a job is assigned to a specific person
  * Skips child accounts (emails ending with @ganamos.app)
- * 
- * Security: Validates the post exists and matches the claimed assignment
- * to prevent abuse/spam
+ *
+ * Security (anti-spam): the caller must be signed in and be the job's
+ * poster, or a linked parent of the poster (posting as their kid); the
+ * recipient must be one of the job's assignees (post_assignees, or the legacy
+ * assigned_to); the job must be live and just posted.
  */
 export async function POST(request: Request) {
   try {
-    const body = await request.json()
-    const { postId, assignedToUserId, assignerUserId } = body
+    const body = await request.json().catch(() => ({}))
+    const { postId, assignedToUserId, assignerUserId } = body ?? {}
 
-    if (!postId || !assignedToUserId || !assignerUserId) {
+    if (typeof postId !== "string" || typeof assignedToUserId !== "string") {
       return NextResponse.json(
         { success: false, error: "Missing required parameters" },
         { status: 400 }
       )
+    }
+
+    const authClient = createRouteHandlerClient({ cookies })
+    const { data: { user }, error: authError } = await authClient.auth.getUser()
+    if (authError || !user) {
+      return NextResponse.json({ success: false, error: "Not authenticated" }, { status: 401 })
     }
 
     // Use service role key for admin access to bypass RLS
@@ -29,11 +43,11 @@ export async function POST(request: Request) {
     // SECURITY: Verify the post exists and the assignment is legitimate
     const { data: post, error: postError } = await adminSupabase
       .from("posts")
-      .select("id, user_id, assigned_to, title, description, reward")
+      .select("id, user_id, assigned_to, title, description, reward, created_at, deleted_at")
       .eq("id", postId)
       .single()
 
-    if (postError || !post) {
+    if (postError || !post || post.deleted_at) {
       console.log("[Job Assigned Email] Post not found:", postId)
       return NextResponse.json(
         { success: false, error: "Post not found" },
@@ -41,18 +55,34 @@ export async function POST(request: Request) {
       )
     }
 
-    // Verify the post was created by the claimed assigner
-    if (post.user_id !== assignerUserId) {
-      console.log("[Job Assigned Email] Assigner mismatch:", { postUserId: post.user_id, claimedAssigner: assignerUserId })
+    // The caller posted it (themselves, or as their kid)
+    const callerIsPoster =
+      post.user_id === user.id || (await isActiveChildOf(adminSupabase as any, user.id, post.user_id))
+    if (!callerIsPoster || (assignerUserId != null && assignerUserId !== post.user_id)) {
+      console.log("[Job Assigned Email] Caller is not the poster:", { postId })
       return NextResponse.json(
         { success: false, error: "Unauthorized" },
         { status: 403 }
       )
     }
 
-    // Verify the post is actually assigned to the claimed user
-    if (post.assigned_to !== assignedToUserId) {
-      console.log("[Job Assigned Email] Assignment mismatch:", { postAssignedTo: post.assigned_to, claimedAssignee: assignedToUserId })
+    if (!post.created_at || Date.now() - new Date(post.created_at).getTime() > SEND_WINDOW_MS) {
+      return NextResponse.json({ success: false, error: "Too late to notify" }, { status: 400 })
+    }
+
+    // The recipient is one of the job's assignees
+    let isAssignee = post.assigned_to === assignedToUserId
+    if (!isAssignee) {
+      const { data: rows } = await adminSupabase
+        .from("post_assignees")
+        .select("user_id")
+        .eq("post_id", postId)
+        .eq("user_id", assignedToUserId)
+        .limit(1)
+      isAssignee = !!rows?.length
+    }
+    if (!isAssignee) {
+      console.log("[Job Assigned Email] Recipient is not an assignee:", { postId })
       return NextResponse.json(
         { success: false, error: "Assignment mismatch" },
         { status: 400 }
@@ -103,7 +133,7 @@ export async function POST(request: Request) {
     const { data: assignerProfile } = await adminSupabase
       .from("profiles")
       .select("name, username")
-      .eq("id", assignerUserId)
+      .eq("id", post.user_id)
       .single()
 
     const assignerName = assignerProfile?.name || assignerProfile?.username || "Someone"

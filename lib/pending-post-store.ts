@@ -13,10 +13,17 @@ import { notifyPostsChanged } from "@/lib/feed-events"
 
 export interface PostDraftPerson {
   id: string
-  name: string
-  username: string
-  avatar_url?: string
+  name?: string | null
+  username?: string | null
+  avatar_url?: string | null
+  role?: "parent" | "kid"
 }
+
+/** Who the job was for (the "Post to" picker's value) */
+export type PostDraftAudience =
+  | { kind: "public" }
+  | { kind: "group"; group: { id: string; name: string } }
+  | { kind: "people"; people: PostDraftPerson[] }
 
 /** Everything the user entered on /post/new, so a failed submit loses nothing. */
 export interface PostDraft {
@@ -25,9 +32,11 @@ export interface PostDraft {
   /** Base64 data URL (or remote URL) of the photo, or null for no photo. */
   image: string | null
   location: { name: string; lat: number; lng: number; displayName?: string } | null
-  selectedGroupId: string | null
-  assignedTo: string | null
-  assignedToProfile: PostDraftPerson | null
+  audience?: PostDraftAudience
+  /** Drafts from before multi-assign (read by lib/post-audience audienceFromDraft) */
+  selectedGroupId?: string | null
+  assignedTo?: string | null
+  assignedToProfile?: PostDraftPerson | null
 }
 
 export type PendingPostStatus = "pending" | "success" | "error"

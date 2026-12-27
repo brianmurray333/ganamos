@@ -11,9 +11,11 @@
  *   1. cancels the kid's own open posts (refunded to the kid; step 2 hands
  *      those sats on with the rest) and jobs sent only to the kid (refunded to
  *      whoever posted them). lib/post-cancel: atomic, once-only, funded
- *      rewards only. A job sent only to them is one with assigned_to set and
- *      no group_id: posts RLS shows it to nobody but the poster, the assignee
- *      and their parents, so nobody else could take it.
+ *      rewards only. A job sent only to them is one assigned to them
+ *      (assigned_to or post_assignees) with no group_id and no other
+ *      assignee: posts RLS shows it to nobody but the poster, the assignee
+ *      and their parents, so nobody else could take it. A job sent to them
+ *      and others stays posted for the others.
  *   2. remove_kid_account (one database transaction, with every check made
  *      again under the locks): unassigns group jobs assigned to the kid (they
  *      stay posted, with their reward, for the rest of the group), removes the
@@ -155,30 +157,94 @@ async function checkRemoval(admin: SupabaseClient, parentId: string, kidId: stri
 type OpenJob = { id: string; user_id: string | null; title: string | null; reward: number | null }
 
 /**
- * Cancelled and refunded on removal: the kid's own open posts, and jobs sent
- * only to them (assigned to them with no group, so nobody else can take one)
+ * A job lookup failed. Removal must stop rather than read a failed lookup as
+ * "no jobs" or "not shared": that could cancel and refund a job other kids
+ * were also sent.
  */
-async function openJobs(admin: SupabaseClient, kidId: string): Promise<OpenJob[]> {
-  const { data } = await admin
-    .from("posts")
-    .select("id, user_id, title, reward")
-    .is("deleted_at", null)
-    .not("fixed", "is", true)
-    .or(`user_id.eq.${kidId},and(assigned_to.eq.${kidId},group_id.is.null)`)
-  return (data || []) as OpenJob[]
+class JobLookupError extends Error {
+  constructor(what: string, cause: unknown) {
+    super(`job lookup failed: ${what}`)
+    this.name = "JobLookupError"
+    ;(this as any).cause = cause
+  }
 }
 
-/** Group jobs assigned to them (unassigned on removal, still posted) */
+/** Open (not fixed, not deleted) jobs the kid is in post_assignees for, with every assignee */
+async function openJobsSentToKid(
+  admin: SupabaseClient,
+  kidId: string,
+): Promise<Array<OpenJob & { group_id: string | null; assignees: string[] }>> {
+  const { data: mine, error: mineError } = await admin.from("post_assignees").select("post_id").eq("user_id", kidId)
+  if (mineError) throw new JobLookupError("kid's assignments", mineError)
+  const ids = [...new Set((mine || []).map((r: { post_id: string }) => r.post_id))]
+  if (ids.length === 0) return []
+  const [{ data: posts, error: postsError }, { data: all, error: allError }] = await Promise.all([
+    admin
+      .from("posts")
+      .select("id, user_id, title, reward, group_id")
+      .in("id", ids)
+      .is("deleted_at", null)
+      .not("fixed", "is", true),
+    admin.from("post_assignees").select("post_id, user_id").in("post_id", ids),
+  ])
+  if (postsError) throw new JobLookupError("assigned jobs", postsError)
+  if (allError) throw new JobLookupError("job assignees", allError)
+  const byPost = new Map<string, string[]>()
+  for (const r of (all || []) as Array<{ post_id: string; user_id: string }>) {
+    byPost.set(r.post_id, [...(byPost.get(r.post_id) || []), r.user_id])
+  }
+  return ((posts || []) as any[]).map((p) => ({ ...p, assignees: byPost.get(p.id) || [] }))
+}
+
+/**
+ * Cancelled and refunded on removal: the kid's own open posts, and jobs sent
+ * only to them (assigned to them with no group and no other assignee, so
+ * nobody else can take one). Same rule as remove_kid_account's open_jobs.
+ */
+async function openJobs(admin: SupabaseClient, kidId: string): Promise<OpenJob[]> {
+  const [{ data, error }, sent] = await Promise.all([
+    admin
+      .from("posts")
+      .select("id, user_id, title, reward")
+      .is("deleted_at", null)
+      .not("fixed", "is", true)
+      .or(`user_id.eq.${kidId},and(assigned_to.eq.${kidId},group_id.is.null)`),
+    openJobsSentToKid(admin, kidId),
+  ])
+  if (error) throw new JobLookupError("open jobs", error)
+  const sharedIds = new Set(sent.filter((p) => p.assignees.some((u) => u !== kidId)).map((p) => p.id))
+  const jobs = new Map<string, OpenJob>()
+  for (const p of (data || []) as any[]) {
+    // assigned_to is the kid but others were sent it too: it stays posted for them
+    if (p.user_id !== kidId && sharedIds.has(p.id)) continue
+    jobs.set(p.id, { id: p.id, user_id: p.user_id, title: p.title, reward: p.reward })
+  }
+  for (const p of sent) {
+    if (p.group_id || sharedIds.has(p.id) || jobs.has(p.id)) continue
+    jobs.set(p.id, { id: p.id, user_id: p.user_id, title: p.title, reward: p.reward })
+  }
+  return [...jobs.values()]
+}
+
+/** Jobs given to them that stay posted for others: group jobs, and jobs sent to others too */
 async function givenJobCount(admin: SupabaseClient, kidId: string): Promise<number> {
-  const { count } = await admin
-    .from("posts")
-    .select("id", { count: "exact", head: true })
-    .is("deleted_at", null)
-    .not("fixed", "is", true)
-    .eq("assigned_to", kidId)
-    .not("group_id", "is", null)
-    .neq("user_id", kidId)
-  return count || 0
+  const [{ data: groupJobs, error: groupJobsError }, sent] = await Promise.all([
+    admin
+      .from("posts")
+      .select("id")
+      .is("deleted_at", null)
+      .not("fixed", "is", true)
+      .eq("assigned_to", kidId)
+      .not("group_id", "is", null)
+      .neq("user_id", kidId),
+    openJobsSentToKid(admin, kidId),
+  ])
+  if (groupJobsError) throw new JobLookupError("group jobs", groupJobsError)
+  const ids = new Set(((groupJobs || []) as Array<{ id: string }>).map((p) => p.id))
+  for (const p of sent) {
+    if (p.user_id !== kidId && (p.group_id || p.assignees.some((u) => u !== kidId))) ids.add(p.id)
+  }
+  return ids.size
 }
 
 /**
@@ -212,12 +278,26 @@ export async function previewKidRemoval(
   }
   if (!isManagedKidEmail(kid.email)) return { kind: "linked", ...empty }
 
-  const [{ data: pet }, jobs, given, check] = await Promise.all([
-    admin.from("devices").select("pet_name").eq("user_id", kidId).limit(1).maybeSingle(),
-    openJobs(admin, kidId),
-    givenJobCount(admin, kidId),
-    checkRemoval(admin, parentId, kidId),
-  ])
+  let pet: { pet_name: string | null } | null
+  let jobs: OpenJob[]
+  let given: number
+  let check: CheckResult
+  try {
+    const [petRes, j, g, c] = await Promise.all([
+      admin.from("devices").select("pet_name").eq("user_id", kidId).limit(1).maybeSingle(),
+      openJobs(admin, kidId),
+      givenJobCount(admin, kidId),
+      checkRemoval(admin, parentId, kidId),
+    ])
+    pet = petRes.data
+    jobs = j
+    given = g
+    check = c
+  } catch (err) {
+    // A failed lookup: show nothing rather than a wrong count
+    console.error("[remove-kid] preview lookup failed:", err)
+    return null
+  }
   let blocker: RemoveKidBlocker | null = null
   if (!check.ok) {
     if (!BLOCKERS.includes(check.reason)) return null
@@ -270,7 +350,15 @@ export async function removeKidAccount(admin: SupabaseClient, parentId: string, 
 
   // 1. Their own open posts and jobs sent only to them go, each poster refunded
   let refundedJobs = 0
-  for (const job of await openJobs(admin, kidId)) {
+  let toCancel: OpenJob[]
+  try {
+    toCancel = await openJobs(admin, kidId)
+  } catch (err) {
+    // Nothing cancelled yet: stop here rather than guess which jobs are shared
+    console.error("[remove-kid] job lookup failed:", err)
+    return refusal(kidName, "db_error")
+  }
+  for (const job of toCancel) {
     const res = await cancelPostAndRefund(admin, job, {
       memo: `Refund: ${kidName}'s account was removed (${job.title || "job"})`,
     })

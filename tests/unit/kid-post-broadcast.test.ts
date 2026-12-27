@@ -61,10 +61,13 @@ describe('publishing posts outside Ganamos', () => {
         post('kid-public-upper', { user_id: KID }),
         post('adult-group', { group_id: 'g1' }),
         post('adult-assigned', { assigned_to: KID }),
+        // Sent to people, its assigned_to since cleared (e.g. on expiry)
+        post('adult-sent'),
         post('adult-deleted', { deleted_at: '2026-01-01T00:00:00Z' }),
         post('anonymous', { user_id: null }),
         post('orphan', { user_id: 'aaaaaaaa-0000-4000-8000-00000000dead' }),
       ],
+      post_assignees: [{ post_id: 'adult-sent', user_id: KID }],
     })
     toNostr = vi.spyOn(nostrLib, 'postToNostr').mockResolvedValue({ success: true, eventId: 'e1', relaysPublished: 1 } as any)
     toSphinx = vi.spyOn(sphinxLib, 'postToSphinx').mockResolvedValue({ success: true } as any)
@@ -101,7 +104,7 @@ describe('publishing posts outside Ganamos', () => {
     expect(toSphinx).not.toHaveBeenCalled()
   })
 
-  it.each(['adult-group', 'adult-assigned'])('never publishes a non-public post (%s)', async (id) => {
+  it.each(['adult-group', 'adult-assigned', 'adult-sent'])('never publishes a non-public post (%s)', async (id) => {
     expect((await NOSTR_POST(req('nostr', id))).status).toBe(403)
     expect((await SPHINX_POST(req('sphinx', id))).status).toBe(403)
     expect(toNostr).not.toHaveBeenCalled()

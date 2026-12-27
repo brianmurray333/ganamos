@@ -188,6 +188,23 @@ export interface Database {
           expiry_warning_sent_at?: string | null
         }
       }
+      post_assignees: {
+        Row: {
+          post_id: string
+          user_id: string
+          created_at: string
+        }
+        Insert: {
+          post_id: string
+          user_id: string
+          created_at?: string
+        }
+        Update: {
+          post_id?: string
+          user_id?: string
+          created_at?: string
+        }
+      }
       groups: {
         Row: {
           id: string
@@ -606,6 +623,13 @@ export interface Database {
         Args: Record<string, never>
         Returns: string | null
       }
+      assignable_user_ids: {
+        Args: {
+          p_user_id: string
+          p_ids: string[]
+        }
+        Returns: string[]
+      }
       create_post_atomic: {
         Args: {
           p_post_id: string
@@ -625,6 +649,7 @@ export interface Database {
           p_created_by_avatar?: string | null
           p_expires_at?: string | null
           p_memo?: string | null
+          p_assignees?: string[] | null
         }
         Returns: {
           success: boolean
