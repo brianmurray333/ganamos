@@ -56,6 +56,8 @@ export interface EmailContent {
   greeting?: string
   /** Paragraphs of HTML shown under the greeting */
   paragraphs?: string[]
+  /** Raw HTML blocks shown after the paragraphs (escape user text first) */
+  blocks?: string[]
   /** Label/value rows, River style */
   details?: Array<[label: string, value: string]>
   /** Highlighted box, e.g. a fixer's note or a warning */
@@ -123,6 +125,7 @@ export function renderEmail(content: EmailContent): string {
   )
   if (content.greeting) parts.push(p(`Hello ${content.greeting},`))
   for (const para of content.paragraphs ?? []) parts.push(p(para))
+  for (const block of content.blocks ?? []) parts.push(block)
 
   if (content.details?.length) {
     const rows = content.details

@@ -100,16 +100,17 @@ describe('generateEmailHTML', () => {
     expect(html).toContain('786,780 sats')
     expect(html).toContain('765,230 sats')
     expect(html).toContain('+21,550 sats')
-    expect(html).toContain('Node holds more than the app accounts for')
+    // A surplus over SURPLUS_ALERT_SATS is amber, not red: nobody is short
+    expect(html).toContain('Large surplus: node holds +21,550 sats more than owed')
   })
 
   it('reports in sync once the operator credit covers the difference', () => {
     const html = generateEmailHTML(
       summary({ ...breakdown, adjustments: 21_550, totalAppBalance: 786_780 }, 786_780)
     )
-    expect(html).toContain('In sync')
+    expect(html).toContain('Books balanced: in sync')
     expect(html).toContain('Operator credit')
-    expect(html).not.toContain('Node holds more')
+    expect(html).not.toContain('surplus')
   })
 
   it('counts the closing-fee reserve in the node balance it compares', () => {
@@ -126,7 +127,7 @@ describe('generateEmailHTML', () => {
     const d = { ...summary({ ...breakdown, totalAppBalance: 786_780 }, 785_858), nodeTelemetry: telemetry } as any
     const html = generateEmailHTML(d)
     expect(html).toContain('786,780 sats')
-    expect(html).toContain('In sync')
+    expect(html).toContain('Books balanced: in sync')
     expect(html).toContain('922 sats, counted in the node balance')
 
     // Without readable channels the reserve isn't counted, and the email says so
@@ -135,7 +136,7 @@ describe('generateEmailHTML', () => {
     expect(html2).toContain('closing-fee reserve not counted')
     expect(html2).toContain('Unknown (channels unreadable), not counted in the node balance')
     expect(html2).not.toContain('counted in the node balance;')
-    expect(html2).toContain('App owes more than the node holds')
+    expect(html2).toContain('Shortfall: app owes 922 sats more than the node holds')
   })
 
   it('says the node is unavailable instead of comparing against a zero balance', () => {
@@ -145,7 +146,7 @@ describe('generateEmailHTML', () => {
     const html = generateEmailHTML(d)
     expect(html).toContain('Node unreachable')
     expect(html).toContain('LND timeout')
-    expect(html).not.toContain('App owes more')
+    expect(html).not.toContain('Shortfall')
     expect(html).not.toContain('−765,230')
   })
 

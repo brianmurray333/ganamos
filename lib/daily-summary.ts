@@ -5,6 +5,8 @@ import { sendEmail } from './email'
 import { renderEmail, escapeHtml, EMAIL_BASE_URL } from './email-layout'
 import { lndRequest } from './lightning'
 import { getNodeTelemetry, type NodeTelemetry } from './node-telemetry'
+import { collectDailyActivity, type DailyActivity } from './daily-summary-activity'
+import { balanceVerdict, sats, signedSats, summaryBlocks, summaryPreheader, TONES } from './daily-summary-email'
 
 let supabase: SupabaseClient<Database> | null = null
 
@@ -678,6 +680,8 @@ export interface DailySummaryData {
     referralAlerts: number
     refunds: number
   }
+  /** The last 24 hours: users, jobs, fixes, money, orders, pets, and what needs the admin */
+  activity?: DailyActivity
   mergedPRs: {
     count: number
     prs: Array<{
@@ -764,6 +768,9 @@ export async function getDailySummaryData(): Promise<DailySummaryData> {
   // Referral alerts and pet order refunds (lib/referral-admin.ts), last 24 hours
   const notices = await getNoticeCounts(supabaseClient as SupabaseClient<any>, yesterdayIso)
 
+  // Last 24 hours of activity; never throws (a failed metric shows as n/a)
+  const activity = await collectDailyActivity(supabaseClient as SupabaseClient<any>)
+
   // Perform balance audit
   const balanceAudit = await performBalanceAudit()
 
@@ -814,6 +821,7 @@ export async function getDailySummaryData(): Promise<DailySummaryData> {
       activeUsers
     },
     notices,
+    activity,
     mergedPRs: mergedPRsData
   }
 }
@@ -834,11 +842,7 @@ async function getNoticeCounts(db: SupabaseClient<any>, sinceIso: string): Promi
   return { referralAlerts, refunds }
 }
 
-/** Differences at or under this many sats count as in sync (in-flight payments, rounding). */
-export const BALANCE_TOLERANCE_SATS = 100
-
-const sats = (n: number) => `${n.toLocaleString('en-US')} sats`
-const signedSats = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toLocaleString('en-US')} sats`
+export { BALANCE_TOLERANCE_SATS, SURPLUS_ALERT_SATS, balanceVerdict } from './daily-summary-email'
 
 /**
  * Sats the node holds back to pay the closing fee of channels it opened. LND
@@ -852,19 +856,25 @@ export function closingFeeReserveSats(data: DailySummaryData): number | null {
   return t.channels.closingFeeReserve
 }
 
+/**
+ * The admin's daily email. Difference = node (channel + pending + on-chain +
+ * closing-fee reserve) − app (everything owed or held): positive is a surplus
+ * on the node, negative a shortfall. See lib/daily-summary-email.ts.
+ */
 export function generateEmailHTML(data: DailySummaryData, date: Date = new Date()): string {
   const b = data.balanceBreakdown
   const reserve = closingFeeReserveSats(data)
   // Compared against the app: channel + pending + on-chain + closing-fee reserve
   const node = data.nodeBalance.total_balance + (reserve ?? 0)
   const difference = node - b.totalAppBalance
-  const inSync = Math.abs(difference) <= BALANCE_TOLERANCE_SATS
   const nodeUnavailable = Boolean(data.nodeBalanceError)
+  const verdict = balanceVerdict(nodeUnavailable ? null : difference, { nodeError: data.nodeBalanceError })
+  const diffColor = TONES[verdict.tone].text
 
   const details: Array<[string, string]> = [
     ['Node balance', nodeUnavailable ? 'Unavailable' : `<strong>${sats(node)}</strong>${reserve === null ? ' (closing-fee reserve not counted: channels unreadable)' : ''}`],
     ['App balance', `<strong>${sats(b.totalAppBalance)}</strong>`],
-    ['Difference', nodeUnavailable ? 'Unknown' : `<strong style="color:${inSync ? '#15803d' : '#b91c1c'};">${signedSats(difference)}</strong>`],
+    ['Difference (node − app)', nodeUnavailable ? 'Unknown' : `<strong style="color:${diffColor};">${signedSats(difference)}</strong>`],
     ['User balances', sats(b.userBalances)],
     ['Open rewards', sats(b.openIssuesBalance)],
   ]
@@ -893,26 +903,27 @@ export function generateEmailHTML(data: DailySummaryData, date: Date = new Date(
     if (t.onchainUnconfirmed) details.push(['Unconfirmed on-chain', sats(t.onchainUnconfirmed)])
     if (t.errors.length) details.push(['Telemetry unavailable', escapeHtml(t.errors.join(', '))])
   }
+  const audit = data.balanceAudit
+  if (audit) {
+    details.push(['Per-user ledger audit', audit.status === 'passed'
+      ? `Passed (${audit.totalUsers} users)`
+      : `<span style="color:#b91c1c;">${audit.usersWithDiscrepancies} of ${audit.totalUsers} users don't match their transactions (${sats(audit.totalDiscrepancy)} total)</span>`])
+  }
 
-  const callout = nodeUnavailable
-    ? { tone: 'warning' as const, title: 'Node unreachable', html: escapeHtml(data.nodeBalanceError) }
-    : inSync
-      ? { tone: 'success' as const, title: 'In sync', html: 'The app balance matches the node balance.' }
-      : {
-          tone: 'warning' as const,
-          title: difference > 0 ? 'Node holds more than the app accounts for' : 'App owes more than the node holds',
-          html: `The node balance is the source of truth. The app balance is off by ${sats(Math.abs(difference))}.`,
-        }
-
-  const dateLabel = date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })
+  const dateLabel = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })
 
   return renderEmail({
     theme: 'amber',
     title: 'Daily Summary',
-    preheader: nodeUnavailable ? 'Node balance unavailable' : inSync ? `Balances in sync · ${sats(node)} on the node` : `Balances off by ${signedSats(difference)}`,
-    paragraphs: [escapeHtml(dateLabel)],
-    details,
-    callout,
+    preheader: summaryPreheader(verdict, data.activity),
+    paragraphs: [`<span style="color:#6b7280;">${escapeHtml(dateLabel)}</span>`],
+    blocks: summaryBlocks({
+      verdict,
+      treasuryRows: details,
+      activity: data.activity,
+      apiHealth: data.apiHealth as any,
+      now: data.activity ? new Date(data.activity.now) : date,
+    }),
     button: { label: 'Open Admin', href: `${EMAIL_BASE_URL}/admin` },
   })
 }
