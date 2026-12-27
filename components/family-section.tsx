@@ -13,6 +13,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
 import { toast } from "@/components/ui/toast"
 import type { Profile } from "@/lib/database.types"
+import { fetchMyProfiles, PUBLIC_PROFILE_COLUMNS } from "@/lib/my-profiles"
 
 type AddedMember = { id: string; username: string; name: string; avatar_url: string | null }
 
@@ -154,7 +155,30 @@ export function FamilySection({
   // Your view: who in your family is a parent (a co-parent can be linked
   // too), so they go after your kids. Asking also links you to kids the other
   // parent added (ganamos_ensure_family), so your accounts load again after it.
+  // The other parents get a tile of their own, with their balance: co-parents
+  // see each other's (get_my_profiles returns a co-parent's full row).
   const [familyParentIds, setFamilyParentIds] = useState<Set<string>>(new Set())
+  const [coParents, setCoParents] = useState<Profile[]>([])
+  // The other parents' rows: full ones (with balance) from get_my_profiles;
+  // a parent it doesn't return (not an approved admin) shows public fields
+  // only, no balance. Never read private columns from the table: refused.
+  // null: couldn't load, keep what's showing.
+  const loadCoParents = async (ids: string[]): Promise<Profile[] | null> => {
+    if (ids.length === 0) return []
+    const { data: full, error } = await fetchMyProfiles(supabase, ids)
+    if (error) return null
+    const byId = new Map<string, Profile>()
+    for (const p of full || []) {
+      if (ids.includes(p.id)) byId.set(p.id, { ...p, balance: typeof p.balance === "number" ? p.balance : -1 })
+    }
+    const missing = ids.filter((id) => !byId.has(id))
+    if (missing.length > 0) {
+      const { data: rows } = await supabase.from("profiles").select(PUBLIC_PROFILE_COLUMNS).in("id", missing)
+      for (const r of (rows || []) as any[]) byId.set(r.id, { ...r, balance: -1 } as Profile)
+    }
+    return ids.map((id) => byId.get(id)).filter((p): p is Profile => !!p)
+  }
+
   useEffect(() => {
     if (viewingAsKid || !user) return
     let cancelled = false
@@ -163,7 +187,11 @@ export function FamilySection({
       .then((json) => {
         if (cancelled || !json) return
         const members = (json.family?.members || []) as Array<{ id: string; role: string }>
-        setFamilyParentIds(new Set(members.filter((m) => m.role === "parent" && m.id !== user.id).map((m) => m.id)))
+        const parentIds = members.filter((m) => m.role === "parent" && m.id !== user.id).map((m) => m.id)
+        setFamilyParentIds(new Set(parentIds))
+        return loadCoParents(parentIds).then((rows) => {
+          if (!cancelled && rows) setCoParents(rows)
+        })
       })
       .catch(() => {})
       .finally(() => {
@@ -199,7 +227,7 @@ export function FamilySection({
   // Track when accounts have been loaded at least once
   // Set to true when we have accounts OR after 800ms (to handle no-accounts case)
   useEffect(() => {
-    const totalCount = (connectedAccounts?.length || 0) + familyMembers.length
+    const totalCount = (connectedAccounts?.length || 0) + familyMembers.length + coParents.length
     if (totalCount > 0) {
       setHasLoadedAccounts(true)
       // Update cached count when real accounts load
@@ -213,7 +241,7 @@ export function FamilySection({
       }, 800);
       return () => clearTimeout(timer);
     }
-  }, [connectedAccounts, familyMembers, cachedFamilyCount])
+  }, [connectedAccounts, familyMembers, coParents, cachedFamilyCount])
 
   // Tap: the person's mini profile (send sats, switch to a child's account,
   // remove from favorites). No long-press: a scroll that started on a tile
@@ -253,8 +281,10 @@ export function FamilySection({
     return balance.toLocaleString()
   }
 
-  // Combine connected accounts (child accounts) with family members (quick contacts)
-  // Deduplicate by ID in case someone appears in both lists
+  // Combine connected accounts (child accounts), the other parents and family
+  // members (quick contacts). Deduplicate by ID in case someone appears in
+  // more than one list: a kid's row wins, then the co-parent's (it has their
+  // balance; a quick contact's doesn't)
   const getAccountsToShow = () => {
     if (viewingAsKid) return kidFamily || []
     const connected = (connectedAccounts || []).filter(account => account !== null)
@@ -263,6 +293,9 @@ export function FamilySection({
     // Use a Map to deduplicate by ID
     const accountMap = new Map<string, Profile>()
     connected.forEach(account => accountMap.set(account.id, account))
+    coParents.forEach(parent => {
+      if (familyParentIds.has(parent.id) && !accountMap.has(parent.id)) accountMap.set(parent.id, parent)
+    })
     members.forEach(member => {
       if (!accountMap.has(member.id)) {
         accountMap.set(member.id, member)
@@ -379,10 +412,22 @@ export function FamilySection({
         person={selected}
         onOpenChange={(o) => !o && setSelected(null)}
         // A kid's own accounts; and viewing as a kid, the parent's own tile
-        // switches back to them
-        canSwitch={!!selected && (connectedIds.has(selected.id) || (viewingAsKid && selected.id === user?.id))}
+        // switches back to them. A co-parent is never a kid here: send sats
+        // only, even if they're linked or a favorite too (they'd stay on the
+        // card anyway, as the other parent)
+        canSwitch={
+          !!selected &&
+          ((!viewingAsKid && connectedIds.has(selected.id) && !familyParentIds.has(selected.id)) ||
+            (viewingAsKid && (connectedIds.has(selected.id) || selected.id === user?.id)))
+        }
         isSwitchBack={viewingAsKid && !!selected && selected.id === user?.id}
-        canRemove={!viewingAsKid && !!selected && favoriteIds.has(selected.id) && !connectedIds.has(selected.id)}
+        canRemove={
+          !viewingAsKid &&
+          !!selected &&
+          favoriteIds.has(selected.id) &&
+          !connectedIds.has(selected.id) &&
+          !familyParentIds.has(selected.id)
+        }
         onRemove={removeFavorite}
       />
     </div>

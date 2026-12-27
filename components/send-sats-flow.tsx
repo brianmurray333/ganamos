@@ -17,6 +17,7 @@ import { ArrowLeft, X, QrCode, User, Wallet, ChevronDown, CheckCircle2 } from "l
 import { useAuth } from "@/components/auth-provider"
 import { formatSatsValue } from "@/lib/utils"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
+import { PUBLIC_PROFILE_COLUMNS } from "@/lib/my-profiles"
 import { LoadingSpinner } from "@/components/loading-spinner"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import Image from "next/image"
@@ -245,16 +246,85 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
     }
   }
 
-  // Get all available recipient accounts (including main account if viewing from child)
+  // Your family's other parents (co-parents), for the quick row in "Send to":
+  // who's a parent comes from /api/family's roles, their names and pictures
+  // from the profiles table's public columns. Your own view only; loaded the
+  // first time the dialog opens.
+  const [coParents, setCoParents] = useState<{ id: string; username: string | null; name: string | null; avatar_url: string | null }[]>([])
+  const coParentsLoadedRef = useRef(false)
+  const mainAccountFirst = !!(activeUserId && user && mainAccountProfile)
+  useEffect(() => {
+    if (!showPasteInput || !user || isConnectedAccount || coParentsLoadedRef.current) return
+    coParentsLoadedRef.current = true
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch("/api/family?only=roles", { cache: "no-store" })
+        const json = res.ok ? await res.json() : null
+        const members = (json?.family?.members || []) as Array<{ id: string; role: string }>
+        const ids = members.filter((m) => m.role === "parent" && m.id !== user.id).map((m) => m.id)
+        if (ids.length === 0) return
+        const { data } = await supabase.from("profiles").select(PUBLIC_PROFILE_COLUMNS).in("id", ids)
+        if (cancelled || !data) return
+        const byId = new Map((data as any[]).map((p) => [p.id, p]))
+        setCoParents(
+          ids
+            .map((id) => byId.get(id))
+            .filter(Boolean)
+            .map((p: any) => ({ id: p.id, username: p.username ?? null, name: p.name ?? null, avatar_url: p.avatar_url ?? null })),
+        )
+      } catch {
+        // No co-parents in the row; the kids still show
+        coParentsLoadedRef.current = false
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [showPasteInput, user, isConnectedAccount, supabase])
+
+  // Get all available recipient accounts: kids first, then co-parents (your
+  // own view), or the main account first when viewing from a child
   const getAvailableRecipients = () => {
-    const recipients = [...connectedAccounts]
+    const recipients: any[] = [...connectedAccounts]
     
     // If viewing from child account, add main account to recipients
-    if (activeUserId && user && mainAccountProfile) {
+    if (mainAccountFirst) {
       recipients.unshift(mainAccountProfile) // Add main account at the beginning
+    } else {
+      const seen = new Set(recipients.map((r) => r?.id))
+      coParents.forEach((p) => {
+        if (!seen.has(p.id)) recipients.push(p)
+      })
     }
     
     return recipients
+  }
+
+  // A username typed out in full that the search found: Continue (or Enter)
+  // takes it without a tap
+  const typedUsername = (modalInputValue.startsWith('@') ? modalInputValue.substring(1) : modalInputValue).trim().toLowerCase()
+  const typedMatch = typedUsername
+    ? usernameSearchResults.find((r) => r.username?.toLowerCase() === typedUsername) ?? null
+    : null
+
+  // A quick avatar or a search result was picked: that's the recipient, on
+  // to the amount (what Continue does for a typed one)
+  const chooseModalRecipient = (account: { id: string; username: string | null; name?: string | null; avatar_url?: string | null }) => {
+    setRecipient(account.username || account.id)
+    setRecipientType("username")
+    setRecipientProfile(account)
+    setInvoiceAmountLocked(false) // Username transfers allow any amount
+    setModalSelectedProfile(null)
+    setUsernameSearchResults([])
+    setHasSearchedUsername(false)
+    setShowPasteInput(false)
+
+    // Reset scroll position after modal closes
+    setTimeout(() => {
+      mainContainerRef.current?.scrollTo({ top: 0, behavior: 'instant' })
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    }, 50)
   }
 
   // Handle family member selection
@@ -706,6 +776,7 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
             {!recipient ? (
               /* Dotted Box for Recipient Selection */
               <button
+                aria-label="Choose who to send to"
                 onClick={() => {
                   // Reset modal state when opening
                   setModalInputValue("")
@@ -947,26 +1018,13 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
                     </button>
                   </div>
                   
-                  {/* Connected Accounts */}
+                  {/* Connected accounts (kids), then co-parents */}
                   {getAvailableRecipients().length > 0 && (
                     <div className="flex flex-wrap gap-2 justify-center">
                       {getAvailableRecipients().map((account) => (
                         <button
                           key={account.id}
-                          onClick={() => {
-                            setRecipient(account.username || account.id)
-                            setRecipientType("username")
-                            setRecipientProfile(account)
-                            setUsernameSearchResults([])
-                            setHasSearchedUsername(false)
-                            setShowPasteInput(false)
-                            
-                            // Reset scroll position after modal closes
-                            setTimeout(() => {
-                              mainContainerRef.current?.scrollTo({ top: 0, behavior: 'instant' })
-                              window.scrollTo({ top: 0, behavior: 'instant' })
-                            }, 50)
-                          }}
+                          onClick={() => chooseModalRecipient(account)}
                           className="flex flex-col items-center gap-1 hover:opacity-80 transition-opacity"
                           title={`Send to ${account.name}`}
                         >
@@ -1004,6 +1062,16 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
                         placeholder="Lightning invoice or @username"
                         value={modalInputValue}
                         onChange={(e) => setModalInputValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          // Enter picks the one result, or the exact username typed
+                          if (e.key !== 'Enter' || modalInputValue.toLowerCase().startsWith('ln')) return
+                          const pick = typedMatch || (usernameSearchResults.length === 1 ? usernameSearchResults[0] : null)
+                          if (pick) {
+                            e.preventDefault()
+                            setModalInputValue(pick.username)
+                            chooseModalRecipient(pick)
+                          }
+                        }}
                         className={`w-full p-3 pr-12 border rounded-lg bg-white dark:bg-gray-800 ${
                           modalInputError 
                             ? 'border-red-500 dark:border-red-500' 
@@ -1042,12 +1110,12 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
                             {usernameSearchResults.map((result) => (
                               <button
                                 key={result.id}
+                                type="button"
+                                // Tapping (or Enter / Space on a focused result)
+                                // picks them and goes on to the amount
                                 onClick={() => {
-                                  // Select this user - update modal state only
                                   setModalInputValue(result.username)
-                                  setModalSelectedProfile(result)
-                                  setUsernameSearchResults([])
-                                  setHasSearchedUsername(false)
+                                  chooseModalRecipient(result)
                                 }}
                                 className={`w-full flex items-center gap-3 p-2 rounded-lg transition-colors ${
                                   modalSelectedProfile?.id === result.id
@@ -1133,25 +1201,15 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
                         } finally {
                           setIsValidatingInvoice(false)
                         }
-                      } else if (modalSelectedProfile) {
-                        // Valid username selected from typeahead
-                        setRecipient(modalSelectedProfile.username)
-                        setRecipientType("username")
-                        setRecipientProfile(modalSelectedProfile)
-                        setInvoiceAmountLocked(false) // Username transfers allow any amount
-                        setShowPasteInput(false)
-                        
-                        // Reset scroll position after modal closes
-                        setTimeout(() => {
-                          mainContainerRef.current?.scrollTo({ top: 0, behavior: 'instant' })
-                          window.scrollTo({ top: 0, behavior: 'instant' })
-                        }, 50)
+                      } else if (modalSelectedProfile || typedMatch) {
+                        // A username typed out in full (tapping a result already went on)
+                        chooseModalRecipient((modalSelectedProfile || typedMatch)!)
                       }
                       // Clear modal state
                       setUsernameSearchResults([])
                       setHasSearchedUsername(false)
                     }}
-                    disabled={(!modalInputValue.toLowerCase().startsWith('ln') && !modalSelectedProfile) || isValidatingInvoice}
+                    disabled={(!modalInputValue.toLowerCase().startsWith('ln') && !modalSelectedProfile && !typedMatch) || isValidatingInvoice}
                     className="w-full px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isValidatingInvoice ? 'Validating...' : 'Continue'}
