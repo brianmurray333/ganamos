@@ -236,7 +236,7 @@ export async function applyCheckoutSession(supabase: any, session: Stripe.Checko
     return { status: "ignored", reason: "checks_failed" }
   }
 
-  if (clearing) return markCardOrderProcessing(supabase, order, idOf(session.payment_intent))
+  if (clearing) return markCardOrderProcessing(supabase, order, idOf(session.payment_intent), tax as number)
 
   // A refund recorded before this payment (the refund event came first): the
   // order is cancelled before the payment is recorded, so the payment is kept
@@ -262,11 +262,17 @@ export async function applyCheckoutSession(supabase: any, session: Stripe.Checko
 /**
  * pending → processing: the session completed with a bank payment that is
  * still clearing. Stores the PaymentIntent (so a refund or dispute finds the
- * order) and emails the buyer once (only the request whose UPDATE moved the
+ * order) and the session's checked sales tax (so the email and the order
+ * page show the total the buyer authorized), then emails the buyer once (only the request whose UPDATE moved the
  * row). Never from paid or failed, so a late or replayed completed event
  * can't undo either. The order stays unshippable: shipPetOrder needs 'paid'.
  */
-async function markCardOrderProcessing(supabase: any, order: PetOrderRow, paymentIntentId: string | null): Promise<CardSessionResult> {
+async function markCardOrderProcessing(
+  supabase: any,
+  order: PetOrderRow,
+  paymentIntentId: string | null,
+  taxCents: number
+): Promise<CardSessionResult> {
   // Also goes into a filter below, so only a well-formed id
   if (!paymentIntentId || !/^pi_[A-Za-z0-9_]{1,250}$/.test(paymentIntentId)) {
     console.error(`[stripe] ALERT: unpaid session for ${order.order_number} has no usable PaymentIntent: nothing recorded`)
@@ -278,7 +284,7 @@ async function markCardOrderProcessing(supabase: any, order: PetOrderRow, paymen
   }
   const { data, error } = await supabase
     .from("pet_orders")
-    .update({ payment_status: "processing", stripe_payment_intent_id: paymentIntentId })
+    .update({ payment_status: "processing", stripe_payment_intent_id: paymentIntentId, tax_usd_cents: taxCents })
     .eq("id", order.id)
     .eq("payment_method", "card")
     .eq("stripe_checkout_session_id", order.stripe_checkout_session_id)
@@ -680,11 +686,54 @@ export interface CardReconcileSummary {
 
 /** How long the cron keeps checking a bank payment that is clearing (they take 3 to 5 business days, sometimes more) */
 const PROCESSING_RECONCILE_DAYS = 21
+/** The cron's interval (vercel.json): each run checks the next batch of clearing orders */
+const RECONCILE_INTERVAL_MS = 5 * 60_000
+/** At most this many clearing orders are listed per run (pages of 1,000 ids) */
+const PROCESSING_LIST_MAX = 10_000
+
+/**
+ * The clearing (processing) card orders to check this run: every eligible
+ * order is listed (ids only, paged), and each run takes the next `batch` of
+ * them in a rotation keyed to the run's time slot, wrapping around. So with
+ * N orders, every one is checked within ceil(N / batch) runs, however long
+ * the oldest ones keep clearing. No extra column: the rotation comes from
+ * the clock.
+ */
+async function clearingOrdersForRun(supabase: any, now: Date, batch: number): Promise<PetOrderRow[]> {
+  const since = new Date(now.getTime() - PROCESSING_RECONCILE_DAYS * 24 * 3600_000).toISOString()
+  const ids: string[] = []
+  for (let from = 0; from < PROCESSING_LIST_MAX; from += 1000) {
+    const { data, error } = await supabase
+      .from("pet_orders")
+      .select("id")
+      .eq("payment_method", "card")
+      .eq("payment_status", "processing")
+      .gte("created_at", since)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + 999)
+    if (error) throw new Error(`Failed to load clearing card orders: ${error.message}`)
+    for (const row of data ?? []) ids.push(row.id)
+    if (!data || data.length < 1000) break
+  }
+  if (ids.length === 0 || batch <= 0) return []
+  let picked = ids
+  if (ids.length > batch) {
+    const slot = Math.floor(now.getTime() / RECONCILE_INTERVAL_MS)
+    const start = (slot * batch) % ids.length
+    picked = Array.from({ length: batch }, (_, i) => ids[(start + i) % ids.length])
+  }
+  const { data: rows, error } = await supabase.from("pet_orders").select(PET_ORDER_COLUMNS).in("id", picked)
+  if (error) throw new Error(`Failed to load clearing card orders: ${error.message}`)
+  // Still clearing (it may have changed since it was listed)
+  return ((rows as PetOrderRow[]) ?? []).filter((o) => o.payment_status === "processing")
+}
 
 /**
  * Cron fallback for missed webhooks: pending card orders created between 10
  * minutes and 2 days ago, and processing ones (a bank payment clearing)
- * created in the last 21 days, are looked up in Stripe and run through the
+ * created in the last 21 days (a rotating batch per run, so every one is
+ * reached: clearingOrdersForRun), are looked up in Stripe and run through the
  * same checks as the webhook. A cleared bank payment's session says paid; a
  * failed one is left to its webhook event (the session alone doesn't say).
  */
@@ -704,18 +753,10 @@ export async function reconcilePendingCardOrders(
     .order("created_at", { ascending: true })
     .limit(options.limit ?? 50)
   if (error) throw new Error(`Failed to load pending card orders: ${error.message}`)
-  const { data: clearing, error: clearingError } = await supabase
-    .from("pet_orders")
-    .select(PET_ORDER_COLUMNS)
-    .eq("payment_method", "card")
-    .eq("payment_status", "processing")
-    .gte("created_at", new Date(now.getTime() - PROCESSING_RECONCILE_DAYS * 24 * 3600_000).toISOString())
-    .order("created_at", { ascending: true })
-    .limit(options.limit ?? 50)
-  if (clearingError) throw new Error(`Failed to load clearing card orders: ${clearingError.message}`)
+  const clearing = await clearingOrdersForRun(supabase, now, options.limit ?? 50)
 
   const summary: CardReconcileSummary = { checked: 0, paid: 0, expired: 0, pending: 0, processing: 0, ignored: 0, errors: 0 }
-  for (const order of [...((orders as PetOrderRow[]) ?? []), ...((clearing as PetOrderRow[]) ?? [])]) {
+  for (const order of [...((orders as PetOrderRow[]) ?? []), ...clearing]) {
     summary.checked++
     try {
       const session = await stripe.checkout.sessions.retrieve(order.stripe_checkout_session_id)

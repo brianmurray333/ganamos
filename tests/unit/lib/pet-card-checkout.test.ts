@@ -668,6 +668,48 @@ describe('delayed (bank) payments: Link bank transfers', () => {
     expect(buyerMails()).toHaveLength(1)
   })
 
+  it('a clearing payment with sales tax stores the tax first, so the email and order page show the full total', async () => {
+    const taxed = unpaid({ amount_total: 6062, total_details: { amount_tax: 462 } })
+    expect(await applyCheckoutSession(db(), taxed)).toMatchObject({ status: 'processing', newlyProcessing: true })
+    expect(order()).toMatchObject({ payment_status: 'processing', tax_usd_cents: 462, amount_paid_usd_cents: null })
+    expect(buyerMails()).toHaveLength(1)
+    expect(buyerMails()[0].html).toContain('$60.62')
+    // Tax counted as price is refused here too
+    fake.tables.pet_orders[0] = cardOrder()
+    expect(await applyCheckoutSession(db(), unpaid({ amount_total: 5600, total_details: { amount_tax: 1 } }))).toMatchObject({ status: 'ignored', reason: 'checks_failed' })
+    expect(order().tax_usd_cents).toBeNull()
+  })
+
+  it('the cron rotates through every clearing order: order 51 and later are checked, not only the oldest 50', async () => {
+    const ids: string[] = []
+    fake.tables.pet_orders = []
+    for (let i = 0; i < 120; i++) {
+      const id = `${String(i).padStart(8, '0')}-2222-4333-8444-555555555555`
+      ids.push(id)
+      fake.tables.pet_orders.push(cardOrder({
+        id, order_number: `SP-C${String(i).padStart(5, '0')}`, stripe_checkout_session_id: `cs_test_${i}`,
+        stripe_payment_intent_id: `pi_test_${i}`, payment_status: 'processing',
+        created_at: new Date(Date.now() - 5 * 24 * 3600_000 + i * 60_000).toISOString(),
+      }))
+    }
+    // Still clearing in Stripe: nothing changes, but record which sessions were looked up
+    const seen = new Set<string>()
+    const stripe = { checkout: { sessions: { retrieve: vi.fn(async (id: string) => {
+      seen.add(id)
+      const i = Number(id.replace('cs_test_', ''))
+      return unpaid({ id, client_reference_id: ids[i], metadata: { order_id: ids[i] }, payment_intent: `pi_test_${i}` })
+    }) } } } as any
+    const t0 = Math.floor(Date.now() / 300_000) * 300_000
+    for (let run = 0; run < 3; run++) {
+      const summary = await reconcilePendingCardOrders(db(), stripe, { now: new Date(t0 + run * 300_000 + 1000) })
+      expect(summary).toMatchObject({ checked: 50, processing: 50, errors: 0 })
+    }
+    expect(seen.size).toBe(120)
+    expect(seen.has('cs_test_50')).toBe(true)
+    expect(seen.has('cs_test_119')).toBe(true)
+    expect(h.send).not.toHaveBeenCalled()
+  })
+
   it('renders both buyer emails with the order and amount, escaping buyer text', () => {
     const o = cardOrder({ full_name: '<b>Eve</b> X', tax_usd_cents: 462 })
     const clearing = renderCardBuyerEmail(o, 'clearing')
