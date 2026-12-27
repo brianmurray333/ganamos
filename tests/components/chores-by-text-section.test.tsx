@@ -27,7 +27,7 @@ it('before verifying: the Ganamos number, Save to contacts, "Confirm your number
   expect(container.textContent).toContain('Text (571) 343-4293 to post jobs via text.')
   expect(screen.getByText('Confirm your number to enable.')).toBeTruthy()
   expect(screen.getByRole('link', { name: '(571) 343-4293' }).getAttribute('href')).toBe('sms:+15713434293')
-  expect(screen.getByRole('link', { name: /save to contacts/i }).getAttribute('href')).toBe('/api/contact/ganamos')
+  expect(screen.getByRole('link', { name: 'Save Ganamos to contacts' }).getAttribute('href')).toBe('/api/contact/ganamos')
   const input = screen.getByLabelText('Mobile number')
   expect(input.getAttribute('inputmode')).toBe('tel')
   expect(input.getAttribute('autocomplete')).toBe('tel')
@@ -56,7 +56,7 @@ it('after verifying: their number with Edit, the reminder and Save to contacts; 
   expect(screen.queryByText('Confirm your number to enable.')).toBeNull()
   expect(screen.queryByLabelText('Mobile number')).toBeNull()
   expect(container.textContent).toContain('Text (571) 343-4293 to post jobs via text.')
-  expect(screen.getByRole('link', { name: /save to contacts/i })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Save Ganamos to contacts' })).toBeTruthy()
 
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
   expect(screen.getByLabelText('Mobile number')).toBeTruthy()
@@ -70,7 +70,7 @@ it('without a Ganamos number configured, still offers verification but no number
   status.textNumber = null
   render(<ChoresByTextSection open />)
   await screen.findByText('Confirm your number to enable.')
-  expect(screen.queryByRole('link', { name: /save to contacts/i })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Save Ganamos to contacts' })).toBeNull()
 })
 
 it('hidden for accounts that cannot have a phone, and while viewing as a kid', async () => {

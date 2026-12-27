@@ -3,8 +3,9 @@
 /**
  * Account settings: "Text a chore". A parent verifies their phone number
  * (app/api/user/phone) so chores they text to the Ganamos number post to
- * their family. Shows the Ganamos number as a sms: link plus "Save to
- * contacts" (a vCard with the Ganamos name and icon, /api/contact/ganamos).
+ * their family. Shows the Ganamos number as a sms: link plus a small
+ * save-to-contacts icon (a vCard with the Ganamos name and icon,
+ * /api/contact/ganamos).
  * Hidden while viewing as a kid; the API refuses kid accounts regardless.
  *
  * The keyboard covering the inputs on iOS is handled by the bottom sheet
@@ -123,7 +124,7 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
       <Label id="text-a-chore-label">Text a chore</Label>
 
       {textNumber && (
-        <div className="space-y-phi-2">
+        <div className="flex items-center gap-2">
           <p className="text-phi-sm text-muted-foreground">
             Text{" "}
             <a href={smsHref(textNumber)} className="whitespace-nowrap font-medium text-foreground underline-offset-2 hover:underline">
@@ -131,14 +132,16 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
             </a>{" "}
             to post jobs via text.
           </p>
-          <Button asChild variant="outline" size="sm">
-            {/* No download attribute: iOS then opens the card itself (avatar,
-                "Create New Contact") instead of saving a file */}
-            <a href={GANAMOS_CONTACT_CARD_URL}>
-              <UserPlus aria-hidden="true" />
-              Save to contacts
-            </a>
-          </Button>
+          {/* No download attribute: iOS then opens the card itself (avatar,
+              "Create New Contact") instead of saving a file */}
+          <a
+            href={GANAMOS_CONTACT_CARD_URL}
+            aria-label="Save Ganamos to contacts"
+            title="Save to contacts"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground hover:text-foreground"
+          >
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
+          </a>
         </div>
       )}
 
