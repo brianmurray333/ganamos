@@ -50,8 +50,8 @@
 --     Assignees = p_assigned_to + p_assignees, deduplicated; the poster is
 --     refused (22023);
 --     at most 10 (22023); not together with p_group_id (22023); each must be
---     someone the poster may assign (42501, ganamos_can_assign). Also, NEW:
---     p_group_id requires the poster to be an approved member of the group
+--     someone the poster may assign (42501, ganamos_can_assign); and
+--     p_group_id must be a group the poster is an approved member of
 --     (42501). Money, caps and the ledger are unchanged.
 --  5. ganamos_can_view_profile: the poster of a job can see a kid in its
 --     post_assignees, as with assigned_to.
@@ -165,12 +165,10 @@ CREATE POLICY "Poster, assignees and their parents can view assignees" ON public
 -- ---------------------------------------------------------------------------
 -- 2. posts.assigned_to is set server-side only
 -- ---------------------------------------------------------------------------
--- Same as the live function, plus NEW.assigned_to := OLD.assigned_to: an
--- owner, a group admin or a fix submitter could otherwise point assigned_to at
--- any account (which also made a kid's profile visible to the poster through
--- ganamos_can_view_profile). Server code (service role) and the SECURITY
--- DEFINER functions called by it (remove_kid_account, expire-posts) return
--- early above that line.
+-- Same as the live function, plus NEW.assigned_to := OLD.assigned_to:
+-- assigned_to is decided by create_post_atomic, like post_assignees. Server
+-- code (service role) and the SECURITY DEFINER functions called by it
+-- (remove_kid_account, expire-posts) return early above that line.
 
 CREATE OR REPLACE FUNCTION public.protect_post_financial_fields()
  RETURNS trigger
