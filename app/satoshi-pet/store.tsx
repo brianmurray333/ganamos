@@ -69,6 +69,10 @@ type FieldErrors = Partial<Record<PetOrderField, string>>
 const REFERRAL_COOKIE = "sp_ref"
 const REFERRAL_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 3600
 
+/** The State select's down chevron (#6B6680), as a CSS background */
+const SELECT_CHEVRON =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236B6680' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")"
+
 export function SatoshiPetStore({
   referral: referralProp = null,
   cardCheckout = { enabled: false, taxEnabled: false },
@@ -559,7 +563,14 @@ export function SatoshiPetStore({
                             setState(code)
                           }}
                           {...fieldProps('state')}
-                          className="mt-1.5 w-full h-12 px-4 rounded-2xl border-2 border-[#E7DFF5] bg-white text-base text-[#1F1A3D] outline-none focus:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
+                          // Own chevron, inset like the text (the browser's arrow hugs the edge)
+                          style={{
+                            backgroundImage: SELECT_CHEVRON,
+                            backgroundRepeat: "no-repeat",
+                            backgroundPosition: "right 16px center",
+                            backgroundSize: "16px 16px",
+                          }}
+                          className="mt-1.5 w-full h-12 appearance-none pl-4 pr-11 rounded-2xl border-2 border-[#E7DFF5] bg-white text-base text-[#1F1A3D] outline-none focus:border-[#8b5cf6] aria-[invalid=true]:border-[#e11d48]"
                         >
                           <option value="">Select state</option>
                           {US_STATES.map((s) => (
