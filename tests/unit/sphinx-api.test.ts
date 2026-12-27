@@ -1,4 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+
+// Which posts may be broadcast is covered in kid-post-broadcast.test.ts;
+// these tests are about the route itself, for a post that may be.
+vi.mock('@/lib/public-broadcast', () => ({
+  checkPostBroadcastable: vi.fn(async () => ({ allowed: true })),
+}))
 import { POST } from '@/app/api/sphinx/publish-post/route'
 import * as sphinxLib from '@/lib/sphinx'
 import {

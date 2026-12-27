@@ -114,6 +114,7 @@ describe('buildCheckoutSessionParams', () => {
     const p: any = buildCheckoutSessionParams(input)
     expect(p.mode).toBe('payment')
     expect(p.allowed_payment_method_types).toEqual(['card'])
+    expect(p.wallet_options).toEqual({ link: { display: 'never' } })
     expect(p.line_items).toHaveLength(1)
     expect(p.line_items[0].price_data).toMatchObject({ currency: 'usd', unit_amount: 5000 })
     expect(p.shipping_options[0].shipping_rate_data.fixed_amount).toEqual({ amount: 600, currency: 'usd' })

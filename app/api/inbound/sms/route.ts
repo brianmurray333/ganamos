@@ -8,7 +8,8 @@ export const dynamic = "force-dynamic"
 
 /**
  * POST /api/inbound/sms: Twilio's incoming-message webhook (form-encoded).
- * A parent texts a chore; it posts to their family (lib/inbound/chores.ts).
+ * A parent texts a job title and gets a menu of rewards; their 1-4 answer
+ * posts it to their family with that reward (lib/inbound/chores.ts).
  *
  * SECURITY
  * - X-Twilio-Signature must be valid for TWILIO_AUTH_TOKEN over the public
@@ -17,6 +18,9 @@ export const dynamic = "force-dynamic"
  * - AccountSid must be ours (when TWILIO_ACCOUNT_SID is set).
  * - The sender is only ever matched by a verified number (parent_phones).
  * - MessageSid is claimed once: Twilio retries never post twice.
+ * - Both texts (title and answer) pass every check above and the parent
+ *   checks. An answer only claims the sender's own pending draft for this
+ *   verified number, once; the amount comes from the digit's fixed map.
  * - The reply is TwiML to the number that texted, i.e. the verified number.
  */
 

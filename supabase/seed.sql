@@ -687,6 +687,9 @@ REVOKE ALL ON FUNCTION public._game_pet_best_refresh(TEXT, UUID) FROM PUBLIC, an
 REVOKE ALL ON FUNCTION public._game_pet_best_lock(TEXT, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.flappy_bird_game_track_best() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.device_game_bests(UUID, TEXT) FROM PUBLIC, anon, authenticated;
+-- "Beat your score" notices are server-only (see 20261226020000_game_rank_drops).
+REVOKE ALL ON public.game_rank_drops FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._game_rank_drops_record(TEXT, UUID, INTEGER, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
 
 -- group_members: the browser may only change role (see 20261223050000).
 REVOKE UPDATE ON public.group_members FROM anon, authenticated;
@@ -721,6 +724,8 @@ REVOKE ALL ON FUNCTION public.weekly_digest_game_bests(UUID[], TIMESTAMPTZ, TIME
 REVOKE ALL ON public.parent_phones FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.phone_verifications FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.inbound_chore_messages FROM PUBLIC, anon, authenticated;
+-- Texted chores waiting for a reward (20261226050000_inbound_chore_drafts.sql): server-only
+REVOKE ALL ON public.inbound_chore_drafts FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.reserve_phone_verification(UUID, UUID, TEXT, TEXT, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated;
 
 -- Coin spends are server-only (see 20261225000000_coin_rules).

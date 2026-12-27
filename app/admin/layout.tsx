@@ -49,8 +49,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [sidebarOpen, setSidebarOpen] = useState(false)
   
   // Kill switch states
-  const [withdrawalsEnabled, setWithdrawalsEnabled] = useState(true)
-  const [signupsEnabled, setSignupsEnabled] = useState(true)
+  // null until loaded, so a switch never shows a state it isn't in
+  const [withdrawalsEnabled, setWithdrawalsEnabled] = useState<boolean | null>(null)
+  const [signupsEnabled, setSignupsEnabled] = useState<boolean | null>(null)
+  const [settingsLoadFailed, setSettingsLoadFailed] = useState(false)
   const [isTogglingWithdrawals, setIsTogglingWithdrawals] = useState(false)
   const [isTogglingSignups, setIsTogglingSignups] = useState(false)
   const router = useRouter()
@@ -152,15 +154,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         if (result.success && result.settings) {
           setWithdrawalsEnabled(result.settings.withdrawalsEnabled)
           setSignupsEnabled(result.settings.signupsEnabled)
+        } else {
+          setSettingsLoadFailed(true)
         }
       } catch (error) {
         console.error("Error fetching system settings:", error)
+        setSettingsLoadFailed(true)
       }
     }
     fetchSettings()
   }, [isAuthenticated])
 
   const handleToggleWithdrawals = async () => {
+    if (withdrawalsEnabled === null) return
     const newValue = !withdrawalsEnabled
     if (!newValue && !confirm("Are you sure you want to DISABLE withdrawals?")) return
     
@@ -181,6 +187,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   const handleToggleSignups = async () => {
+    if (signupsEnabled === null) return
     const newValue = !signupsEnabled
     setIsTogglingSignups(true)
     try {
@@ -301,9 +308,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               Kill Switches
             </div>
             
+            {withdrawalsEnabled === null || signupsEnabled === null ? (
+              settingsLoadFailed ? (
+                <div className="px-3 py-2.5 text-xs text-red-300">Couldn&apos;t load the switches. Refresh to try again.</div>
+              ) : (
+                <div aria-busy="true" aria-label="Loading kill switches" className="space-y-3">
+                  <div className="h-[42px] rounded-lg bg-gray-800/50 animate-pulse" />
+                  <div className="h-[42px] rounded-lg bg-gray-800/50 animate-pulse" />
+                </div>
+              )
+            ) : (
+            <div className="space-y-3 animate-in fade-in duration-300">
             {/* Withdrawals Toggle */}
-            <div className={cn(
-              "flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors",
+            <div tabIndex={0} aria-describedby="kill-switch-withdrawals-info" className={cn(
+              "group relative flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-500",
               withdrawalsEnabled ? "bg-gray-800/50" : "bg-red-900/30 border border-red-800"
             )}>
               <div className="flex items-center gap-2">
@@ -312,6 +330,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   Withdrawals
                 </span>
               </div>
+              <KillSwitchInfo
+                id="kill-switch-withdrawals-info"
+                on={withdrawalsEnabled}
+                title="Withdrawals"
+                onText="ON: users can withdraw sats from their wallets."
+                offText="OFF: all withdrawals are blocked. Users see an error, and you get an alert for each attempt."
+                hint={withdrawalsEnabled
+                  ? "Turn off to stop all withdrawals right away, e.g. during an attack. It can also switch off automatically when a security limit is hit."
+                  : "Turn on to let users withdraw again."}
+              />
               {isTogglingWithdrawals ? (
                 <Loader2 size={16} className="animate-spin text-gray-400" />
               ) : (
@@ -324,8 +352,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </div>
 
             {/* Signups Toggle */}
-            <div className={cn(
-              "flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors",
+            <div tabIndex={0} aria-describedby="kill-switch-signups-info" className={cn(
+              "group relative flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-500",
               signupsEnabled ? "bg-gray-800/50" : "bg-yellow-900/30 border border-yellow-800"
             )}>
               <div className="flex items-center gap-2">
@@ -334,6 +362,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   Signups
                 </span>
               </div>
+              <KillSwitchInfo
+                id="kill-switch-signups-info"
+                on={signupsEnabled}
+                title="Signups"
+                onText="ON: new people can create Ganamos accounts."
+                offText="OFF: the sign-up page is closed. Existing users can still log in."
+                hint={signupsEnabled
+                  ? "Turn off to stop new accounts, e.g. during a wave of fake sign-ups."
+                  : "Turn on to let new people sign up again."}
+              />
               {isTogglingSignups ? (
                 <Loader2 size={16} className="animate-spin text-gray-400" />
               ) : (
@@ -344,6 +382,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 />
               )}
             </div>
+            </div>
+            )}
           </div>
 
           <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-gray-800">
@@ -373,5 +413,36 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </main>
       </div>
     </>
+  )
+}
+
+/** Hover/focus card explaining a kill switch and its current state */
+function KillSwitchInfo({ id, on, title, onText, offText, hint }: {
+  id: string
+  on: boolean
+  title: string
+  onText: string
+  offText: string
+  hint: string
+}) {
+  return (
+    <div
+      id={id}
+      role="tooltip"
+      className="pointer-events-none invisible absolute bottom-full left-0 right-0 z-50 mb-2 rounded-lg border border-gray-700 bg-gray-900 p-3 text-xs text-gray-300 opacity-0 shadow-xl transition-opacity group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
+    >
+      <div className="mb-1 flex items-center justify-between">
+        <span className="font-medium text-white">{title}</span>
+        <span className={cn(
+          "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+          on ? "bg-emerald-900/60 text-emerald-300" : "bg-red-900/60 text-red-300"
+        )}>
+          {on ? "Currently ON" : "Currently OFF"}
+        </span>
+      </div>
+      <p className="text-gray-200">{on ? onText : offText}</p>
+      <p className="mt-1.5 text-gray-400">{hint}</p>
+      <p className="mt-1.5 text-gray-500">Green switch = on. Any other color = off.</p>
+    </div>
   )
 }

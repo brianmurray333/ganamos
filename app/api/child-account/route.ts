@@ -92,11 +92,13 @@ export async function POST(request: Request) {
 
     const childUserId = adminData.user.id
 
-    // Generate a unique username (handles collisions)
-    const uniqueUsername = await generateUniqueUsername(supabase, username)
+    // Generate a unique username (handles collisions). Service role: other
+    // kids' profiles (and this new one, until it's linked) are hidden from
+    // the parent by RLS, so their usernames would look free.
+    const uniqueUsername = await generateUniqueUsername(adminSupabase, username)
 
     // Check if a profile already exists for this user (could be created by a trigger)
-    const { data: existingProfile } = await supabase
+    const { data: existingProfile } = await adminSupabase
       .from("profiles")
       .select("id")
       .eq("id", childUserId)

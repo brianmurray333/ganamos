@@ -101,6 +101,18 @@ describe('posting', () => {
     expect(options.headers['Auto-Submitted']).toBe('auto-replied')
   })
 
+  it('email is unchanged by the SMS reward menu: posts right away at the default reward, no draft', async () => {
+    await email({ subject: 'Take out the trash' })
+    expect(posts()).toHaveLength(1)
+    expect(posts()[0]).toMatchObject({ title: 'Take out the trash', reward: 5000 })
+    expect(db.rows('inbound_chore_drafts')).toHaveLength(0)
+    expect((sent()[0] as any[])[2]).not.toContain('How many sats')
+    // A digit by email is a chore titled "4", not a menu answer
+    await email({ subject: '4' })
+    expect(posts()).toHaveLength(2)
+    expect(posts()[1]).toMatchObject({ title: '4', reward: 5000 })
+  })
+
   it('subject + body; "for Ben" in the subject assigns it', async () => {
     await email({ subject: 'Take out the trash for Ben', text: 'Both cans please\n\n-- \nPat' })
     expect(posts()[0]).toMatchObject({ assigned_to: KID_BEN, group_id: null, title: 'Take out the trash' })

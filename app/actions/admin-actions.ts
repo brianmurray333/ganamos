@@ -4,6 +4,8 @@ import { createServerSupabaseClient } from "@/lib/supabase"
 import { cookies } from "next/headers"
 import { getReferralAdminData, notifyPetOrderRefund, resolveHeldReferralReward } from "@/lib/referral-admin"
 import { resendPetOrderShippedEmail, shipPetOrder, type ShipResult } from "@/lib/pet-order-shipping"
+import { cardPaymentRefundState, refundPetCardOrder, type AdminRefundResult } from "@/lib/pet-card-refund"
+import { getStripe } from "@/lib/stripe"
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL
 
@@ -22,7 +24,7 @@ async function verifyAdmin() {
 
   // Admin-only tables (e.g. pet_orders) are service-role only at the DB.
   const adminClient = createServerSupabaseClient({ supabaseKey: process.env.SUPABASE_SECRET_API_KEY })
-  return { authorized: true, supabase: adminClient, adminEmail: user.email }
+  return { authorized: true, supabase: adminClient, adminEmail: user.email, adminUserId: user.id }
 }
 
 // ==================== ORDERS ====================
@@ -75,6 +77,29 @@ export async function updateOrderStatus(orderId: string, status: string) {
   }
 
   try {
+    // Reopening a cancelled card order: refuse if its payment has any refund,
+    // including one sent to Stripe whose webhook hasn't arrived (an admin
+    // refund cancels the order first), so it can't then be shipped
+    if (status !== "cancelled") {
+      const { data: existing, error: readError } = await supabase
+        .from("pet_orders")
+        .select("id, order_status, payment_method, stripe_payment_intent_id, refunded_usd_cents")
+        .eq("id", orderId)
+        .maybeSingle()
+      if (readError) return { success: false, error: readError.message }
+      if (!existing) return { success: false, error: "Order not found" }
+      if (existing.payment_method === "card" && existing.order_status === "cancelled") {
+        if ((Number(existing.refunded_usd_cents) || 0) > 0) {
+          return { success: false, error: "This card payment was refunded, so the order can't be reopened." }
+        }
+        const state = await cardPaymentRefundState(getStripe(), existing.stripe_payment_intent_id)
+        if (!state.ok) return { success: false, error: state.error }
+        if (state.refunded) {
+          return { success: false, error: "This card payment has a refund in Stripe, so the order can't be reopened." }
+        }
+      }
+    }
+
     const updates = { order_status: status }
 
     let query = supabase
@@ -146,6 +171,24 @@ export async function resendShippedEmail(orderId: string): Promise<ShipResult> {
   } catch (error) {
     console.error("Error in resendShippedEmail:", error)
     return { success: false, error: "Failed to resend the shipping email" }
+  }
+}
+
+/**
+ * Refund the rest of a paid card order in Stripe (full refunds only). The
+ * order and the amount come from the database, never from the browser. The
+ * order's refund fields are recorded by the charge.refunded webhook, not here.
+ */
+export async function refundCardOrder(orderId: string): Promise<AdminRefundResult> {
+  const { authorized, supabase, adminUserId } = await verifyAdmin()
+  if (!authorized || !supabase || !adminUserId) {
+    return { success: false, error: "Unauthorized" }
+  }
+  try {
+    return await refundPetCardOrder(supabase, getStripe(), orderId, adminUserId)
+  } catch (error) {
+    console.error("Error in refundCardOrder:", error instanceof Error ? error.message : error)
+    return { success: false, error: "Failed to refund the order" }
   }
 }
 

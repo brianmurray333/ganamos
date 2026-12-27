@@ -128,3 +128,9 @@ body:has(.spv){background:#FFF7E8}
 @media (max-width: 980px){.spv-board-row>*{flex-basis:calc((100% - 20px) / 2)}}
 @media (max-width: 660px){.spv-board-row>*{flex-basis:100%}}
 .spv-board-row:focus-visible{outline:3px solid #f7931a;outline-offset:4px}
+/* FAQ cards: a light chevron on the right instead of the default triangle */
+.spv .spv-faq-item summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.spv .spv-faq-item summary::-webkit-details-marker{display:none}
+.spv .spv-faq-item summary::after{content:"";flex:none;width:9px;height:9px;margin:-4px 4px 0 0;border-right:2px solid #A8A3B8;border-bottom:2px solid #A8A3B8;transform:rotate(45deg);transition:transform .2s ease,margin .2s ease}
+.spv .spv-faq-item[open] summary::after{transform:rotate(-135deg);margin-top:4px}
+@media (prefers-reduced-motion:reduce){.spv .spv-faq-item summary::after{transition:none}}
