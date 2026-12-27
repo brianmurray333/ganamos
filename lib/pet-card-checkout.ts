@@ -69,8 +69,12 @@ export interface CardCheckoutInput {
  * collect another. Metadata carries the order id and number only (no buyer
  * details).
  */
-/** Product picture on Stripe's checkout page (a public, absolute URL) */
-export const PET_CHECKOUT_IMAGE_URL = "https://www.ganamos.earth/satoshi-pet/checkout-product.jpg"
+/**
+ * Product picture on Stripe's checkout page (a public, absolute URL). Stripe
+ * shows it as a small fixed-size thumbnail, so it is a close crop of the
+ * glowing bitcoin logo and the pet's screen rather than the whole device.
+ */
+export const PET_CHECKOUT_IMAGE_URL = "https://www.ganamos.earth/satoshi-pet/checkout-pet.jpg"
 /** The paw icon shown next to the name at the top of Stripe's page (a public, absolute URL) */
 export const PET_CHECKOUT_ICON_URL = "https://www.ganamos.earth/satoshi-pet/icon-512.png"
 
