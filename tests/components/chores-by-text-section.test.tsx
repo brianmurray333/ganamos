@@ -109,3 +109,34 @@ it('prefetch is skipped without a user and does not refetch a cached user', asyn
   prefetchTextAJobStatus('parent')
   expect(global.fetch).toHaveBeenCalledTimes(1)
 })
+
+it('after removing the number, a stale background refresh cannot bring it back', async () => {
+  // Cached as verified, so the controls are usable while the sheet refreshes
+  status.phone = '+15551234567'
+  prefetchTextAJobStatus('parent')
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1))
+  await new Promise((r) => setTimeout(r, 0))
+
+  // The open-time refresh hangs, then answers with the old (verified) status
+  let releaseStale: () => void = () => {}
+  const staleStatus = { ...status }
+  ;(global.fetch as any).mockImplementation(async (_url: string, init?: any) => {
+    if (init?.method === 'DELETE') return { ok: true, json: async () => ({ ok: true }) }
+    if ((global.fetch as any).mock.calls.filter((c: any[]) => !c[1]?.method).length === 2) {
+      await new Promise<void>((r) => (releaseStale = r))
+      return { ok: true, json: async () => staleStatus }
+    }
+    return { ok: true, json: async () => ({ ...status, phone: null }) }
+  })
+
+  render(<ChoresByTextSection open />)
+  expect(screen.getByText('(555) 123-4567')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove number' }))
+  await screen.findByText('Confirm your number to enable.')
+
+  releaseStale()
+  await new Promise((r) => setTimeout(r, 0))
+  expect(screen.queryByText('(555) 123-4567')).toBeNull()
+  expect(screen.getByText('Confirm your number to enable.')).toBeTruthy()
+})

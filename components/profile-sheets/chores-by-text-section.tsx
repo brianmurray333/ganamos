@@ -30,21 +30,34 @@ export const GANAMOS_CONTACT_CARD_URL = "/api/contact/ganamos"
 // prefetchTextAJobStatus before the sheet is ever opened.
 const statusCache = new Map<string, Status>()
 const inflight = new Map<string, Promise<Status | null>>()
+// Newest request number per user: a response older than the newest request
+// (e.g. a background refresh that started before a phone change) is dropped,
+// so it can't overwrite the updated status.
+const latestRequest = new Map<string, number>()
+let requestCounter = 0
 
-async function fetchStatus(userId: string): Promise<Status | null> {
+/**
+ * Fetches the status. Joins a request already in flight unless `fresh` (used
+ * after a phone change, so the result reflects it). Resolves to null when the
+ * fetch fails or a newer request has superseded this one.
+ */
+async function fetchStatus(userId: string, { fresh = false } = {}): Promise<Status | null> {
   const pending = inflight.get(userId)
-  if (pending) return pending
+  if (pending && !fresh) return pending
+  const seq = ++requestCounter
+  latestRequest.set(userId, seq)
   const p = (async () => {
     try {
       const res = await fetch("/api/user/phone", { cache: "no-store" })
       if (!res.ok) return null
       const data = (await res.json()) as Status
+      if (latestRequest.get(userId) !== seq) return null
       statusCache.set(userId, data)
       return data
     } catch {
       return null
     } finally {
-      inflight.delete(userId)
+      if (latestRequest.get(userId) === seq) inflight.delete(userId)
     }
   })()
   inflight.set(userId, p)
@@ -60,6 +73,7 @@ export function prefetchTextAJobStatus(userId: string | undefined) {
 export function __resetTextAJobStatusCache() {
   statusCache.clear()
   inflight.clear()
+  latestRequest.clear()
 }
 
 export function ChoresByTextSection({ open }: { open: boolean }) {
@@ -73,11 +87,14 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const load = useCallback(async () => {
-    if (!userId) return
-    const data = await fetchStatus(userId)
-    if (data) setStatus(data)
-  }, [userId])
+  const load = useCallback(
+    async (fresh = false) => {
+      if (!userId) return
+      const data = await fetchStatus(userId, { fresh })
+      if (data) setStatus(data)
+    },
+    [userId],
+  )
 
   useEffect(() => {
     if (!open || viewingAsSomeoneElse || !userId) return
@@ -119,7 +136,7 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
       toast.success("That number is already verified")
       setEditing(false)
       setPhone("")
-      load()
+      load(true)
     } else {
       setCodeSent(true)
       toast.success("Code sent", { description: "Check your texts for a 6-digit code." })
@@ -134,7 +151,7 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
     setEditing(false)
     setCode("")
     setPhone("")
-    load()
+    load(true)
   }
 
   const remove = async () => {
@@ -143,7 +160,7 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
       setEditing(false)
       setCodeSent(false)
       setPhone("")
-      load()
+      load(true)
     }
   }
 
