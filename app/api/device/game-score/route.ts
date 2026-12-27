@@ -5,6 +5,7 @@ import { getDeviceIdFromRequest, maskDeviceId } from "@/lib/device-identity"
 import { GAME_TYPES, parseGameType } from "@/lib/game-types"
 import type { GameType } from "@/lib/game-types"
 import { gameBestsForDevice, type GameBest } from "@/lib/game-bests"
+import { acceptsScoreFrom } from "@/lib/game-score-firmware"
 
 export const dynamic = "force-dynamic"
 
@@ -14,6 +15,7 @@ interface DeviceRecord {
   id: string
   user_id: string
   pet_name: string | null
+  firmware_version: string | null
 }
 
 interface LeaderboardRow {
@@ -31,7 +33,7 @@ async function fetchDevice(
 ): Promise<DeviceRecord | null> {
   const { data, error } = await supabase
     .from("devices")
-    .select("id, user_id, pet_name")
+    .select("id, user_id, pet_name, firmware_version")
     .eq("id", deviceId)
     .eq("status", "paired")
     .maybeSingle()
@@ -198,6 +200,16 @@ export async function POST(request: NextRequest) {
           error: "Device not found or not paired",
         },
         { status: 404 },
+      )
+    }
+
+    if (!acceptsScoreFrom(game, device.firmware_version)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Update the pet's firmware to post Sat Fighter scores",
+        },
+        { status: 426 },
       )
     }
 
