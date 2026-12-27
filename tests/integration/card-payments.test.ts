@@ -283,11 +283,11 @@ describe('card orders: decided when shipped', () => {
 
   it('no stored amount (no rate at checkout): filled at the rate when it ships', async () => {
     const kid = await seedKid()
-    await setRate(100000) // $5 = 5,000 sats
+    await setRate(100000) // $3 = 3,000 sats
     const order = await seedCardOrder(kid.id, { rewardSats: null })
     await shipPetOrder(getServiceClient(), order.id, { trackingNumber: '', carrier: 'USPS' })
-    expect(await queryOne('SELECT referral_reward_sats FROM pet_orders WHERE id = $1', [order.id])).toEqual({ referral_reward_sats: 5000 })
-    expect(await rewardRow(order.id)).toMatchObject({ status: 'rewarded', amount_sats: 5000 })
+    expect(await queryOne('SELECT referral_reward_sats FROM pet_orders WHERE id = $1', [order.id])).toEqual({ referral_reward_sats: 3000 })
+    expect(await rewardRow(order.id)).toMatchObject({ status: 'rewarded', amount_sats: 3000 })
   })
 
   it('no stored amount and no usable rate when it ships: undecided until the sweep has a rate', async () => {

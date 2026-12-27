@@ -13,8 +13,9 @@
  * read the rewards table.
  *
  * Since 20261225040000_usd_pricing the reward is the amount stored on the
- * order (referral_reward_sats: $5 in sats at the order's rate, or 10,000 for
- * orders from before USD pricing); a missing or not-sane stored amount is
+ * order (referral_reward_sats: $3 in sats at the order's rate, $5 for
+ * earlier orders, or 10,000 for orders from before USD pricing); a missing
+ * or not-sane stored amount (outside 500..50,000) is
  * skipped as 'reward_unknown'. seedOrder inserts a USD-priced order (so the
  * legacy-order trigger leaves it alone) storing 10,000 unless told otherwise.
  */
@@ -226,19 +227,19 @@ describe('pet_order_referral_reward', () => {
     expect(await money(kid.id)).toEqual({ balance: 5148, pet_coins: 5148 })
   })
 
-  it('refuses (skipped, reward_unknown) when the stored reward is missing or outside 1,000..50,000 sats', async () => {
+  it('refuses (skipped, reward_unknown) when the stored reward is missing or outside 500..50,000 sats', async () => {
     const kid = await seedKid()
-    for (const rewardSats of [null, 999, 50001, 1_000_000]) {
+    for (const rewardSats of [null, 499, 50001, 1_000_000]) {
       const order = await seedOrder(kid.id, { rewardSats })
       expect((await reward(order.id)).data).toMatchObject({ ok: true, status: 'skipped', reason: 'reward_unknown' })
       expect(await rewardRow(order.id)).toMatchObject({ status: 'skipped', reason: 'reward_unknown', amount_sats: 0, referral_number: null })
     }
     // The edges of the range are paid
-    for (const rewardSats of [1000, 50000]) {
+    for (const rewardSats of [500, 50000]) {
       const order = await seedOrder(kid.id, { rewardSats, email: `edge${rewardSats}@example.com` })
       expect((await reward(order.id)).data).toMatchObject({ status: 'rewarded', amount: rewardSats })
     }
-    expect(await money(kid.id)).toEqual({ balance: 51000, pet_coins: 51000 })
+    expect(await money(kid.id)).toEqual({ balance: 50500, pet_coins: 50500 })
     expect(await referralTxCount(kid.id)).toBe(2)
   })
 

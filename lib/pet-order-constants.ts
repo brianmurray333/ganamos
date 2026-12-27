@@ -5,13 +5,13 @@
 // when the order is created (lib/pet-pricing.ts) and stores the dollars, the
 // rate and the sats on the order. The invoice is in sats; an order keeps its sats once created.
 //
-//   list price                 $50  (the card price; $45 by card with a friend's link)
-//   paying in bitcoin          $5 off -> $45 (the headline price)
-//   a friend's referral link   another $5 off -> $40 in bitcoin
+//   list price                 $33  (the card price; $30 by card with a friend's link)
+//   paying in bitcoin          $3 off -> $30 (the headline price)
+//   a friend's referral link   another $3 off -> $27 in bitcoin
 //   shipping (added at checkout) $6 US, $11 Alaska/Hawaii
-export const PET_LIST_PRICE_USD_CENTS = 5000
-export const BITCOIN_DISCOUNT_USD_CENTS = 500
-export const REFERRAL_DISCOUNT_USD_CENTS = 500
+export const PET_LIST_PRICE_USD_CENTS = 3300
+export const BITCOIN_DISCOUNT_USD_CENTS = 300
+export const REFERRAL_DISCOUNT_USD_CENTS = 300
 /** The headline price: the list price, paid in bitcoin */
 export const BITCOIN_PRICE_USD_CENTS = PET_LIST_PRICE_USD_CENTS - BITCOIN_DISCOUNT_USD_CENTS
 
@@ -20,8 +20,9 @@ export const BITCOIN_PRICE_USD_CENTS = PET_LIST_PRICE_USD_CENTS - BITCOIN_DISCOU
 // gets REFERRAL_REWARD_USD_CENTS worth of sats (and as many pet coins) and
 // the ambassador accessory. The sats are worked out at the order's rate when
 // it is created and stored on it (pet_orders.referral_reward_sats); the SQL
-// payout pays that stored amount (20261225040000_usd_pricing.sql).
-export const REFERRAL_REWARD_USD_CENTS = 500
+// payout pays that stored amount (20261225040000_usd_pricing.sql; bounds in
+// 20261227020000_referral_reward_min.sql). Orders keep the reward stored on them.
+export const REFERRAL_REWARD_USD_CENTS = 300
 // Alert threshold, not a cap: nothing is held. When a referrer passes this
 // many rewards in 24 hours the admin is emailed (lib/referral-admin.ts).
 export const REFERRAL_DAILY_CAP = 20

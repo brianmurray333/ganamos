@@ -136,7 +136,7 @@ export function SatoshiPetLanding({
 }: {
   onOrder: () => void
   orderWord: string
-  /** The bitcoin price in dollars ("$45"): beside the sats, or the headline while the rate is unknown */
+  /** The bitcoin price in dollars ("$30"): beside the sats, or the headline while the rate is unknown */
   price: string
   /** The usual bitcoin price in dollars, struck through, when `price` is a friend (referral) price */
   wasPrice?: string

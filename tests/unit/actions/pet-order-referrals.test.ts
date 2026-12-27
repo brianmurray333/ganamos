@@ -22,7 +22,7 @@ import { createPetOrder, checkOrderPaymentStatus, renewPetOrderInvoice } from '@
 import { reconcilePendingPetOrders } from '@/lib/pet-orders'
 import { checkInvoice, createInvoice } from '@/lib/lightning'
 import { createFakeSupabase, type FakeSupabase } from '@/tests/unit/helpers/fake-supabase-db'
-// A fresh BTC/USD rate of $100,000: 10 sats a cent ($45 = 45,000 sats, $40 = 40,000, $6 = 6,000, $5 = 5,000)
+// A fresh BTC/USD rate of $100,000: 10 sats a cent ($30 = 30,000 sats, $27 = 27,000, $6 = 6,000, $3 = 3,000)
 const RATE_ROW = () => ({ id: 'p1', currency: 'USD', price: '100000.00', created_at: new Date().toISOString() })
 
 const KID = '11111111-1111-4111-8111-111111111111'
@@ -95,30 +95,30 @@ beforeEach(() => {
 })
 
 describe('createPetOrder price', () => {
-  it('without a referral: the $45 bitcoin price plus $6 shipping, no reward', async () => {
+  it('without a referral: the $30 bitcoin price plus $6 shipping, no reward', async () => {
     const r = await createPetOrder(shipping)
     expect(r.success).toBe(true)
     const row = fake.tables.pet_orders[0]
-    expect(row).toMatchObject({ price_usd_cents: 4500, shipping_usd_cents: 600, bitcoin_price_usd: 100000 })
-    expect(row.device_price_sats).toBe(45000)
-    expect(row.total_price_sats).toBe(45000 + 6000)
+    expect(row).toMatchObject({ price_usd_cents: 3000, shipping_usd_cents: 600, bitcoin_price_usd: 100000 })
+    expect(row.device_price_sats).toBe(30000)
+    expect(row.total_price_sats).toBe(30000 + 6000)
     expect(row.referrer_id).toBeNull()
     expect(row.referral_discount_sats).toBe(0)
     expect(row.referral_reward_sats).toBeNull()
     expect(row.is_preorder).toBe(false)
   })
 
-  it("with a valid kid's link: $40 in sats, the referrer recorded by id, the $5 reward stored", async () => {
+  it("with a valid kid's link: $27 in sats, the referrer recorded by id, the $3 reward stored", async () => {
     const r = await createPetOrder({ ...shipping, referral: 'Kiddo' })
-    expect(r).toMatchObject({ success: true, discountSats: 5000, totalUsdCents: 4600 })
+    expect(r).toMatchObject({ success: true, discountSats: 3000, totalUsdCents: 3300 })
     const row = fake.tables.pet_orders[0]
-    expect(row).toMatchObject({ price_usd_cents: 4000, shipping_usd_cents: 600 })
-    expect(row.device_price_sats).toBe(40000)
-    expect(row.total_price_sats).toBe(40000 + 6000)
+    expect(row).toMatchObject({ price_usd_cents: 2700, shipping_usd_cents: 600 })
+    expect(row.device_price_sats).toBe(27000)
+    expect(row.total_price_sats).toBe(27000 + 6000)
     expect(row.referrer_id).toBe(KID)
-    expect(row.referral_discount_sats).toBe(5000)
-    expect(row.referral_reward_sats).toBe(5000)
-    expect(createInvoice).toHaveBeenCalledWith(40000 + 6000, expect.any(String))
+    expect(row.referral_discount_sats).toBe(3000)
+    expect(row.referral_reward_sats).toBe(3000)
+    expect(createInvoice).toHaveBeenCalledWith(27000 + 6000, expect.any(String))
     // The result carries no referrer details
     expect(JSON.stringify(r)).not.toContain(KID)
   })
@@ -126,7 +126,7 @@ describe('createPetOrder price', () => {
   it('uses the referral cookie when the order names none', async () => {
     h.cookie = 'kiddo'
     await createPetOrder(shipping)
-    expect(fake.tables.pet_orders[0]).toMatchObject({ device_price_sats: 40000, referrer_id: KID, referral_reward_sats: 5000 })
+    expect(fake.tables.pet_orders[0]).toMatchObject({ device_price_sats: 27000, referrer_id: KID, referral_reward_sats: 3000 })
   })
 
   it('ignores a client-sent price, discount or referrer id', async () => {
@@ -134,7 +134,7 @@ describe('createPetOrder price', () => {
       ...shipping, referral: 'kiddo',
       devicePriceSats: 1, totalPriceSats: 1, discountSats: 120000, referral_discount_sats: 120000, referrer_id: ADULT,
     } as any)
-    expect(fake.tables.pet_orders[0]).toMatchObject({ device_price_sats: 40000, referral_discount_sats: 5000, referral_reward_sats: 5000, referrer_id: KID })
+    expect(fake.tables.pet_orders[0]).toMatchObject({ device_price_sats: 27000, referral_discount_sats: 3000, referral_reward_sats: 3000, referrer_id: KID })
   })
 
   it.each([
@@ -151,7 +151,7 @@ describe('createPetOrder price', () => {
     const r = await createPetOrder({ ...shipping, referral })
     expect(r.success).toBe(true)
     expect(r.discountSats).toBe(0)
-    expect(fake.tables.pet_orders[0]).toMatchObject({ device_price_sats: 45000, referrer_id: null, referral_discount_sats: 0, referral_reward_sats: null })
+    expect(fake.tables.pet_orders[0]).toMatchObject({ device_price_sats: 30000, referrer_id: null, referral_discount_sats: 0, referral_reward_sats: null })
   })
 
   it('a forged cookie gets no discount either', async () => {
@@ -160,7 +160,7 @@ describe('createPetOrder price', () => {
       h.cookie = cookie
       h.ip = `192.0.2.${++ipN % 250}`
       await createPetOrder({ ...shipping, email: `f${ipN}@example.com` })
-      expect(fake.tables.pet_orders[0]).toMatchObject({ device_price_sats: 45000, referrer_id: null })
+      expect(fake.tables.pet_orders[0]).toMatchObject({ device_price_sats: 30000, referrer_id: null })
     }
   })
 })

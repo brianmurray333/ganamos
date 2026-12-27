@@ -68,7 +68,7 @@ beforeEach(() => {
   delete process.env.STRIPE_TAX_ENABLED
   fake = createFakeSupabase({
     pet_orders: [],
-    // $100,000: $5 = 5,000 sats
+    // $100,000: $3 = 3,000 sats
     // Newest first; the earlier reading passes the price feed jump check
     bitcoin_prices: [{ id: 'p1', currency: 'USD', price: '100000.00', created_at: new Date().toISOString() }, { id: 'p0', currency: 'USD', price: '100000.00', created_at: new Date(Date.now() - 30 * 60_000).toISOString() }],
     profiles: [{ id: KID, username: 'kiddo', name: 'Robin Smith', email: 'child-1@ganamos.app', status: 'active' }],
@@ -88,6 +88,7 @@ describe('createPetCardCheckout: price', () => {
     expect(r).not.toHaveProperty('accessToken')
     const params = created()[0]
     expect(params.line_items[0].price_data.unit_amount).toBe(PET_LIST_PRICE_USD_CENTS)
+    expect(params.line_items[0].price_data.unit_amount).toBe(3300) // $33
     expect(params.shipping_options[0].shipping_rate_data.fixed_amount.amount).toBe(SHIPPING_US_USD_CENTS)
     const row = fake.tables.pet_orders[0]
     expect(row).toMatchObject({
@@ -111,15 +112,16 @@ describe('createPetCardCheckout: price', () => {
     expect(fake.tables.pet_orders[0].price_usd_cents).toBe(PET_LIST_PRICE_USD_CENTS)
   })
 
-  it("a valid kid's link: $5 off, the referrer recorded, the $5 reward stored in sats at the rate", async () => {
+  it("a valid kid's link: $3 off, the referrer recorded, the $3 reward stored in sats at the rate", async () => {
     const r = await createPetCardCheckout({ ...shipping, referral: 'kiddo' })
     expect(r.success).toBe(true)
     expect(created()[0].line_items[0].price_data.unit_amount).toBe(PET_LIST_PRICE_USD_CENTS - REFERRAL_DISCOUNT_USD_CENTS)
+    expect(created()[0].line_items[0].price_data.unit_amount).toBe(3000) // $33 less $3
     expect(fake.tables.pet_orders[0]).toMatchObject({
       price_usd_cents: PET_LIST_PRICE_USD_CENTS - REFERRAL_DISCOUNT_USD_CENTS,
       referral_discount_usd_cents: REFERRAL_DISCOUNT_USD_CENTS,
       referrer_id: KID,
-      referral_reward_sats: 5000,
+      referral_reward_sats: 3000,
       bitcoin_price_usd: 100000,
     })
   })

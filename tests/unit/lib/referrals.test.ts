@@ -74,7 +74,7 @@ describe('findReferrer and the public referral', () => {
     expect(json).not.toContain('ganamos.app')
     expect(json).not.toContain('Smith')
     expect(json).not.toContain('777')
-    expect(pub.discountUsdCents).toBe(500)
+    expect(pub.discountUsdCents).toBe(300)
     expect(pub.petArt).toEqual(petWearingArt('dog', 'cowboy'))
   })
 })
