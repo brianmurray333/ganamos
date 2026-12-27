@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Account sheet, "Text a chore": the Ganamos number (sms: link, Save to
+ * Account sheet, "Text a job": the Ganamos number (sms: link, Save to
  * contacts) and the phone verification, before and after verifying.
  */
 import React from 'react'
@@ -12,10 +12,15 @@ const auth = vi.hoisted(() => ({ value: {} as any }))
 vi.mock('@/components/auth-provider', () => ({ useAuth: () => auth.value }))
 vi.mock('@/components/ui/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-import { ChoresByTextSection } from '@/components/profile-sheets/chores-by-text-section'
+import {
+  ChoresByTextSection,
+  prefetchTextAJobStatus,
+  __resetTextAJobStatusCache,
+} from '@/components/profile-sheets/chores-by-text-section'
 
 let status: any
 beforeEach(() => {
+  __resetTextAJobStatusCache()
   auth.value = { user: { id: 'parent' }, activeUserId: null }
   status = { eligible: true, phone: null, textNumber: '+15713434293', choresEmail: 'chores@example.com' }
   global.fetch = vi.fn(async () => ({ ok: true, json: async () => status })) as any
@@ -23,7 +28,7 @@ beforeEach(() => {
 
 it('before verifying: the Ganamos number, Save to contacts, "Confirm your number" and the number field', async () => {
   const { container } = render(<ChoresByTextSection open />)
-  await screen.findByText('Text a chore')
+  await screen.findByText('Text a job')
   expect(container.textContent).toContain('Text (571) 343-4293 to post jobs via text.')
   expect(screen.getByText('Confirm your number to enable.')).toBeTruthy()
   expect(screen.getByRole('link', { name: '(571) 343-4293' }).getAttribute('href')).toBe('sms:+15713434293')
@@ -83,4 +88,24 @@ it('hidden for accounts that cannot have a phone, and while viewing as a kid', a
   auth.value = { user: { id: 'parent' }, activeUserId: 'kid' }
   const again = render(<ChoresByTextSection open />)
   expect(again.container.textContent).toBe('')
+})
+
+it('renders with the rest of the sheet once prefetched (no late pop-in)', async () => {
+  prefetchTextAJobStatus('parent')
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1))
+  await Promise.resolve()
+  await Promise.resolve()
+  render(<ChoresByTextSection open />)
+  // Present on the very first render, before any refetch resolves
+  expect(screen.getByText('Text a job')).toBeTruthy()
+})
+
+it('prefetch is skipped without a user and does not refetch a cached user', async () => {
+  prefetchTextAJobStatus(undefined)
+  expect(global.fetch).not.toHaveBeenCalled()
+  prefetchTextAJobStatus('parent')
+  await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1))
+  await new Promise((r) => setTimeout(r, 0))
+  prefetchTextAJobStatus('parent')
+  expect(global.fetch).toHaveBeenCalledTimes(1)
 })
