@@ -73,7 +73,7 @@ describe('Security: Balance protection trigger', () => {
     const user = await seedUser({ balance: 1000 })
     const client = getAuthenticatedClient(user.id)
 
-    await client
+    const { error } = await client
       .from('profiles')
       .update({ name: 'Hacker McHackface', balance: 999999 })
       .eq('id', user.id)
@@ -82,8 +82,10 @@ describe('Security: Balance protection trigger', () => {
       'SELECT name, balance FROM profiles WHERE id = $1',
       [user.id]
     )
-    // Name change should go through, balance should not
-    expect(row.name).toBe('Hacker McHackface')
+    // A user session has no UPDATE privilege on balance
+    // (20261226040001_restrict_profile_columns): the whole update is refused
+    expect(error?.message).toMatch(/permission denied/i)
+    expect(row.name).toBe('Test User')
     expect(row.balance).toBe(1000)
   })
 

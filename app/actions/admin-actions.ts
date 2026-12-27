@@ -534,6 +534,42 @@ export async function searchTransactions(query: string) {
   }
 }
 
+const ADMIN_TRANSACTION_COLUMNS = `
+  id, type, amount, status, created_at, user_id, payment_hash, memo,
+  requires_approval, ip_address, user_agent,
+  profiles:user_id (email, name)
+`
+
+/**
+ * A page of all transactions (newest first), or the withdrawals waiting for
+ * approval, with each user's email (service role).
+ */
+export async function listTransactions(opts: { page?: number; pageSize?: number; pendingApprovalOnly?: boolean }) {
+  const { authorized, supabase } = await verifyAdmin()
+  if (!authorized || !supabase) {
+    return { success: false as const, error: "Unauthorized" }
+  }
+
+  let query = supabase
+    .from("transactions")
+    .select(ADMIN_TRANSACTION_COLUMNS, { count: "exact" })
+    .order("created_at", { ascending: false })
+  if (opts.pendingApprovalOnly) {
+    query = query.eq("status", "pending_approval").eq("type", "withdrawal")
+  } else {
+    const size = Math.min(Math.max(Math.floor(opts.pageSize ?? 20) || 20, 1), 100)
+    const from = (Math.max(Math.floor(opts.page ?? 1) || 1, 1) - 1) * size
+    query = query.range(from, from + size - 1)
+  }
+  const { data, error, count } = await query
+
+  if (error) {
+    console.error("Error listing transactions:", error)
+    return { success: false as const, error: error.message }
+  }
+  return { success: true as const, transactions: data || [], count: count || 0 }
+}
+
 // ==================== SERVICE STATUS ====================
 
 export async function checkServiceStatus() {

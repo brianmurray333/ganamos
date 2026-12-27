@@ -592,9 +592,11 @@ struct ProfileView: View {
                             .font(.system(size: 14, weight: .medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                        HStack(spacing: 3) {
-                            Image("BitcoinLogo").resizable().scaledToFit().frame(width: 12, height: 12)
-                            Text(compactFamilyBalance(member.balance)).font(.caption2).foregroundStyle(GanamosColor.mutedText)
+                        if let balance = member.balance {
+                            HStack(spacing: 3) {
+                                Image("BitcoinLogo").resizable().scaledToFit().frame(width: 12, height: 12)
+                                Text(compactFamilyBalance(balance)).font(.caption2).foregroundStyle(GanamosColor.mutedText)
+                            }
                         }
                     }
                     .padding(.vertical, 8)

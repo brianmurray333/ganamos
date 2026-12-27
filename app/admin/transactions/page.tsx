@@ -32,8 +32,7 @@ import {
   Globe,
   Monitor,
 } from "lucide-react"
-import { searchTransactions } from "@/app/actions/admin-actions"
-import { createBrowserSupabaseClient } from "@/lib/supabase"
+import { listTransactions, searchTransactions } from "@/app/actions/admin-actions"
 import { toast } from "@/components/ui/toast"
 
 interface TransactionResult {
@@ -73,26 +72,16 @@ export default function AdminTransactionsPage() {
   const [selectedTransaction, setSelectedTransaction] = useState<TransactionResult | null>(null)
   const [rejectionReason, setRejectionReason] = useState("")
   const [isProcessing, setIsProcessing] = useState(false)
-  
-  const supabase = createBrowserSupabaseClient()
 
   // Load pending approvals
   useEffect(() => {
     const loadPendingApprovals = async () => {
       try {
-        const { data, error } = await supabase
-          .from("transactions")
-          .select(`
-            id, type, amount, status, created_at, user_id, payment_hash, memo,
-            requires_approval, ip_address, user_agent,
-            profiles:user_id (email, name)
-          `)
-          .eq("status", "pending_approval")
-          .eq("type", "withdrawal")
-          .order("created_at", { ascending: false })
-
-        if (error) throw error
-        setPendingApprovals(data || [])
+        // Server-side (service role), with each user's email
+        const result = await listTransactions({ pendingApprovalOnly: true })
+        if (!result.success) throw new Error(result.error)
+        const data = result.transactions as TransactionResult[]
+        setPendingApprovals(data)
 
         // If we have an approve param, find and open that transaction
         if (approveId && data) {
@@ -108,27 +97,18 @@ export default function AdminTransactionsPage() {
     }
 
     loadPendingApprovals()
-  }, [supabase, approveId])
+  }, [approveId])
 
   // Load initial transactions list
   useEffect(() => {
     const loadTransactions = async () => {
       setIsLoading(true)
       try {
-        const { data, error, count } = await supabase
-          .from("transactions")
-          .select(`
-            id, type, amount, status, created_at, user_id, payment_hash, memo,
-            requires_approval, ip_address, user_agent,
-            profiles:user_id (email, name)
-          `, { count: "exact" })
-          .order("created_at", { ascending: false })
-          .range((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE - 1)
+        const result = await listTransactions({ page: currentPage, pageSize: ITEMS_PER_PAGE })
+        if (!result.success) throw new Error(result.error)
 
-        if (error) throw error
-        
-        setAllTransactions(data || [])
-        setTotalCount(count || 0)
+        setAllTransactions(result.transactions as TransactionResult[])
+        setTotalCount(result.count || 0)
       } catch (error) {
         console.error("Error loading transactions:", error)
         toast.error("Failed to load transactions")
@@ -140,7 +120,7 @@ export default function AdminTransactionsPage() {
     if (!hasSearched) {
       loadTransactions()
     }
-  }, [currentPage, hasSearched, supabase])
+  }, [currentPage, hasSearched])
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault()

@@ -182,7 +182,9 @@ struct FamilyMember: Decodable, Identifiable, Hashable, Sendable {
     let name: String?
     let username: String?
     let avatarURL: URL?
-    let balance: Int
+    /// Only known for your own linked (child) accounts, which load through
+    /// get_my_profiles; a quick contact's balance isn't readable.
+    let balance: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, name, username, balance

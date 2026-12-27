@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { authenticatedRequestClient } from "@/lib/request-auth"
 import { createAdminClient } from "@/lib/payouts"
 import { removeKidAccount } from "@/lib/remove-kid"
+import { fetchMyProfile } from "@/lib/my-profiles"
 import { checkRateLimit } from "@/lib/rate-limiter"
 
 export async function POST(request: Request) {
@@ -37,12 +38,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "You don't have permission to delete this account" }, { status: 403 })
     }
 
-    // Get the child account profile to verify it's a child account
-    const { data: childProfile, error: profileError } = await supabase
-      .from("profiles")
-      .select("email, status")
-      .eq("id", childAccountId)
-      .single()
+    // Get the child account profile to verify it's a child account (your
+    // linked account's full row)
+    const { data: childProfile, error: profileError } = await fetchMyProfile(supabase, childAccountId)
 
     if (profileError || !childProfile) {
       return NextResponse.json({ error: "Child account profile not found" }, { status: 404 })

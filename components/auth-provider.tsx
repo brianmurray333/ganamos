@@ -6,6 +6,7 @@ import type React from "react"
 import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { createBrowserSupabaseClient } from "@/lib/supabase"
+import { fetchMyProfile, fetchMyProfiles } from "@/lib/my-profiles"
 import type { User, Session } from "@supabase/supabase-js"
 import type { Profile } from "@/lib/database.types"
 import { toast } from "@/components/ui/toast"
@@ -207,7 +208,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function loadProfile(userId: string): Promise<Profile | null> {
     try {
-      const { data, error } = await supabase.from("profiles").select("*").eq("id", userId).single()
+      // Your own row, every column
+      const { data, error } = await fetchMyProfile(supabase, userId)
 
       if (error || !data) {
         const { data: userData } = await supabase.auth.getUser()
@@ -255,11 +257,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         console.log("Creating new profile for user:", userId, newProfile)
         
-        const { data: createdProfile, error: createError } = await supabase
-          .from("profiles")
-          .insert(newProfile)
-          .select()
-          .single()
+        const { error: createError } = await supabase.from("profiles").insert(newProfile)
 
         if (createError) {
           console.error("Error creating profile:", createError)
@@ -267,9 +265,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return null
         }
         
+        const { data: createdProfile } = await fetchMyProfile(supabase, userId)
         console.log("Successfully created profile:", createdProfile)
 
-        return createdProfile || newProfile
+        return createdProfile || (newProfile as unknown as Profile)
       }
 
       // Ensure balance is never undefined
@@ -409,11 +408,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const userIds = connections.map(conn => conn.connected_user_id)
         console.log('Connected user IDs:', userIds)
         
-        // Fetch all profiles in a single query using IN clause (much faster)
-        const { data: profiles, error: profilesError } = await supabase
-          .from("profiles")
-          .select("*")
-          .in("id", userIds)
+        // Fetch all profiles in a single query (your linked accounts' full rows)
+        const { data: profiles, error: profilesError } = await fetchMyProfiles(supabase, userIds)
         
         console.log('Bulk profile fetch results:', profiles, profilesError)
         
@@ -970,7 +966,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       (activeUserIdRef.current || sessionUserId) === targetUserId
 
     const fetchFreshProfile = async (id: string) => {
-      const { data, error } = await supabase.from("profiles").select("*").eq("id", id).single()
+      const { data, error } = await fetchMyProfile(supabase, id)
       if (error || !data) {
         console.error('🔔 Error fetching fresh profile:', error)
         return null
@@ -1212,13 +1208,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       
       console.log('Profile select test:', selectTest, selectError)
       
-      const { data, error } = await supabase
+      const { error } = await supabase
         .from("profiles")
         .update(updates)
         .eq("id", profileId)
-        .select()
 
-      console.log('Profile update result:', data, error)
+      console.log('Profile update result:', error)
 
       if (error) {
         console.error('Profile update error:', error)

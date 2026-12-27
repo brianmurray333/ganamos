@@ -229,7 +229,7 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
     try {
       const { data, error } = await supabase
         .from("profiles")
-        .select("*")
+        .select("id, username, name, avatar_url")
         .eq("username", username)
         .single()
       

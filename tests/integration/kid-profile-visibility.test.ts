@@ -15,6 +15,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { seedUser, seedConnectedAccount, queryDB } from './helpers'
 import { getAnonClient, getAuthenticatedClient, getServiceClient } from './helpers/db-client'
 import { getChildLinkState } from '@/lib/connected-account-access'
+import { fetchMyProfile } from '@/lib/my-profiles'
 
 const createdGroups: string[] = []
 
@@ -70,11 +71,13 @@ describe('kid profile visibility', () => {
 
     expect(await readById(db, kid.id)).toEqual([])
     expect(await searchUsername(db, kid.username)).toEqual([])
-    // exact match and the kid's email don't find it either
+    // exact match doesn't find it either; filtering on email is refused
+    // outright (a private column, 20261226040001_restrict_profile_columns)
     const { data: exact } = await db.from('profiles').select('id').eq('username', kid.username)
     expect(exact).toEqual([])
-    const { data: byEmail } = await db.from('profiles').select('id').ilike('email', '%@ganamos.app')
-    expect((byEmail || []).map((r) => r.id)).not.toContain(kid.id)
+    const { data: byEmail, error: byEmailError } = await db.from('profiles').select('id').ilike('email', '%@ganamos.app')
+    expect(byEmailError?.message).toMatch(/permission denied/i)
+    expect(byEmail).toBeNull()
     // the RPC answers the same
     const { data: can } = await db.rpc('ganamos_can_view_profile' as any, { p_target: kid.id })
     expect(can).toBe(false)
@@ -178,8 +181,10 @@ describe('kid profile visibility', () => {
     const anon = getAnonClient()
     expect(await readById(anon, kid.id)).toEqual([])
     expect(await searchUsername(anon, kid.username)).toEqual([])
-    const { data } = await anon.from('profiles').select('id, email').ilike('email', '%@ganamos.app').limit(1000)
-    expect(data || []).toEqual([])
+    // email is a private column: refused outright
+    const { data, error } = await anon.from('profiles').select('id, email').ilike('email', '%@ganamos.app').limit(1000)
+    expect(error?.message).toMatch(/permission denied/i)
+    expect(data).toBeNull()
     const { data: can } = await anon.rpc('ganamos_can_view_profile' as any, { p_target: kid.id })
     expect(can).toBe(false)
   })
@@ -200,9 +205,11 @@ describe('kid profile visibility', () => {
 
     // the switch check and the active profile load
     expect(await getChildLinkState(db as any, parent.id, kid.id)).toBe('active')
-    const { data: active, error } = await db.from('profiles').select('*').eq('id', kid.id).single()
+    // (the full row, as the app loads it: through get_my_profiles)
+    const { data: active, error } = await fetchMyProfile(db, kid.id)
     expect(error).toBeNull()
     expect(active!.id).toBe(kid.id)
+    expect(active!.email).toBe(kid.email)
     // the account switcher's bulk load of the parent's kids
     const { data: links } = await db.from('connected_accounts').select('connected_user_id').eq('primary_user_id', parent.id)
     const { data: kids } = await db.from('profiles').select('id').in('id', (links || []).map((l) => l.connected_user_id))
