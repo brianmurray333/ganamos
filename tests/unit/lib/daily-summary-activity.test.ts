@@ -19,7 +19,7 @@ import {
   DELTA_COLORS,
   type DailyActivity,
 } from '@/lib/daily-summary-activity'
-import { balanceVerdict, SURPLUS_ALERT_SATS, BALANCE_TOLERANCE_SATS, summaryPreheader, TONES } from '@/lib/daily-summary-email'
+import { balanceVerdict, SURPLUS_ALERT_SATS, BALANCE_TOLERANCE_SATS, summaryPreheader, TONES, activityGroups, groupsHtml, isQuiet } from '@/lib/daily-summary-email'
 import { generateEmailHTML, type DailySummaryData } from '@/lib/daily-summary'
 
 const NOW = new Date('2026-12-27T12:00:00Z')
@@ -57,7 +57,7 @@ describe('balanceVerdict (difference = node − app)', () => {
     const v = balanceVerdict(null, { nodeError: 'LND <timeout>' })
     expect(v.tone).toBe('grey')
     expect(v.headline).toContain('Node unreachable')
-    expect(v.detail).toContain('LND &lt;timeout&gt;')
+    expect(v.headline).toBe('⚠️ Node unreachable: books not checked (LND &lt;timeout&gt;)')
   })
 })
 
@@ -78,9 +78,9 @@ describe('windowStat and delta', () => {
   })
 
   it('arrows and colours: up green, down red, equal grey, neutral metrics grey', () => {
-    expect(delta({ last24: 5, prev24: 2, avg7: 1 })).toEqual({ arrow: '▲', text: '▲ 3 vs prev 24h', color: DELTA_COLORS.green })
+    expect(delta({ last24: 5, prev24: 2, avg7: 1 })).toEqual({ arrow: '▲', text: '▲ 3 vs prev 24h', short: '▲3', color: DELTA_COLORS.green })
     expect(delta({ last24: 1, prev24: 4, avg7: 1 })).toMatchObject({ arrow: '▼', color: DELTA_COLORS.red })
-    expect(delta({ last24: 2, prev24: 2, avg7: 1 })).toMatchObject({ arrow: '–', text: 'same as prev 24h', color: DELTA_COLORS.grey })
+    expect(delta({ last24: 2, prev24: 2, avg7: 1 })).toMatchObject({ arrow: '–', text: 'same as prev 24h', short: 'same', color: DELTA_COLORS.grey })
     expect(delta({ last24: 9, prev24: 2, avg7: 1 }, 'neutral').color).toBe(DELTA_COLORS.grey)
     expect(delta({ last24: 9, prev24: 2, avg7: 1 }, 'up-bad').color).toBe(DELTA_COLORS.red)
   })
@@ -129,6 +129,15 @@ function seed() {
       { type: 'withdrawal', amount: 7000, status: 'pending_approval', memo: null, created_at: hoursAgo(50) },
       { type: 'deposit', amount: 3000, status: 'pending', held_reason: 'balance_cap', memo: null, created_at: hoursAgo(9) },
     ],
+    activities: [
+      // a default-memo transfer and one with a custom memo both count, once, on the receiving side
+      { type: 'internal', related_table: 'transactions', timestamp: hoursAgo(7), metadata: { amount: -1000, memo: 'Transfer to Sam', to_user_id: 'k1' } },
+      { type: 'internal', related_table: 'transactions', timestamp: hoursAgo(7), metadata: { amount: 1000, memo: 'Transfer from Alex', from_user_id: 'a1' } },
+      { type: 'internal', related_table: 'transactions', timestamp: hoursAgo(8), metadata: { amount: -500, memo: 'for ice cream', to_user_id: 'k1' } },
+      { type: 'internal', related_table: 'transactions', timestamp: hoursAgo(8), metadata: { amount: 500, memo: 'for ice cream', from_user_id: 'a1' } },
+      { type: 'internal', related_table: 'transactions', timestamp: hoursAgo(2), metadata: { amount: 2000, memo: 'Post reward for: Rake leaves' } },
+      { type: 'deposit', related_table: 'transactions', timestamp: hoursAgo(3), metadata: { amount: 10000, from_user_id: 'x' } },
+    ],
     inbound_chore_messages: [
       { status: 'posted', created_at: hoursAgo(3) },
       { status: 'drafted', created_at: hoursAgo(4) },
@@ -136,6 +145,8 @@ function seed() {
     pet_orders: [
       { id: 'o1', payment_method: 'card', amount_paid_usd_cents: 12900, paid_at: hoursAgo(5), payment_status: 'paid', order_status: 'pending', refunded_at: null, dispute_status: null },
       { id: 'o2', payment_method: 'lightning', amount_paid_sats: 150000, paid_at: hoursAgo(6), payment_status: 'paid', order_status: 'shipped', refunded_at: null, dispute_status: 'needs_response' },
+      { id: 'o4', payment_method: 'card', amount_paid_usd_cents: 12900, refunded_usd_cents: 2000, paid_at: hoursAgo(30), payment_status: 'paid', order_status: 'processing', refunded_at: hoursAgo(20), dispute_status: null },
+      { id: 'o5', payment_method: 'card', amount_paid_usd_cents: 12900, refunded_usd_cents: 12900, paid_at: hoursAgo(40), payment_status: 'paid', order_status: 'confirmed', refunded_at: hoursAgo(21), dispute_status: null },
       { id: 'o3', payment_method: 'card', amount_paid_usd_cents: 12900, paid_at: hoursAgo(80), payment_status: 'paid', order_status: 'cancelled', refunded_at: hoursAgo(10), dispute_status: 'won' },
     ],
     devices: [
@@ -168,9 +179,9 @@ describe('collectDailyActivity', () => {
     expect(a.activeUsers).toBe(2)
     expect(a.deposits?.sats.last24).toBe(10000)
     expect(a.withdrawals?.sats.last24).toBe(4000)
-    expect(a.transfers).toMatchObject({ count: { last24: 1 }, sats: { last24: 1000 } })
+    expect(a.transfers).toMatchObject({ count: { last24: 2 }, sats: { last24: 1500 } })
     expect(a.smsJobs).toMatchObject({ received: { last24: 2 }, posted: { last24: 1 } })
-    expect(a.orders).toMatchObject({ paid: { last24: 2 }, card: 1, bitcoin: 1, usdCents: 12900, sats: 150000, refunds: 1 })
+    expect(a.orders).toMatchObject({ paid: { last24: 2 }, card: 1, bitcoin: 1, usdCents: 12900, sats: 150000, refunds: 3 })
     expect(a.pets).toMatchObject({ newPairings: { last24: 1 }, paired: 3, seen24h: 2, latestFirmware: '0.1.32', onLatest: 1 })
     expect(a.pets?.versions.map((v) => v.version)).toEqual(['0.1.32', '0.1.24', 'unknown'])
     expect(a.games).toMatchObject({ plays: { last24: 2, prev24: 1 }, newBests: { last24: 1 } })
@@ -179,7 +190,8 @@ describe('collectDailyActivity', () => {
     const att = Object.fromEntries(a.attention.map((i) => [i.key, i]))
     expect(att.withdrawals).toMatchObject({ count: 1, detail: 'oldest waiting 2 days', href: 'https://www.ganamos.earth/admin/transactions' })
     expect(att['held-deposits'].count).toBe(1)
-    expect(att['to-ship']).toMatchObject({ count: 1, detail: 'oldest waiting 5 hours', href: 'https://www.ganamos.earth/admin/orders' })
+    // o1 and the partially refunded o4 still ship; the fully refunded o5 doesn't
+    expect(att['to-ship']).toMatchObject({ count: 2, detail: 'oldest waiting 30 hours', href: 'https://www.ganamos.earth/admin/orders' })
     expect(att.disputes.count).toBe(1)
     expect(att.referrals.count).toBe(1)
     expect(att.reviews.count).toBe(1)
@@ -231,9 +243,9 @@ describe('generateEmailHTML with activity', () => {
     // the surplus is green, not red
     expect(html).toContain(`color:${TONES.green.text};">+1,618 sats`)
     expect(html).not.toContain(`color:${TONES.red.text};">+1,618 sats`)
-    expect(html).toContain('1 parent/adult · 1 kid')
+    expect(html).toContain('new users (1 parent, 1 kid)')
     expect(html).toContain('2,500 sats offered')
-    expect(html).toContain('$129.00 + 150,000 sats')
+    expect(html).toContain('(1 card, 1 bitcoin · $129.00 · 150,000 sats)')
     expect(html).toContain('<strong>1 of 3</strong> pets on 0.1.32 (latest)')
     expect(html).toContain('Resend (email) is offline')
     expect(html).toContain('1 withdrawal failed in the last 24h')
@@ -248,7 +260,7 @@ describe('generateEmailHTML with activity', () => {
     const html = generateEmailHTML(base(765_230 - 1234, { ...activity, orders: null, errors: ['pet orders'] }), NOW)
     expect(html).toContain('Shortfall: app owes 1,234 sats more than the node holds')
     expect(html).toContain(`color:${TONES.red.text};">−1,234 sats`)
-    expect(html).toMatch(/Pet orders<\/div>\s*<div[^>]*>n\/a</)
+    expect(html).toContain('<strong>n/a</strong> pet orders')
     expect(html).toContain("Couldn't read: pet orders")
   })
 
@@ -258,5 +270,51 @@ describe('generateEmailHTML with activity', () => {
     const html = generateEmailHTML(base(765_230, calm), NOW)
     expect(html).toContain('Nothing is waiting on you.')
     expect(summaryPreheader(balanceVerdict(0), calm)).toBe('✅ Books balanced: in sync · 2 new users · 2 jobs · 1 fix')
+  })
+})
+
+describe('last 24 hours bullets', () => {
+  const zero = { last24: 0, prev24: 0, avg7: 0 }
+  const quietDay = (over: Partial<DailyActivity> = {}): DailyActivity => ({
+    now: NOW.toISOString(),
+    newUsers: { adults: zero, kids: zero }, newFamilies: zero, jobsPosted: { count: zero, sats: zero }, fixesSubmitted: zero,
+    fixesApproved: { count: zero, sats: zero }, activeUsers: 0, deposits: { count: zero, sats: zero }, withdrawals: { count: zero, sats: zero },
+    transfers: { count: zero, sats: zero }, smsJobs: { received: zero, posted: zero },
+    orders: { paid: zero, card: 0, bitcoin: 0, usdCents: 0, sats: 0, refunds: 0 },
+    pets: { newPairings: zero, paired: 0, seen24h: 0, latestFirmware: null, onLatest: 0, versions: [] },
+    games: { plays: zero, newBests: zero }, switches: { withdrawalsEnabled: true, signupsEnabled: true },
+    security: { failedWithdrawals: 0, queuedForApproval: 0, referralAlerts: 0 }, attention: [], newestUsers: [], newestJobs: [], errors: [],
+    ...over,
+  })
+
+  it('hides bullets that are 0 today and 0 the day before, and says "Quiet day" for an empty group', () => {
+    const html = groupsHtml(activityGroups(quietDay({ jobsPosted: { count: { last24: 0, prev24: 3, avg7: 1 }, sats: zero } })))
+    expect(html.match(/Quiet day/g)).toHaveLength(3) // People, Money, Satoshi Pet
+    expect(html).toContain('<strong style="color:#111827;">0</strong> jobs posted') // 0 today but 3 yesterday: still shown
+    expect(html).toContain('▼3')
+    expect(html).not.toContain('fixes submitted')
+    expect(html).not.toContain('deposits')
+  })
+
+  it('keeps n/a metrics visible and never hides a non-windowed fact like pets online', () => {
+    expect(isQuiet({ label: 'deposits', value: null })).toBe(false)
+    expect(isQuiet({ label: 'of 3 pets online today', value: 0 })).toBe(false)
+    expect(isQuiet({ label: 'active users', value: 0, hideWhenQuiet: true })).toBe(true)
+  })
+
+  it('renders the verdict as one line in the same row style as the kill-switch alert', async () => {
+    const activity = await collectDailyActivity(seed().client(), { now: NOW })
+    const html = generateEmailHTML({
+      nodeBalance: { channel_balance: 1618, pending_balance: 0, onchain_balance: 0, total_balance: 1618 },
+      balanceBreakdown: { userBalances: 0, openIssuesBalance: 0, unclaimedRewards: 0, donationsBalance: 0, paidOrdersBalance: 0, adjustments: 0, totalAppBalance: 0 },
+      apiHealth: {},
+      activity,
+    } as any, NOW)
+    const row = (text: string) => html.slice(html.lastIndexOf('<td style=', html.indexOf(text)), html.indexOf(text))
+    const verdictRow = row('✅ Books balanced: node holds +1,618 sats more than owed</strong>')
+    const switchRow = row('Withdrawals are OFF')
+    const style = (r: string) => r.replace(/background:#[0-9a-f]+;border-left:5px solid #[0-9a-f]+;/, '')
+    expect(style(verdictRow).split('">')[0]).toBe(style(switchRow).split('">')[0])
+    expect(html).not.toContain('Everyone is covered')
   })
 })

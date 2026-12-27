@@ -4,7 +4,7 @@
  *
  * Order, most important first:
  *   1. The books verdict (node vs app), kill switches that are off and alerts
- *   2. Last 24 hours: big-number tiles with change vs the previous 24 hours
+ *   2. Last 24 hours: short bullets by area, with change vs the previous 24 hours
  *   3. Needs your attention, each linking to its admin page
  *   4. Newest users and jobs (kids by username only)
  *   5. Treasury: every balance line
@@ -44,9 +44,8 @@ export type Tone = keyof typeof TONES
 
 export interface BalanceVerdict {
   tone: Tone
-  /** One line, e.g. "✅ Books balanced: node holds +1,618 sats more than owed" */
+  /** The whole verdict, one line, e.g. "✅ Books balanced: node holds +1,618 sats more than owed" (HTML-safe) */
   headline: string
-  detail: string
 }
 
 /**
@@ -60,38 +59,15 @@ export function balanceVerdict(
   const tolerance = opts.tolerance ?? BALANCE_TOLERANCE_SATS
   const surplusAlert = opts.surplusAlert ?? SURPLUS_ALERT_SATS
   if (difference === null || opts.nodeError) {
-    return {
-      tone: "grey",
-      headline: "⚠️ Node unreachable: books not checked",
-      detail: `${opts.nodeError ? `${escapeHtml(opts.nodeError)}. ` : ""}The node balance couldn't be read, so it isn't compared against the app.`,
-    }
+    return { tone: "grey", headline: `⚠️ Node unreachable: books not checked${opts.nodeError ? ` (${escapeHtml(opts.nodeError)})` : ""}` }
   }
-  if (difference < -tolerance) {
-    return {
-      tone: "red",
-      headline: `⚠️ Shortfall: app owes ${sats(-difference)} more than the node holds`,
-      detail: "Users are owed more than the node has. The node balance is the source of truth: find the missing sats.",
-    }
-  }
+  if (difference < -tolerance) return { tone: "red", headline: `⚠️ Shortfall: app owes ${sats(-difference)} more than the node holds` }
   if (Math.abs(difference) <= tolerance) {
-    return {
-      tone: "green",
-      headline: `✅ Books balanced: in sync${difference ? ` (node ${signedSats(difference)})` : ""}`,
-      detail: `The node holds what the app owes, within ${sats(tolerance)}.`,
-    }
+    return { tone: "green", headline: `✅ Books balanced: in sync${difference ? ` (node ${signedSats(difference)})` : ""}` }
   }
-  if (difference > surplusAlert) {
-    return {
-      tone: "amber",
-      headline: `🟡 Large surplus: node holds ${signedSats(difference)} more than owed`,
-      detail: `Nobody is short, but a surplus over ${sats(surplusAlert)} usually means an unrecorded top-up (add an operator credit) or a missing ledger row.`,
-    }
-  }
-  return {
-    tone: "green",
-    headline: `✅ Books balanced: node holds ${signedSats(difference)} more than owed`,
-    detail: "Everyone is covered. A small surplus is normal (routing fees, rounding).",
-  }
+  // A surplus over the threshold: nobody is short, but usually an unrecorded top-up or a missing ledger row
+  if (difference > surplusAlert) return { tone: "amber", headline: `🟡 Large surplus: node holds ${signedSats(difference)} more than owed` }
+  return { tone: "green", headline: `✅ Books balanced: node holds ${signedSats(difference)} more than owed` }
 }
 
 // ---------------------------------------------------------------------------
@@ -106,44 +82,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 
 const h2 = (text: string) =>
   `<h2 style="margin:28px 0 10px;font-size:13px;line-height:1.3;font-weight:800;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;">${text}</h2>`
 
-function box(tone: Tone, html: string, big = false) {
+function box(tone: Tone, html: string) {
   const t = TONES[tone]
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 12px;border-collapse:separate;"><tr><td style="background:${t.bg};border-left:5px solid ${t.border};border-radius:10px;padding:${big ? "16px 18px" : "12px 16px"};font-family:${FONT};font-size:15px;line-height:1.5;color:#374151;">${html}</td></tr></table>`
-}
-
-export interface Tile {
-  label: string
-  /** null: couldn't be read */
-  value: number | null
-  /** Shown under the number, e.g. "2 parents · 1 kid" */
-  sub?: string
-  stat?: WindowStat
-  tone?: DeltaTone
-}
-
-function tileCell(tile: Tile | undefined, side: "left" | "right") {
-  const pad = side === "left" ? "padding:0 6px 12px 0;" : "padding:0 0 12px 6px;"
-  if (!tile) return `<td width="50%" style="${pad}"></td>`
-  const na = tile.value === null
-  let deltaHtml = ""
-  if (!na && tile.stat) {
-    const d = delta(tile.stat, tile.tone)
-    deltaHtml = `<div style="margin-top:6px;font-size:12px;line-height:1.4;"><span style="color:${d.color};font-weight:700;">${d.text}</span><span style="color:#9ca3af;"> · 7d avg ${avg(tile.stat.avg7)}</span></div>`
-  }
-  return `<td width="50%" style="${pad}vertical-align:top;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;"><tr><td style="border:1px solid #e5e7eb;border-radius:12px;padding:12px 14px;font-family:${FONT};">
-      <div style="font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:0.04em;">${tile.label}</div>
-      <div style="margin-top:2px;font-size:32px;line-height:1.15;font-weight:800;color:${na ? "#9ca3af" : "#111827"};">${na ? "n/a" : num(tile.value as number)}</div>
-      ${tile.sub && !na ? `<div style="font-size:13px;line-height:1.4;color:#374151;">${tile.sub}</div>` : ""}
-      ${deltaHtml}
-    </td></tr></table>
-  </td>`
-}
-
-export function tilesGrid(tiles: Tile[]): string {
-  const rows: string[] = []
-  for (let i = 0; i < tiles.length; i += 2) rows.push(`<tr>${tileCell(tiles[i], "left")}${tileCell(tiles[i + 1], "right")}</tr>`)
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">${rows.join("")}</table>`
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 12px;border-collapse:separate;"><tr><td style="background:${t.bg};border-left:5px solid ${t.border};border-radius:10px;padding:12px 16px;font-family:${FONT};font-size:15px;line-height:1.5;color:#374151;">${html}</td></tr></table>`
 }
 
 export function detailsTable(rows: Array<[string, string]>): string {
@@ -174,61 +115,114 @@ export function ago(iso: string, now: Date): string {
 // Sections
 // ---------------------------------------------------------------------------
 
-const countTile = (label: string, m: WindowStat | null, sub?: string, tone?: DeltaTone): Tile => ({
-  label,
-  value: m ? m.last24 : null,
-  stat: m ?? undefined,
-  sub,
-  tone,
-})
+export interface Bullet {
+  /** HTML after the bold number, e.g. "new users (1 parent, 1 kid)" */
+  label: string
+  /** null: couldn't be read (shown as n/a) */
+  value: number | null
+  /** Windowed metrics get a delta and the 7-day average */
+  stat?: WindowStat
+  tone?: DeltaTone
+  /** Hidden when 0 today and 0 the day before (or just 0, without a stat) */
+  hideWhenQuiet?: boolean
+  /** A bullet that is only text (the firmware line) */
+  html?: string
+}
 
-const moneyTile = (label: string, m: CountAndSats | null, satsLabel: string, tone?: DeltaTone): Tile => ({
-  label,
+export interface BulletGroup {
+  heading: string
+  bullets: Bullet[]
+}
+
+const count = (label: string, m: WindowStat | null, tone?: DeltaTone): Bullet => ({ label, value: m ? m.last24 : null, stat: m ?? undefined, tone, hideWhenQuiet: true })
+const money = (one: string, many: string, m: CountAndSats | null, satsLabel: string, tone?: DeltaTone): Bullet => ({
+  label: m ? `${m.count.last24 === 1 ? one : many}${m.sats.last24 ? ` · ${sats(m.sats.last24)}${satsLabel ? ` ${satsLabel}` : ""}` : ""}` : many,
   value: m ? m.count.last24 : null,
   stat: m?.count,
-  sub: m ? `${sats(m.sats.last24)} ${satsLabel}` : undefined,
   tone,
+  hideWhenQuiet: true,
 })
 
-export function activityTiles(a: DailyActivity): Tile[] {
-  const users = a.newUsers
-  const tiles: Tile[] = [
-    users
-      ? {
-          label: "New users",
-          value: users.adults.last24 + users.kids.last24,
-          sub: `${plural(users.adults.last24, "parent/adult", "parents/adults")} · ${plural(users.kids.last24, "kid")}`,
-          stat: {
-            last24: users.adults.last24 + users.kids.last24,
-            prev24: users.adults.prev24 + users.kids.prev24,
-            avg7: users.adults.avg7 + users.kids.avg7,
-          },
-        }
-      : { label: "New users", value: null },
-    countTile("New families", a.newFamilies),
-    moneyTile("Jobs posted", a.jobsPosted, "offered"),
-    countTile("Fixes submitted", a.fixesSubmitted),
-    moneyTile("Fixes approved", a.fixesApproved, "paid out"),
-    { label: "Active users", value: a.activeUsers, sub: "made a payment, job or fix" },
-    moneyTile("Deposits", a.deposits, "in"),
-    moneyTile("Withdrawals", a.withdrawals, "out", "neutral"),
-    moneyTile("Transfers", a.transfers, "between users", "neutral"),
-    countTile("Jobs by text", a.smsJobs?.received ?? null, a.smsJobs ? `${num(a.smsJobs.posted.last24)} posted` : undefined),
-  ]
+/** Whether a bullet has nothing to say today */
+export function isQuiet(b: Bullet): boolean {
+  if (b.html !== undefined || b.value === null || !b.hideWhenQuiet) return false
+  return b.stat ? b.stat.last24 === 0 && b.stat.prev24 === 0 : b.value === 0
+}
+
+export function activityGroups(a: DailyActivity): BulletGroup[] {
+  const u = a.newUsers
+  const users: Bullet = u
+    ? {
+        label: `new ${u.adults.last24 + u.kids.last24 === 1 ? "user" : "users"} (${plural(u.adults.last24, "parent")}, ${plural(u.kids.last24, "kid")})`,
+        value: u.adults.last24 + u.kids.last24,
+        stat: { last24: u.adults.last24 + u.kids.last24, prev24: u.adults.prev24 + u.kids.prev24, avg7: u.adults.avg7 + u.kids.avg7 },
+        hideWhenQuiet: true,
+      }
+    : { label: "new users", value: null }
+  const fam = a.newFamilies
+  const sms = a.smsJobs
   const o = a.orders
-  const orderBits = o
-    ? [
-        `${num(o.card)} card · ${num(o.bitcoin)} bitcoin`,
-        [o.usdCents ? usd(o.usdCents) : "", o.sats ? sats(o.sats) : ""].filter(Boolean).join(" + "),
-        o.refunds ? `<span style="color:#b91c1c;">${plural(o.refunds, "refund")}</span>` : "",
-      ].filter(Boolean)
-    : []
-  tiles.push(countTile("Pet orders", o?.paid ?? null, orderBits.join("<br>")))
   const p = a.pets
-  tiles.push(countTile("Pets paired", p?.newPairings ?? null, p ? `${num(p.seen24h)} of ${num(p.paired)} pets online today` : undefined))
   const g = a.games
-  tiles.push(countTile("Game plays", g?.plays ?? null, g ? plural(g.newBests.last24, "new pet best") : undefined))
-  return tiles
+
+  const orderBits = o ? [`${num(o.card)} card, ${num(o.bitcoin)} bitcoin`, o.usdCents ? usd(o.usdCents) : "", o.sats ? sats(o.sats) : ""].filter(Boolean).join(" · ") : ""
+  const satoshiPet: Bullet[] = [
+    { ...count(o?.paid.last24 === 1 ? "pet order" : "pet orders", o?.paid ?? null), label: `${o?.paid.last24 === 1 ? "pet order" : "pet orders"}${o && o.paid.last24 ? ` (${orderBits})` : ""}` },
+  ]
+  if (o?.refunds) satoshiPet.push({ label: `<span style="color:#b91c1c;">order ${o.refunds === 1 ? "refund" : "refunds"}</span>`, value: o.refunds })
+  satoshiPet.push(count(p?.newPairings.last24 === 1 ? "pet paired" : "pets paired", p?.newPairings ?? null))
+  if (p && p.paired) satoshiPet.push({ label: `of ${num(p.paired)} pets online today`, value: p.seen24h })
+  satoshiPet.push({ ...count(g?.plays.last24 === 1 ? "game play" : "game plays", g?.plays ?? null), label: `${g?.plays.last24 === 1 ? "game play" : "game plays"}${g?.newBests.last24 ? ` · ${plural(g.newBests.last24, "new pet best")}` : ""}` })
+  if (p && p.paired) satoshiPet.push({ label: "", value: 0, html: `Firmware: ${firmwareLine(p)}` })
+
+  return [
+    {
+      heading: "People",
+      bullets: [users, count(fam?.last24 === 1 ? "new family" : "new families", fam), { label: "active users", value: a.activeUsers, hideWhenQuiet: true }],
+    },
+    {
+      heading: "Jobs",
+      bullets: [
+        money("job posted", "jobs posted", a.jobsPosted, "offered"),
+        count(a.fixesSubmitted?.last24 === 1 ? "fix submitted" : "fixes submitted", a.fixesSubmitted),
+        money("fix approved", "fixes approved", a.fixesApproved, "paid out"),
+        { ...count("jobs texted in", sms?.received ?? null), label: `${sms?.received.last24 === 1 ? "job" : "jobs"} texted in${sms?.posted.last24 ? ` (${num(sms.posted.last24)} posted)` : ""}` },
+      ],
+    },
+    {
+      heading: "Money",
+      bullets: [
+        money("deposit", "deposits", a.deposits, ""),
+        money("withdrawal", "withdrawals", a.withdrawals, "", "neutral"),
+        money("transfer between users", "transfers between users", a.transfers, "", "neutral"),
+      ],
+    },
+    { heading: "Satoshi Pet", bullets: satoshiPet },
+  ]
+}
+
+function bulletHtml(b: Bullet): string {
+  if (b.html !== undefined) return b.html
+  if (b.value === null) return `<span style="color:#9ca3af;"><strong>n/a</strong> ${b.label}</span>`
+  let tail = ""
+  if (b.stat) {
+    const d = delta(b.stat, b.tone)
+    tail = ` <span style="font-size:12px;color:${d.color};white-space:nowrap;">${d.short}</span><span style="font-size:12px;color:#9ca3af;white-space:nowrap;"> · 7d avg ${avg(b.stat.avg7)}</span>`
+  }
+  return `<strong style="color:#111827;">${num(b.value)}</strong> ${b.label}${tail}`
+}
+
+export function groupsHtml(groups: BulletGroup[]): string {
+  return groups
+    .map((g) => {
+      const shown = g.bullets.filter((b) => !isQuiet(b))
+      const hasNews = shown.some((b) => b.html === undefined)
+      const items = hasNews
+        ? `<ul style="margin:0 0 6px;padding:0 0 0 20px;">${shown.map((b) => `<li style="margin:0 0 3px;font-size:14px;line-height:1.5;color:#374151;">${bulletHtml(b)}</li>`).join("")}</ul>`
+        : `<p style="margin:0 0 6px;font-size:14px;color:#9ca3af;">Quiet day</p>${shown.length ? `<ul style="margin:0 0 6px;padding:0 0 0 20px;">${shown.map((b) => `<li style="margin:0 0 3px;font-size:13px;line-height:1.5;color:#6b7280;">${bulletHtml(b)}</li>`).join("")}</ul>` : ""}`
+      return `<div style="margin:12px 0 2px;font-size:14px;font-weight:800;color:#111827;font-family:${FONT};">${g.heading}</div><div style="font-family:${FONT};">${items}</div>`
+    })
+    .join("")
 }
 
 /** "1 of 13 pets on 0.1.32 (latest) · 0.1.24 ×4 · unknown ×5" */
@@ -320,20 +314,12 @@ export interface SummaryBodyInput {
 /** The HTML blocks of the email, in order (rendered inside the shared Ganamos layout) */
 export function summaryBlocks({ verdict, treasuryRows, activity: a, apiHealth, now }: SummaryBodyInput): string[] {
   const blocks: string[] = []
-  const t = TONES[verdict.tone]
-  blocks.push(
-    box(
-      verdict.tone,
-      `<div style="font-size:19px;line-height:1.35;font-weight:800;color:${t.text};">${verdict.headline}</div><div style="margin-top:4px;font-size:14px;color:#374151;">${verdict.detail}</div>`,
-      true
-    )
-  )
+  blocks.push(box(verdict.tone, `<strong style="color:${TONES[verdict.tone].text};">${verdict.headline}</strong>`))
   blocks.push(alertsBlock(a, apiHealth))
 
   if (a) {
     blocks.push(h2("Last 24 hours"))
-    blocks.push(tilesGrid(activityTiles(a)))
-    if (a.pets) blocks.push(`<p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:#374151;"><strong>Pet firmware:</strong> ${firmwareLine(a.pets)}</p>`)
+    blocks.push(groupsHtml(activityGroups(a)))
 
     blocks.push(h2("Needs your attention"))
     blocks.push(attentionBlock(a))

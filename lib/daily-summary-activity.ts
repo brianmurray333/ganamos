@@ -136,6 +136,8 @@ export interface Delta {
   arrow: "▲" | "▼" | "–"
   /** e.g. "▲ 3 vs prev 24h" */
   text: string
+  /** e.g. "▲3", "▼1" or "same" */
+  short: string
   color: string
 }
 
@@ -147,12 +149,13 @@ export const DELTA_COLORS = { green: "#15803d", red: "#b91c1c", grey: "#6b7280" 
  */
 export function delta(stat: WindowStat, tone: DeltaTone = "up-good", format: (n: number) => string = (n) => n.toLocaleString("en-US")): Delta {
   const diff = stat.last24 - stat.prev24
-  if (diff === 0) return { arrow: "–", text: "same as prev 24h", color: DELTA_COLORS.grey }
+  if (diff === 0) return { arrow: "–", text: "same as prev 24h", short: "same", color: DELTA_COLORS.grey }
   const arrow = diff > 0 ? "▲" : "▼"
   const good = tone === "neutral" ? null : (diff > 0) === (tone === "up-good")
   return {
     arrow,
     text: `${arrow} ${format(Math.abs(diff))} vs prev 24h`,
+    short: `${arrow}${format(Math.abs(diff))}`,
     color: good === null ? DELTA_COLORS.grey : good ? DELTA_COLORS.green : DELTA_COLORS.red,
   }
 }
@@ -187,6 +190,13 @@ export function compareVersions(a: string, b: string): number {
 
 /** Stripe dispute statuses that are over */
 const CLOSED_DISPUTES = new Set(["won", "lost", "warning_closed"])
+/** A card order refunded in full (a partial refund still ships) */
+export function isFullyRefunded(o: { refunded_usd_cents?: number | null; amount_paid_usd_cents?: number | null }): boolean {
+  const refunded = Number(o.refunded_usd_cents) || 0
+  const paid = Number(o.amount_paid_usd_cents) || 0
+  return refunded > 0 && paid > 0 && refunded >= paid
+}
+
 /** Paid orders in these statuses still have to ship */
 const TO_SHIP = ["pending", "confirmed", "processing"]
 
@@ -301,10 +311,13 @@ export async function collectDailyActivity(db: Db, opts: { now?: Date } = {}): P
       return cs(rows.filter((r: any) => r.type === "withdrawal"), (r: any) => r.created_at, (r: any) => Math.abs(Number(r.amount) || 0))
     }),
     safe("transfers", async () => {
-      const rows = (await txRows) ?? (() => { throw new Error("transactions unavailable") })()
-      // app/api/wallet/transfer writes a pair; the receiving row ("Transfer from …") counts it once
-      const received = rows.filter((r: any) => r.type === "internal" && Number(r.amount) > 0 && typeof r.memo === "string" && r.memo.startsWith("Transfer from"))
-      return cs(received, (r: any) => r.created_at, (r: any) => Number(r.amount) || 0)
+      // A transfer (app/api/wallet/transfer, family_transfer_sats) writes an activity per side; the
+      // receiving one carries metadata.from_user_id. Counted there, once, whatever the memo says.
+      const rows = await fetchAll<{ metadata: any; timestamp: string }>((f, t) =>
+        db.from("activities").select("metadata, timestamp").eq("type", "internal").eq("related_table", "transactions").gte("timestamp", since8).order("timestamp").range(f, t)
+      )
+      const received = rows.filter((r) => r.metadata?.from_user_id && Number(r.metadata?.amount) > 0)
+      return cs(received, (r) => r.timestamp, (r) => Number(r.metadata.amount) || 0)
     }),
     safe("SMS jobs", async () => {
       const { data, error } = await db.from("inbound_chore_messages").select("status, created_at").gte("created_at", since8)
@@ -443,9 +456,11 @@ async function collectAttention(db: Db, now: Date, errors: string[]): Promise<At
       count: await headCount(db.from("transactions").select("id", { count: "exact", head: true }).eq("held_reason", "balance_cap").eq("status", "pending")),
     })),
     item("to-ship", "Paid pet orders waiting to ship", `${ADMIN_URL}/orders`, async () => {
-      const { data, error } = await db.from("pet_orders").select("paid_at, refunded_at").eq("payment_status", "paid").in("order_status", TO_SHIP).is("refunded_at", null)
+      // A partial refund leaves the order to ship; a full one cancels it (lib/pet-card-checkout.ts)
+      const { data, error } = await db.from("pet_orders").select("paid_at, refunded_usd_cents, amount_paid_usd_cents").eq("payment_status", "paid").in("order_status", TO_SHIP)
       if (error) throw new Error(error.message)
-      return { count: data?.length ?? 0, detail: oldest((data ?? []).map((r: any) => r.paid_at)) }
+      const rows = (data ?? []).filter((r: any) => !isFullyRefunded(r))
+      return { count: rows.length, detail: oldest(rows.map((r: any) => r.paid_at)) }
     }),
     item("disputes", "Open card disputes", `${ADMIN_URL}/orders`, async () => {
       const { data, error } = await db.from("pet_orders").select("dispute_status").not("dispute_status", "is", null)
