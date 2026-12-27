@@ -86,6 +86,10 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
   
   // Username typeahead state
   const [usernameSearchResults, setUsernameSearchResults] = useState<{ id: string; username: string; name: string; avatar_url: string | null }[]>([])
+  // The (lowercased) query the shown results are for, so Enter never picks a
+  // result left over from an earlier query
+  const [usernameResultsQuery, setUsernameResultsQuery] = useState<string | null>(null)
+  const usernameSearchSeq = useRef(0)
   const [isSearchingUsername, setIsSearchingUsername] = useState(false)
   const [hasSearchedUsername, setHasSearchedUsername] = useState(false)
   
@@ -257,6 +261,7 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
     if (!showPasteInput || !user || isConnectedAccount || coParentsLoadedRef.current) return
     coParentsLoadedRef.current = true
     let cancelled = false
+    let finished = false
     ;(async () => {
       try {
         const res = await fetch("/api/family?only=roles", { cache: "no-store" })
@@ -276,10 +281,15 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
       } catch {
         // No co-parents in the row; the kids still show
         coParentsLoadedRef.current = false
+      } finally {
+        finished = true
       }
     })()
     return () => {
       cancelled = true
+      // Closed (or re-run) before the lookup finished: its result is dropped,
+      // so let the next open load it again
+      if (!finished) coParentsLoadedRef.current = false
     }
   }, [showPasteInput, user, isConnectedAccount, supabase])
 
@@ -483,6 +493,7 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
       return
     }
 
+    const seq = ++usernameSearchSeq.current
     const timeoutId = setTimeout(async () => {
       setIsSearchingUsername(true)
       setModalSelectedProfile(null)
@@ -510,8 +521,12 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
         error = result.error
       }
       
+      // A newer query has started since: drop this answer
+      if (seq !== usernameSearchSeq.current) return
+
       setIsSearchingUsername(false)
       setHasSearchedUsername(true)
+      setUsernameResultsQuery(cleanQuery.trim().toLowerCase())
       
       if (!error && data && data.length > 0) {
         setUsernameSearchResults(data)
@@ -1065,7 +1080,10 @@ export function SendSatsFlow({ to, recipientId: recipientIdProp, variant, onClos
                         onKeyDown={(e) => {
                           // Enter picks the one result, or the exact username typed
                           if (e.key !== 'Enter' || modalInputValue.toLowerCase().startsWith('ln')) return
-                          const pick = typedMatch || (usernameSearchResults.length === 1 ? usernameSearchResults[0] : null)
+                          // The single result counts only if it's for what's typed now
+                          const currentQuery = (modalInputValue.startsWith('@') ? modalInputValue.substring(1) : modalInputValue).trim().toLowerCase()
+                          const single = usernameSearchResults.length === 1 && usernameResultsQuery === currentQuery ? usernameSearchResults[0] : null
+                          const pick = typedMatch || single
                           if (pick) {
                             e.preventDefault()
                             setModalInputValue(pick.username)
