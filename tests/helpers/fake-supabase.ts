@@ -2,7 +2,7 @@
  * Minimal in-memory Supabase client for unit tests that need real
  * conditional-update semantics (locks, compare-and-swap, once-only markers).
  *
- * Supports: from(t).select(cols).eq/neq/is/in/gt/gte/lte/or/limit/range/order/single/maybeSingle,
+ * Supports: from(t).select(cols, { count, head }).eq/neq/is/in/gt/gte/lte/or/limit/range/order/single/maybeSingle,
  * from(t).update(v).<filters>.select(), from(t).insert(v).select().single(),
  * from(t).delete().<filters>, and rpc(name, args) via handlers.
  * Filters apply to the rows; updates mutate them. Everything is awaitable.
@@ -53,10 +53,12 @@ class Query implements PromiseLike<any> {
   private singleMode: 'none' | 'single' | 'maybe' = 'none'
   private limitN: number | null = null
   private offsetN = 0
+  private countMode: { head: boolean } | null = null
 
   constructor(private db: FakeDb, private tableName: string) {}
 
-  select(_cols?: string, _opts?: any) {
+  select(_cols?: string, opts?: { count?: string; head?: boolean }) {
+    if (opts?.count) this.countMode = { head: !!opts.head }
     if (this.op === 'select') this.op = 'select'
     else this.returning = true
     return this
@@ -92,7 +94,7 @@ class Query implements PromiseLike<any> {
     return this.db.table(this.tableName).filter((r) => this.filters.every((f) => f(r)))
   }
 
-  private exec(): { data: any; error: any } {
+  private exec(): { data: any; error: any; count?: number } {
     this.db.calls.push({ table: this.tableName, op: this.op, values: this.values })
     let rows: Row[]
     if (this.op === 'insert') {
@@ -110,6 +112,8 @@ class Query implements PromiseLike<any> {
       return { data: null, error: null }
     } else {
       rows = this.matches()
+      // select('*', { count: 'exact', head: true }): the count, no rows
+      if (this.countMode) return { data: this.countMode.head ? null : rows.map((r) => ({ ...r })), error: null, count: rows.length }
     }
     if (this.limitN !== null || this.offsetN) rows = rows.slice(this.offsetN, this.limitN === null ? undefined : this.offsetN + this.limitN)
     const copies = rows.map((r) => ({ ...r }))
