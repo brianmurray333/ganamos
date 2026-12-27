@@ -91,6 +91,21 @@ BEGIN
         WHERE gm.group_id = v_post.group_id AND gm.user_id = v_fixer AND gm.status = 'approved'
       ))
     ), FALSE) THEN
+      -- A parent on a job meant for their kid: the fix goes in as the kid
+      IF EXISTS (
+        SELECT 1 FROM connected_accounts ca
+        WHERE ca.primary_user_id = v_fixer
+          AND (
+            v_post.assigned_to IS NOT DISTINCT FROM ca.connected_user_id
+            OR EXISTS (SELECT 1 FROM post_assignees pa WHERE pa.post_id = p_job_id AND pa.user_id = ca.connected_user_id)
+            OR (v_post.group_id IS NOT NULL AND EXISTS (
+              SELECT 1 FROM group_members gm
+              WHERE gm.group_id = v_post.group_id AND gm.user_id = ca.connected_user_id AND gm.status = 'approved'
+            ))
+          )
+      ) THEN
+        RETURN json_build_object('success', false, 'error', 'Switch to your kid''s account to submit this fix', 'reason', 'switch_to_kid');
+      END IF;
       RETURN json_build_object('success', false, 'error', 'Job not found');
     END IF;
 

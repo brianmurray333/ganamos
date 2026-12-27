@@ -4,6 +4,7 @@
  *
  *  - a named fixer must be the caller or a kid the caller is the parent of
  *  - the fixer must be able to see the job; anonymous fixes: public jobs only
+ *  - a parent on a job meant for their kid is told to switch to the kid
  *  - the fixer's name comes from their profile, not the request
  *
  * Run: npm run test:integration
@@ -84,5 +85,16 @@ describe('fix submissions', () => {
     expect((await claim(getAuthenticatedClient(fixer.id), job, fixer.id, 'Not My Name')).data).toMatchObject({ success: true })
     const row = await queryOne<{ submitted_fix_by_name: string }>('SELECT submitted_fix_by_name FROM posts WHERE id = $1', [job])
     expect(row!.submitted_fix_by_name).toBe('Fixer Example')
+  })
+  it("a parent submitting as themselves on their kid's job is told to switch to the kid", async () => {
+    const poster = await seedUser({ name: 'Poster Example' })
+    const parent = await seedUser({ name: 'Parent Example' })
+    const kidId = crypto.randomUUID()
+    const kid = await seedUser({ id: kidId, email: `child-${kidId}@ganamos.app`, name: 'Kid Example', username: `kid-${kidId.slice(0, 8)}` })
+    await seedConnectedAccount(parent.id, kid.id)
+    const job = await seedPost(poster.id, { assigned_to: kid.id })
+    const { data } = await claim(getAuthenticatedClient(parent.id), job, parent.id)
+    expect(data).toMatchObject({ success: false, reason: 'switch_to_kid' })
+    expect(await underReview(job)).toBe(false)
   })
 })

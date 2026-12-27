@@ -1363,7 +1363,12 @@ export async function submitLoggedInFixForReviewAction(params: {
       if (claimResult?.error === "Job not found") {
         return { success: false, error: 'Post not found.' }
       }
-      
+
+      // A parent on a job meant for their kid: the fix goes in as the kid
+      if (claimResult?.reason === "switch_to_kid") {
+        return { success: false, error: "Switch to your kid's account to submit this fix." }
+      }
+
       // Job was already claimed/fixed/under_review
       return { success: false, error: 'This job has already been claimed by someone else.' }
     }
