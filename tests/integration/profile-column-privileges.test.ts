@@ -10,6 +10,9 @@
  *  - you read your own full row through get_my_profiles
  *  - a parent reads their kids' full rows (balance) through it; a kid or a
  *    stranger doesn't get the parent's
+ *  - co-parents (approved admins of the same family) read each other's full
+ *    rows; a plain member, a pending admin, an admin of an ordinary group
+ *    or an unrelated user doesn't (20261226040002)
  *  - anon can't write profiles; a signed-in user creates and edits only the
  *    columns the app writes
  *  - kid rows: private columns closed to everyone but the parent; public
@@ -17,7 +20,7 @@
  *
  * Run: npm run test:integration
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { seedUser, seedConnectedAccount, queryDB } from './helpers'
 import { getAnonClient, getAuthenticatedClient, getServiceClient } from './helpers/db-client'
 import { fetchMyProfile, fetchMyProfiles, PUBLIC_PROFILE_COLUMNS } from '@/lib/my-profiles'
@@ -37,6 +40,39 @@ async function seedKid(parentId: string) {
   const kid = await seedUser({ id, email: `child-${id}@ganamos.app`, name: 'Kid Example', username: `kid-${id.slice(0, 8)}`, balance: 321 })
   await seedConnectedAccount(parentId, kid.id)
   return kid
+}
+
+const createdGroups: string[] = []
+
+afterEach(async () => {
+  if (createdGroups.length) {
+    const ids = createdGroups.splice(0)
+    await queryDB('DELETE FROM connected_accounts WHERE via_family = ANY($1::uuid[])', [ids])
+    await queryDB('DELETE FROM group_members WHERE group_id = ANY($1::uuid[])', [ids])
+    await queryDB('DELETE FROM groups WHERE id = ANY($1::uuid[])', [ids])
+  }
+})
+
+async function seedGroup(createdBy: string, kind: 'group' | 'family') {
+  const id = crypto.randomUUID()
+  const code = id.replace(/-/g, '').slice(0, 10)
+  await queryDB(
+    `INSERT INTO groups (id, name, created_by, invite_code, group_code, kind) VALUES ($1, 'Test group', $2, $3, $4, $5)`,
+    [id, createdBy, `inv${code}`, `g${code}`.slice(0, 10), kind]
+  )
+  createdGroups.push(id)
+  return id
+}
+
+async function addMember(groupId: string, userId: string, role: 'admin' | 'member', status: 'approved' | 'pending' = 'approved') {
+  await queryDB('INSERT INTO group_members (group_id, user_id, role, status) VALUES ($1, $2, $3, $4)', [groupId, userId, role, status])
+}
+
+/** The ids of rows get_my_profiles gives `viewerId` among `ids` */
+async function visibleTo(viewerId: string, ids: string[]): Promise<string[]> {
+  const { data, error } = await fetchMyProfiles(getAuthenticatedClient(viewerId), ids)
+  expect(error).toBeNull()
+  return (data || []).map((p) => p.id).sort()
 }
 
 async function kidPolicyInstalled(): Promise<boolean> {
@@ -139,6 +175,66 @@ describe('profile column privileges', () => {
     // the kid's session doesn't see the parent's private row
     const { data: fromKid } = await fetchMyProfiles(getAuthenticatedClient(kid.id), [parent.id])
     expect(fromKid).toEqual([])
+  })
+
+  it("co-parents read each other's full row, balance included", async () => {
+    const parentA = await seedUser({ balance: 1111 })
+    const parentB = await seedUser({ balance: 2222 })
+    const family = await seedGroup(parentA.id, 'family')
+    await addMember(family, parentA.id, 'admin')
+    await addMember(family, parentB.id, 'admin')
+
+    const { data: fromA } = await fetchMyProfile(getAuthenticatedClient(parentA.id), parentB.id)
+    expect(fromA).toMatchObject({ id: parentB.id, balance: 2222, email: parentB.email })
+    const { data: fromB } = await fetchMyProfile(getAuthenticatedClient(parentB.id), parentA.id)
+    expect(fromB).toMatchObject({ id: parentA.id, balance: 1111 })
+    // with no ids: themself and the co-parent
+    const { data: all } = await fetchMyProfiles(getAuthenticatedClient(parentA.id))
+    expect(all?.map((p) => p.id).sort()).toEqual([parentA.id, parentB.id].sort())
+    // still refused straight from the table
+    await expectRefused(getAuthenticatedClient(parentA.id), 'id, balance', parentB.id)
+  })
+
+  it("a plain member or a pending admin of the family isn't a co-parent, either way", async () => {
+    const parent = await seedUser()
+    const member = await seedUser()
+    const pendingAdmin = await seedUser()
+    const family = await seedGroup(parent.id, 'family')
+    await addMember(family, parent.id, 'admin')
+    await addMember(family, member.id, 'member')
+    await addMember(family, pendingAdmin.id, 'admin', 'pending')
+
+    expect(await visibleTo(parent.id, [member.id, pendingAdmin.id])).toEqual([])
+    expect(await visibleTo(member.id, [parent.id, pendingAdmin.id])).toEqual([])
+    expect(await visibleTo(pendingAdmin.id, [parent.id, member.id])).toEqual([])
+  })
+
+  it("admins of an ordinary group (not a family) aren't co-parents", async () => {
+    const a = await seedUser()
+    const b = await seedUser()
+    const group = await seedGroup(a.id, 'group')
+    await addMember(group, a.id, 'admin')
+    await addMember(group, b.id, 'admin')
+
+    expect(await visibleTo(a.id, [b.id])).toEqual([])
+    expect(await visibleTo(b.id, [a.id])).toEqual([])
+  })
+
+  it("an unrelated user doesn't see a family's parents", async () => {
+    const parentA = await seedUser()
+    const parentB = await seedUser()
+    const family = await seedGroup(parentA.id, 'family')
+    await addMember(family, parentA.id, 'admin')
+    await addMember(family, parentB.id, 'admin')
+    // an admin of another family isn't theirs either
+    const outsider = await seedUser()
+    const otherFamily = await seedGroup(outsider.id, 'family')
+    await addMember(otherFamily, outsider.id, 'admin')
+
+    expect(await visibleTo(outsider.id, [parentA.id, parentB.id])).toEqual([])
+    expect(await visibleTo(parentA.id, [outsider.id])).toEqual([])
+    const { data } = await fetchMyProfiles(getAuthenticatedClient(outsider.id))
+    expect(data?.map((p) => p.id)).toEqual([outsider.id])
   })
 
   it("anon can't write profiles; a signed-in user creates and edits only what the app writes", async () => {

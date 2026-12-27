@@ -8,8 +8,9 @@
 -- Every other column (email, balance, pet_coins, updated_at, deleted_at,
 -- deleted_by, wallet_prompt_dismissed, wallet_prompt_dismissed_at, and any
 -- column added later) is readable only:
---   * through get_my_profiles() (20261226040000): your own row, and the rows
---     of the accounts you're a linked parent of;
+--   * through get_my_profiles() (20261226040000, 20261226040002): your own
+--     row, the rows of the accounts you're a linked parent of, and your
+--     co-parents' rows;
 --   * by the service role (server code), as before.
 -- Which rows a caller sees is unchanged: RLS still decides that.
 --
