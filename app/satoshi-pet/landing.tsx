@@ -39,13 +39,17 @@ const NAV: [string, string][] = [
   ["#faq", "FAQ"],
 ]
 
+// Amazon prices for one build (checked Dec 2026). Buzzers and wires only come
+// in packs, so the pack price is shown and counted.
 const PARTS = [
-  { n: "1", name: "Heltec WiFi Kit 32 V3", desc: "ESP32 board with OLED display", price: "~$18", href: "https://www.amazon.com/dp/B07DKD79Y9?th=1", tint: "#FFF4E5", ink: "#a35400" },
-  { n: "2", name: "LiPo Battery\u00a03.7V", desc: "1000-2000mAh with JST connector", price: "~$8", href: "https://www.amazon.com/dp/B0FMY3M1YX?th=1", tint: "#DCF5E5", ink: "#15803d" },
-  { n: "3", name: "Active Buzzer 5V (10 pack)", desc: "For sound effects", price: "~$6", href: "https://www.amazon.com/dp/B01N7NHSY6", tint: "#EDE6FF", ink: "#6d28d9" },
-  { n: "4", name: "Tactile Buttons (pack)", desc: "Optional external button", price: "~$6", href: "https://www.amazon.com/dp/B07GN1K4HG", tint: "#FFF4E5", ink: "#a35400" },
-  { n: "5", name: "Jumper Wires", desc: "For connecting buzzer & button", price: "~$7", href: "https://www.amazon.com/EDGELEC-Breadboard-Optional-Assorted-Multicolored/dp/B07GD2BWPY", tint: "#DCF5E5", ink: "#15803d" },
+  { n: "1", name: "Heltec WiFi Kit 32 V3", desc: "ESP32 board with OLED display", price: "$20.46", href: "https://www.amazon.com/dp/B07DKD79Y9?th=1", tint: "#FFF4E5", ink: "#a35400" },
+  { n: "2", name: "LiPo Battery\u00a03.7V", desc: "1000mAh with JST connector", price: "$8.99", href: "https://www.amazon.com/dp/B0FMY3M1YX", tint: "#DCF5E5", ink: "#15803d" },
+  { n: "3", name: "Active Buzzer 5V", desc: "For sound effects (pack of 10)", price: "$6.99", href: "https://www.amazon.com/dp/B01N7NHSY6", tint: "#EDE6FF", ink: "#6d28d9" },
+  { n: "4", name: "Jumper Wires", desc: "For connecting the buzzer (pack of 40)", price: "$4.59", href: "https://www.amazon.com/dp/B0BRTJQGS6", tint: "#DCF5E5", ink: "#15803d" },
 ]
+/** What the parts above cost together, e.g. "$41.03" */
+const PARTS_TOTAL =
+  "$" + (PARTS.reduce((sum, p) => sum + Math.round(Number(p.price.replace("$", "")) * 100), 0) / 100).toFixed(2)
 
 /** Top 5 pets (each pet's best) for each game, from the same leaderboards the pets show */
 function useTopFives(games: GameType[]): Partial<Record<GameType, Board>> {
@@ -542,7 +546,7 @@ export function SatoshiPetLanding({
             <div style={{flex: "1 1 480px", minWidth: "0", background: "#fff", borderRadius: "40px", padding: "28px 28px 20px", display: "flex", flexDirection: "column"}}>
               <div style={{display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "12px", marginBottom: "8px"}}>
                 <h3 style={{fontFamily: "var(--spv-baloo), 'Baloo 2', sans-serif", fontSize: "28px", margin: "0"}}>Parts list</h3>
-                <span style={{fontWeight: "800", color: "#a35400"}}>About $30–40 total</span>
+                <span style={{fontWeight: "800", color: "#a35400"}}>{PARTS_TOTAL} total</span>
               </div>
               <ul style={{listStyle: "none", margin: "0", padding: "0"}}>
                 {v.parts.map((p: any, i: number) => (<React.Fragment key={i}>
