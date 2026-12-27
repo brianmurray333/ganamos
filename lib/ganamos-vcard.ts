@@ -25,9 +25,8 @@ export function buildGanamosVCard(phone: string): string {
   const lines = [
     "BEGIN:VCARD",
     "VERSION:3.0",
-    "N:Ganamos;;;;",
-    "FN:Ganamos",
-    "ORG:Ganamos",
+    "N:Ganamos!;;;;",
+    "FN:Ganamos!",
     `TEL;TYPE=CELL:${esc(tel)}`,
     `URL:${GANAMOS_WEBSITE}`,
     `PHOTO;ENCODING=b;TYPE=PNG:${GANAMOS_CONTACT_PHOTO_PNG_BASE64}`,

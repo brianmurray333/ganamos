@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * Account settings: "Text a chore". A parent verifies their phone number
+ * Account settings: "Text a job". A parent verifies their phone number
  * (app/api/user/phone) so chores they text to the Ganamos number post to
  * their family. Shows the Ganamos number as a sms: link plus a small
  * save-to-contacts icon (a vCard with the Ganamos name and icon,
@@ -25,23 +25,76 @@ type Status = { eligible: boolean; phone: string | null; textNumber: string | nu
 
 export const GANAMOS_CONTACT_CARD_URL = "/api/contact/ganamos"
 
+// The last status per user, so the section renders with the rest of the sheet
+// instead of popping in after its fetch. The profile page warms it with
+// prefetchTextAJobStatus before the sheet is ever opened.
+const statusCache = new Map<string, Status>()
+const inflight = new Map<string, Promise<Status | null>>()
+// Newest request number per user: a response older than the newest request
+// (e.g. a background refresh that started before a phone change) is dropped,
+// so it can't overwrite the updated status.
+const latestRequest = new Map<string, number>()
+let requestCounter = 0
+
+/**
+ * Fetches the status. Joins a request already in flight unless `fresh` (used
+ * after a phone change, so the result reflects it). Resolves to null when the
+ * fetch fails or a newer request has superseded this one.
+ */
+async function fetchStatus(userId: string, { fresh = false } = {}): Promise<Status | null> {
+  const pending = inflight.get(userId)
+  if (pending && !fresh) return pending
+  const seq = ++requestCounter
+  latestRequest.set(userId, seq)
+  const p = (async () => {
+    try {
+      const res = await fetch("/api/user/phone", { cache: "no-store" })
+      if (!res.ok) return null
+      const data = (await res.json()) as Status
+      if (latestRequest.get(userId) !== seq) return null
+      statusCache.set(userId, data)
+      return data
+    } catch {
+      return null
+    } finally {
+      if (latestRequest.get(userId) === seq) inflight.delete(userId)
+    }
+  })()
+  inflight.set(userId, p)
+  return p
+}
+
+/** Warms the status cache so the section is ready when the Account sheet opens. */
+export function prefetchTextAJobStatus(userId: string | undefined) {
+  if (userId && !statusCache.has(userId)) void fetchStatus(userId)
+}
+
+/** Test hook: forget cached statuses. */
+export function __resetTextAJobStatusCache() {
+  statusCache.clear()
+  inflight.clear()
+  latestRequest.clear()
+}
+
 export function ChoresByTextSection({ open }: { open: boolean }) {
   const { user, activeUserId } = useAuth()
   const userId = user?.id
   const viewingAsSomeoneElse = !!activeUserId && activeUserId !== userId
-  const [status, setStatus] = useState<Status | null>(null)
+  const [status, setStatus] = useState<Status | null>(() => (userId ? statusCache.get(userId) ?? null : null))
   const [phone, setPhone] = useState("")
   const [code, setCode] = useState("")
   const [codeSent, setCodeSent] = useState(false)
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch("/api/user/phone", { cache: "no-store" })
-      if (res.ok) setStatus(await res.json())
-    } catch {}
-  }, [])
+  const load = useCallback(
+    async (fresh = false) => {
+      if (!userId) return
+      const data = await fetchStatus(userId, { fresh })
+      if (data) setStatus(data)
+    },
+    [userId],
+  )
 
   useEffect(() => {
     if (!open || viewingAsSomeoneElse || !userId) return
@@ -49,6 +102,9 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
     setCodeSent(false)
     setEditing(false)
     setPhone("")
+    // Show the cached status at once, then refresh it quietly
+    const cached = statusCache.get(userId)
+    if (cached) setStatus(cached)
     load()
   }, [open, viewingAsSomeoneElse, userId, load])
 
@@ -80,7 +136,7 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
       toast.success("That number is already verified")
       setEditing(false)
       setPhone("")
-      load()
+      load(true)
     } else {
       setCodeSent(true)
       toast.success("Code sent", { description: "Check your texts for a 6-digit code." })
@@ -90,12 +146,12 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
   const confirm = async () => {
     const data = await call("POST", { action: "confirm", code })
     if (!data) return
-    toast.success("Phone verified", { description: "You can now text chores to Ganamos." })
+    toast.success("Phone verified", { description: "You can now text jobs to Ganamos." })
     setCodeSent(false)
     setEditing(false)
     setCode("")
     setPhone("")
-    load()
+    load(true)
   }
 
   const remove = async () => {
@@ -104,7 +160,7 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
       setEditing(false)
       setCodeSent(false)
       setPhone("")
-      load()
+      load(true)
     }
   }
 
@@ -120,8 +176,8 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
   const textNumber = status.textNumber
 
   return (
-    <section className="space-y-phi-2" aria-labelledby="text-a-chore-label">
-      <Label id="text-a-chore-label">Text a chore</Label>
+    <section className="space-y-phi-2" aria-labelledby="text-a-job-label">
+      <Label id="text-a-job-label">Text a job</Label>
 
       {textNumber && (
         <div className="flex items-center gap-2">

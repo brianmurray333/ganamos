@@ -16,18 +16,23 @@ import { useAuth } from "@/components/auth-provider"
 import { toast } from "@/components/ui/toast"
 import { cn } from "@/lib/utils"
 import { SheetHeader } from "./sheet-header"
-import { ChoresByTextSection } from "./chores-by-text-section"
+import { ChoresByTextSection, prefetchTextAJobStatus } from "./chores-by-text-section"
 
 type Sort = "Recent" | "Nearby" | "Reward"
 const SORTS: Sort[] = ["Recent", "Nearby", "Reward"]
 
 export function AccountSettingsSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { profile, updateProfile } = useAuth()
+  const { profile, updateProfile, user, activeUserId } = useAuth()
   const { theme, setTheme } = useTheme()
   const [name, setName] = useState("")
   const [username, setUsername] = useState("")
   const [sort, setSort] = useState<Sort>("Recent")
   const [isSaving, setIsSaving] = useState(false)
+
+  // Load "Text a job" before the sheet opens, so it doesn't pop in late
+  useEffect(() => {
+    if (user?.id && (!activeUserId || activeUserId === user.id)) prefetchTextAJobStatus(user.id)
+  }, [user?.id, activeUserId])
 
   // Start from the saved values each time the sheet opens
   useEffect(() => {
