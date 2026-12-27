@@ -274,10 +274,9 @@ export function ArcadeLeaderboard({ fontClass, homeHref }: { fontClass: string; 
       <main>
         <div className="px-4 pb-6 pt-12 text-center sm:pt-16">
           <h1 className={`${fontClass} arcade-glow text-3xl leading-tight text-[#F7931A] sm:text-5xl`}>HIGH SCORES</h1>
-          <p className="mx-auto mt-5 max-w-md text-sm text-white/60 sm:text-base">
-            The best pets in every game. Scores come straight from the pets. Warm up here, then beat them on yours.
+          <p className="mx-auto mt-5 text-[13px] text-white/60 sm:text-base">
+            The best scores in every game, straight from the pets.
           </p>
-          <p className={`${fontClass} arcade-blink mt-6 text-[10px] text-[#ffe23b] sm:text-xs`}>INSERT COIN</p>
           <nav aria-label="Games" className={`${fontClass} mt-8 flex flex-wrap justify-center gap-2 ${GAMES.length > 3 ? "lg:hidden" : "sm:hidden"}`}>
             {GAMES.map((g) => (
               <a key={g.id} href={`#${g.id}`} className="rounded-sm border border-white/20 px-3 py-2 text-[9px] text-white/70">
