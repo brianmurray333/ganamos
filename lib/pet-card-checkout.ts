@@ -65,7 +65,7 @@ export interface CardCheckoutInput {
  * only (no buyer details).
  */
 /** Product picture on Stripe's checkout page (a public, absolute URL) */
-export const PET_CHECKOUT_IMAGE_URL = "https://www.ganamos.earth/satoshi-pet/v2/case-spin.png"
+export const PET_CHECKOUT_IMAGE_URL = "https://www.ganamos.earth/satoshi-pet/checkout-product.jpg"
 /** The paw icon shown next to the name at the top of Stripe's page (a public, absolute URL) */
 export const PET_CHECKOUT_ICON_URL = "https://www.ganamos.earth/satoshi-pet/icon-512.png"
 
