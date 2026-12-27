@@ -164,15 +164,25 @@ export async function GET(request: NextRequest) {
         },
       })
 
-      // Clear assignment and notify fixer
-      if (post.assigned_to) {
-        const { data: fixer } = await adminSupabase
-          .from('profiles')
-          .select('email, name')
-          .eq('id', post.assigned_to)
-          .single()
+      // Tell everyone it was sent to (post_assignees, and the legacy
+      // assigned_to), then clear assigned_to. The post_assignees rows stay:
+      // they keep the expired job private.
+      const { data: assigneeRows } = await adminSupabase
+        .from('post_assignees')
+        .select('user_id')
+        .eq('post_id', post.id)
+      const assigneeIds = [
+        ...new Set([post.assigned_to, ...(assigneeRows ?? []).map((r: { user_id: string }) => r.user_id)].filter(Boolean)),
+      ] as string[]
 
-        if (fixer?.email && !fixer.email.includes('@ganamos.app')) {
+      if (assigneeIds.length > 0) {
+        const { data: fixers } = await adminSupabase
+          .from('profiles')
+          .select('id, email, name')
+          .in('id', assigneeIds)
+
+        for (const fixer of fixers ?? []) {
+          if (!fixer?.email || fixer.email.includes('@ganamos.app')) continue
           await sendPostExpiredFixerEmail({
             toEmail: fixer.email,
             fixerName: fixer.name || 'User',
@@ -182,7 +192,9 @@ export async function GET(request: NextRequest) {
             console.error(`Fixer email failed for post ${post.id}:`, err)
           })
         }
+      }
 
+      if (post.assigned_to) {
         await adminSupabase
           .from('posts')
           .update({ assigned_to: null })

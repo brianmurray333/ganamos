@@ -9,7 +9,6 @@ import Image from "next/image"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select"
 import { toast } from "@/components/ui/toast"
 import { useAuth } from "@/components/auth-provider"
 import { v4 as uuidv4 } from "@/lib/uuid"
@@ -19,6 +18,8 @@ import type { Group } from "@/lib/types"
 import { isBase64Image } from "@/lib/storage"
 import { startPendingPost, isPendingPostWatched, consumePendingPost, peekDraftToRestore, clearDraftToRestore } from "@/lib/pending-post-store"
 import type { PostDraft } from "@/lib/pending-post-store"
+import { PostAudiencePicker, type AudiencePerson, type PostAudience } from "@/components/post-audience-picker"
+import { audienceFromDraft, audienceRequest, familyForPicker, isPublicAudience, likePattern } from "@/lib/post-audience"
 import { primeImageUpload, takeImageUpload, discardImageUpload } from "@/lib/early-image-upload"
 import {
   createPostFundingInvoiceAction,
@@ -28,8 +29,7 @@ import {
 import QRCode from "@/components/qr-code"
 import { getCurrentLocationWithName, getPlaceLabel } from "@/lib/geocoding" // Import the geocoding utility
 import { loadGoogleMaps } from "@/lib/google-maps-loader"
-import { ChevronLeft, Search, User, Users, Globe, Lock, X } from "lucide-react"
-import { BottomSheet, BottomSheetContent, BottomSheetTitle } from "@/components/ui/bottom-sheet"
+import { ChevronLeft, X } from "lucide-react"
 import { Separator } from "@/components/ui/separator"
 import { LoadingSpinner } from "@/components/loading-spinner"
 import { LocationEditorModal } from "@/components/location-editor-modal"
@@ -69,17 +69,14 @@ export default function NewPostPage() {
   // Name of a place picked in the location modal whose coordinates are still loading
   const [pendingPlaceName, setPendingPlaceName] = useState<string | null>(null)
   const [userGroups, setUserGroups] = useState<Group[]>([])
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(restoredDraft?.selectedGroupId ?? null)
   const [loadingGroups, setLoadingGroups] = useState(true)
-  // Assignment state - can be public, a group, or a specific person
-  const [assignedTo, setAssignedTo] = useState<string | null>(restoredDraft?.assignedTo ?? null) // UUID of assigned user
-  const [assignedToProfile, setAssignedToProfile] = useState<{id: string, name: string, username: string, avatar_url?: string} | null>(restoredDraft?.assignedToProfile ?? null)
-  const [familyMembers, setFamilyMembers] = useState<{id: string, name: string, username: string, avatar_url?: string}[]>([])
-  const [showUsernameSearch, setShowUsernameSearch] = useState(false)
-  const [usernameSearchQuery, setUsernameSearchQuery] = useState("")
-  const [usernameSearchResults, setUsernameSearchResults] = useState<{id: string, name: string, username: string, avatar_url?: string}[]>([])
-  const [isSearchingUsername, setIsSearchingUsername] = useState(false)
-  const previousSelectValueRef = useRef<string | null>(null)
+  // Who the job is for ("Post to"): public, one group, or up to 10 people
+  const [restoredAudience] = useState(() => audienceFromDraft(restoredDraft))
+  const [audience, setAudience] = useState<PostAudience>(restoredAudience.audience)
+  // A group picked by id only (an older draft, or a group page's "Post a job"):
+  // applied once the poster's groups have loaded, if they're in it
+  const [pendingGroupId, setPendingGroupId] = useState<string | null>(restoredAudience.groupId)
+  const [familyMembers, setFamilyMembers] = useState<AudiencePerson[]>([])
   const router = useRouter()
   const { user, profile, updateBalance, activeUserId, refreshProfile, accountResolved, isConnectedAccount } = useAuth()
   // Signed in but a restored "viewing as" account isn't verified yet: we
@@ -151,7 +148,7 @@ export default function NewPostPage() {
     if (typeof window !== "undefined") {
       const storedGroupId = localStorage.getItem("selectedGroupId")
       if (storedGroupId) {
-        setSelectedGroupId(storedGroupId)
+        setPendingGroupId(storedGroupId)
         // Clear it after using it
         localStorage.removeItem("selectedGroupId")
       }
@@ -207,105 +204,81 @@ export default function NewPostPage() {
     fetchUserGroups()
   }, [posterId, supabase, toast, step])
 
-  // Fetch family members (connected accounts) when on details step
+  // The family for "Post to" when on the details step: the caller's linked
+  // kids and co-parents (get_my_profiles), co-parents first
   useEffect(() => {
     if (step !== "details") return
     if (!user?.id) return
-    
+
     async function fetchFamilyMembers() {
       try {
-        // Fetch connected accounts where user is the primary
-        const { data: connections, error: connError } = await supabase
-          .from("connected_accounts")
-          .select("connected_user_id")
-          .eq("primary_user_id", user!.id)
-        
-        if (connError) {
-          console.error("Error fetching connected accounts:", connError)
+        const [{ data: connections, error: connError }, { data: profiles, error: profilesError }] = await Promise.all([
+          supabase.from("connected_accounts").select("connected_user_id").eq("primary_user_id", user!.id),
+          supabase.rpc("get_my_profiles"),
+        ])
+        if (connError || profilesError) {
+          console.error("Error fetching family members:", connError || profilesError)
           return
         }
-        
-        if (connections && connections.length > 0) {
-          const userIds = connections.map(c => c.connected_user_id)
-          
-          // Fetch profiles for connected users
-          const { data: profiles, error: profilesError } = await supabase
-            .from("profiles")
-            .select("id, name, username, avatar_url")
-            .in("id", userIds)
-            .neq("status", "deleted")
-          
-          if (profilesError) {
-            console.error("Error fetching family profiles:", profilesError)
-            return
-          }
-          
-          setFamilyMembers(profiles || [])
-        }
+        const kidIds = (connections || []).map((c: { connected_user_id: string }) => c.connected_user_id)
+        setFamilyMembers(familyForPicker((profiles as any[]) || [], kidIds, user!.id))
       } catch (error) {
         console.error("Error fetching family members:", error)
       }
     }
-    
+
     fetchFamilyMembers()
   }, [user, supabase, step])
 
+  // A group picked by id (older draft, group page): select it once the
+  // poster's groups are in, and only if they're a member
+  useEffect(() => {
+    if (!pendingGroupId || loadingGroups) return
+    const group = userGroups.find((g) => g.id === pendingGroupId)
+    if (group) setAudience({ kind: "group", group: { id: group.id, name: group.name } })
+    setPendingGroupId(null)
+  }, [pendingGroupId, loadingGroups, userGroups])
+
   // ?for=<kidId> (the "Post a job" button on a "<kid> wants more jobs"
-  // notice): pre-pick that kid, but only if they're in this parent's own
-  // family list, and only once, so the parent can still change it
+  // notice): pre-pick that kid, but only if they're one of this parent's own
+  // kids, and only once, so the parent can still change it
   const forKidApplied = useRef(false)
   useEffect(() => {
     if (forKidApplied.current || !familyMembers.length || restoredDraft) return
     forKidApplied.current = true
     const forKid = new URLSearchParams(window.location.search).get("for")
-    const kid = forKid ? familyMembers.find((m) => m.id === forKid) : null
+    const kid = forKid ? familyMembers.find((m) => m.id === forKid && m.role === "kid") : null
     if (!kid) return
-    setAssignedTo(kid.id)
-    setAssignedToProfile(kid)
-    setSelectedGroupId(null)
+    setAudience({ kind: "people", people: [kid] })
   }, [familyMembers, restoredDraft])
 
-  // Close the username search the same way from every path (X, drag, Escape, outside tap)
-  const closeUsernameSearch = () => {
-    setShowUsernameSearch(false)
-    setUsernameSearchQuery("")
-    setUsernameSearchResults([])
-  }
-
-  // Search for username
-  useEffect(() => {
-    if (!usernameSearchQuery.trim() || usernameSearchQuery.length < 2) {
-      setUsernameSearchResults([])
-      return
+  // "Post to" username search: matching usernames (not deleted, not the
+  // poster), narrowed to people create_post_atomic will accept
+  // (assignable_user_ids: same rule). The database checks again on post.
+  const searchAssignableUsers = async (query: string): Promise<AudiencePerson[]> => {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id, name, username, avatar_url")
+      .ilike("username", likePattern(query))
+      .neq("status", "deleted")
+      .limit(10)
+    if (error) {
+      console.error("Error searching usernames:", error)
+      return []
     }
-    
-    const searchTimeout = setTimeout(async () => {
-      setIsSearchingUsername(true)
-      try {
-        const { data, error } = await supabase
-          .from("profiles")
-          .select("id, name, username, avatar_url")
-          .ilike("username", `%${usernameSearchQuery}%`)
-          .neq("status", "deleted")
-          .limit(10)
-        
-        if (error) {
-          console.error("Error searching usernames:", error)
-          return
-        }
-        
-        // Filter out current user
-        const filtered = (data || []).filter(p => p.id !== (activeUserId || user?.id))
-        setUsernameSearchResults(filtered)
-      } catch (error) {
-        console.error("Error in username search:", error)
-      } finally {
-        setIsSearchingUsername(false)
-      }
-    }, 300) // Debounce
-    
-    return () => clearTimeout(searchTimeout)
-  }, [usernameSearchQuery, supabase, user, activeUserId])
+    const found = ((data || []) as AudiencePerson[]).filter((p) => p.id !== posterId)
+    if (!found.length || !posterId) return found
+    const { data: allowed, error: allowedError } = await supabase.rpc("assignable_user_ids", {
+      p_user_id: posterId,
+      p_ids: found.map((p) => p.id),
+    })
+    if (allowedError) {
+      console.error("Error checking who can be assigned:", allowedError)
+      return []
+    }
+    const ok = new Set((allowed as string[] | null) || [])
+    return found.filter((p) => ok.has(p.id))
+  }
 
   // Polling for payment status
   useEffect(() => {
@@ -746,10 +719,11 @@ export default function NewPostPage() {
       reward,
       image,
       location: currentLocation,
-      selectedGroupId,
-      assignedTo,
-      assignedToProfile,
+      audience,
     }
+    const { groupId, assignees } = audienceRequest(audience)
+    const assignedPeople = audience.kind === "people" ? audience.people : []
+    const isPublicJob = isPublicAudience(audience)
     const createdBy = profile!.name
     const createdByAvatar = profile!.avatar_url
 
@@ -803,8 +777,8 @@ export default function NewPostPage() {
         latitude: currentLocation?.lat || null,
         longitude: currentLocation?.lng || null,
         reward,
-        groupId: assignedTo ? null : selectedGroupId,
-        assignedTo,
+        groupId,
+        assignees,
         city: currentLocation?.displayName || currentLocation?.name || null,
         createdBy,
         createdByAvatar,
@@ -820,26 +794,16 @@ export default function NewPostPage() {
       // Everything below is fire-and-forget; nothing waits on it.
       Promise.resolve(refreshProfile()).catch((error) => console.error("Error refreshing profile:", error))
 
-      // Send email notification if assigned to a specific person
-      if (assignedTo && assignedToProfile) {
+      // Email each person the job was sent to (the route checks the caller
+      // posted it and the recipient is one of its assignees; kids are skipped)
+      for (const person of assignedPeople) {
         fetch('/api/email/job-assigned', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            postId,
-            assignedToUserId: assignedTo,
-            assignerUserId: userId,
-            jobTitle: description.substring(0, 50),
-            jobDescription: description,
-            reward,
-          })
+          body: JSON.stringify({ postId, assignedToUserId: person.id, assignerUserId: userId }),
         }).then(response => response.json())
           .then(result => {
-            if (result.success) {
-              console.log('[Email] Job assignment notification sent')
-            } else {
-              console.log('[Email] Skipped or failed:', result.message || result.error)
-            }
+            if (!result.success) console.log('[Email] Skipped or failed:', result.message || result.error)
           })
           .catch(error => {
             console.error('[Email] Error sending job assignment notification:', error)
@@ -848,7 +812,7 @@ export default function NewPostPage() {
 
       // Publish to Nostr and Sphinx (only for public posts, not group/assigned
       // posts, and never a kid's: the routes refuse those too)
-      if (!selectedGroupId && !assignedTo && !postingAsKid) {
+      if (isPublicJob && !postingAsKid) {
         const publishBody = JSON.stringify({
           title: description.substring(0, 50),
           description,
@@ -1104,274 +1068,23 @@ export default function NewPostPage() {
               </div>
 
               {!isAnonymous && (
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 min-w-0">
-                    <Select
-                      key={assignedTo || selectedGroupId || "public"}
-                      value={assignedTo ? `person:${assignedTo}` : selectedGroupId || "public"}
-                      onValueChange={(value: string) => {
-                        setGroupPickerHighlighted(false)
-                        if (value === "create-group") {
-                          setShowCreateGroupDialog(true)
-                        } else if (value === "find-username") {
-                          previousSelectValueRef.current = assignedTo ? `person:${assignedTo}` : selectedGroupId || "public"
-                          setShowUsernameSearch(true)
-                        } else if (value.startsWith("person:")) {
-                          const personId = value.replace("person:", "")
-                          const person = familyMembers.find(m => m.id === personId) || 
-                                       (assignedToProfile && assignedToProfile.id === personId ? assignedToProfile : null)
-                          if (person) {
-                            setAssignedTo(personId)
-                            if (!assignedToProfile || assignedToProfile.id !== personId) {
-                              setAssignedToProfile(person)
-                            }
-                            setSelectedGroupId(null)
-                          }
-                        } else if (value === "public") {
-                          setSelectedGroupId(null)
-                          setAssignedTo(null)
-                          setAssignedToProfile(null)
-                        } else {
-                          setSelectedGroupId(value)
-                          setAssignedTo(null)
-                          setAssignedToProfile(null)
-                        }
-                      }}
-                    >
-                      <SelectTrigger className={`w-full h-12 p-3 transition-all duration-300 ${groupPickerHighlighted ? 'ring-2 ring-green-500 border-green-500' : ''}`}>
-                        <div className="flex items-center space-x-2 w-full">
-                          <div className="flex-shrink-0">
-                            {assignedTo ? (
-                              <User className="w-4 h-4 text-purple-600" />
-                            ) : selectedGroupId ? (
-                              <Lock className="w-4 h-4 text-orange-600" />
-                            ) : (
-                              <Globe className="w-4 h-4 text-green-600" />
-                            )}
-                          </div>
-                          <div className="flex-1 text-left min-w-0">
-                            <div className="font-medium text-base truncate">
-                              {assignedTo && assignedToProfile
-                                ? assignedToProfile.name || assignedToProfile.username
-                                : selectedGroupId
-                                ? userGroups.find((g: Group) => g.id === selectedGroupId)?.name || "Group"
-                                : "Public"}
-                            </div>
-                          </div>
-                        </div>
-                      </SelectTrigger>
-                      <SelectContent className="max-h-80">
-                        <SelectItem value="public">
-                          <div className="flex items-center space-x-3 py-1">
-                            <Globe className="w-[18px] h-[18px] text-green-600" />
-                            <div>
-                              <div className="font-medium">Public</div>
-                              <div className="text-xs text-muted-foreground">
-                                {postingAsKid ? "Anyone on Ganamos can see this job" : "Anyone can see this job"}
-                              </div>
-                            </div>
-                          </div>
-                        </SelectItem>
-                        
-                        {/* Groups Section */}
-                        {userGroups.length > 0 && (
-                          <>
-                            <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1">
-                              Groups
-                            </div>
-                        {userGroups.map((g: Group) => (
-                          <SelectItem key={g.id} value={g.id}>
-                            <div className="flex items-center space-x-3 py-1">
-                                  <Users className="w-[18px] h-[18px] text-orange-600" />
-                              <div>
-                                <div className="font-medium">{g.name}</div>
-                                <div className="text-xs text-muted-foreground">
-                                      Group members only
-                                </div>
-                              </div>
-                            </div>
-                          </SelectItem>
-                        ))}
-                          </>
-                        )}
-                        
-                        {/* Family Members Section */}
-                        {familyMembers.length > 0 && (
-                          <>
-                            <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1">
-                              Family Members
-                            </div>
-                            {familyMembers.map((member) => (
-                              <SelectItem key={member.id} value={`person:${member.id}`}>
-                                <div className="flex items-center space-x-3 py-1">
-                                  {member.avatar_url ? (
-                                    <img 
-                                      src={member.avatar_url} 
-                                      alt={member.name || member.username}
-                                      className="w-[18px] h-[18px] rounded-full object-cover"
-                                    />
-                                  ) : (
-                                    <User className="w-[18px] h-[18px] text-purple-600" />
-                                  )}
-                                  <div>
-                                    <div className="font-medium">{member.name || member.username}</div>
-                                    <div className="text-xs text-muted-foreground">
-                                      @{member.username} • Private
-                                    </div>
-                                  </div>
-                                </div>
-                              </SelectItem>
-                            ))}
-                          </>
-                        )}
-                        
-                        {/* Show selected user from search if not in family members */}
-                        {assignedTo && assignedToProfile && !familyMembers.find(m => m.id === assignedTo) && (
-                          <>
-                            {familyMembers.length > 0 && (
-                              <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground border-t mt-1">
-                                Selected User
-                              </div>
-                            )}
-                            <SelectItem value={`person:${assignedTo}`}>
-                              <div className="flex items-center space-x-3 py-1">
-                                {assignedToProfile.avatar_url ? (
-                                  <img 
-                                    src={assignedToProfile.avatar_url} 
-                                    alt={assignedToProfile.name || assignedToProfile.username}
-                                    className="w-[18px] h-[18px] rounded-full object-cover"
-                                  />
-                                ) : (
-                                  <User className="w-[18px] h-[18px] text-purple-600" />
-                                )}
-                                <div>
-                                  <div className="font-medium">{assignedToProfile.name || assignedToProfile.username}</div>
-                                  <div className="text-xs text-muted-foreground">
-                                    @{assignedToProfile.username} • Private
-                                  </div>
-                                </div>
-                              </div>
-                            </SelectItem>
-                          </>
-                        )}
-                        
-                        {/* Separator and actions */}
-                        <div className="border-t mt-1 pt-1">
-                          <SelectItem value="find-username">
-                            <div className="flex items-center space-x-3 py-1">
-                              <Search className="w-[18px] h-[18px] text-blue-600" />
-                              <div>
-                                <div className="font-medium">Find by username</div>
-                                <div className="text-xs text-muted-foreground">Assign to any user</div>
-                              </div>
-                            </div>
-                          </SelectItem>
-                        {/* Kids don't create groups */}
-                        {!isConnectedAccount && (
-                          <SelectItem value="create-group">
-                            <div className="flex items-center space-x-3 py-1">
-                                <Users className="w-[18px] h-[18px] text-blue-600" />
-                              <div>
-                                <div className="font-medium">Create new group</div>
-                                <div className="text-xs text-muted-foreground">Start a private group</div>
-                              </div>
-                            </div>
-                          </SelectItem>
-                        )}
-                        </div>
-                      </SelectContent>
-                    </Select>
-                    </div>
-                    
+                  <div
+                    className={`rounded-[13px] transition-all duration-300 ${groupPickerHighlighted ? 'ring-2 ring-green-500' : ''}`}
+                    onFocusCapture={() => setGroupPickerHighlighted(false)}
+                  >
+                    <PostAudiencePicker
+                      value={audience}
+                      onChange={setAudience}
+                      familyMembers={familyMembers}
+                      groups={userGroups.map((g: Group) => ({ id: g.id, name: g.name }))}
+                      searchUsers={searchAssignableUsers}
+                      excludeUserId={posterId}
+                      publicLabel={postingAsKid ? "Public · anyone on Ganamos can see this job" : undefined}
+                      // Kids don't create groups
+                      onCreateGroup={isConnectedAccount ? undefined : () => setShowCreateGroupDialog(true)}
+                    />
                   </div>
                 )}
-                
-                {/* Username Search sheet: X, drag, Escape and outside tap all close and clear */}
-                <BottomSheet
-                  open={showUsernameSearch}
-                  onOpenChange={(open) => {
-                    if (!open) closeUsernameSearch()
-                  }}
-                >
-                  <BottomSheetContent
-                    onDismiss={closeUsernameSearch}
-                    aria-describedby={undefined}
-                    header={
-                      <div className="px-5 pb-3 pt-1 text-left lg:pt-6">
-                        <BottomSheetTitle className="pr-10 text-xl font-bold">Find by username</BottomSheetTitle>
-                      </div>
-                    }
-                  >
-                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-3 space-y-4">
-                      <div className="relative">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                        <Input
-                          placeholder="Search username..."
-                          aria-label="Search username"
-                          value={usernameSearchQuery}
-                          onChange={(e) => setUsernameSearchQuery(e.target.value)}
-                          className="pl-10"
-                          autoFocus
-                        />
-                      </div>
-
-                      <div className="min-h-[200px]">
-                        {isSearchingUsername ? (
-                          <div className="flex items-center justify-center py-8">
-                            <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary"></div>
-                          </div>
-                        ) : usernameSearchResults.length > 0 ? (
-                          <div className="space-y-1">
-                            {usernameSearchResults.map((result) => (
-                              <button
-                                key={result.id}
-                                type="button"
-                                onClick={() => {
-                                  // Set state - this will update the Select's value prop to `person:${result.id}`
-                                  // The key on the Select component will force a re-render with the new value
-                                  setAssignedTo(result.id)
-                                  setAssignedToProfile(result)
-                                  setSelectedGroupId(null)
-                                  // Close modal
-                                  setShowUsernameSearch(false)
-                                  setUsernameSearchQuery("")
-                                  setUsernameSearchResults([])
-                                  // Force a small delay to ensure state updates before Select re-renders
-                                  // This ensures the Select component recognizes the new value
-                                }}
-                                className="w-full flex items-center space-x-3 p-3 hover:bg-muted rounded-lg transition-colors"
-                              >
-                                {result.avatar_url ? (
-                                  <img 
-                                    src={result.avatar_url} 
-                                    alt={result.name || result.username}
-                                    className="w-10 h-10 rounded-full object-cover"
-                                  />
-                                ) : (
-                                  <div className="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center">
-                                    <User className="w-5 h-5 text-purple-600" />
-                                  </div>
-                                )}
-                                <div className="text-left">
-                                  <div className="font-medium">{result.name || result.username}</div>
-                                  <div className="text-sm text-muted-foreground">@{result.username}</div>
-                                </div>
-                              </button>
-                            ))}
-                          </div>
-                        ) : usernameSearchQuery.length >= 2 ? (
-                          <div className="text-center py-8 text-muted-foreground">
-                            No users found
-                          </div>
-                        ) : (
-                          <div className="text-center py-8 text-muted-foreground">
-                            Type at least 2 characters to search
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </BottomSheetContent>
-                </BottomSheet>
 
               <div className="space-y-6">
                 <div className="flex flex-col items-center space-y-4 py-2">
@@ -1677,7 +1390,7 @@ export default function NewPostPage() {
           group={pendingGroup}
           onDone={() => {
             // Auto-select the group in dropdown
-            setSelectedGroupId(pendingGroup.id)
+            setAudience({ kind: "group", group: { id: pendingGroup.id, name: pendingGroup.name } })
             // Add it to the userGroups list so it shows in the dropdown
             setUserGroups(prev => [...prev, pendingGroup])
             // Close the share modal

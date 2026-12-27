@@ -662,6 +662,32 @@ describe('POST Expiration Cron - Unit Tests', () => {
       })
     })
 
+    it('notifies every person the job was sent to, skipping kid accounts, and keeps their rows', async () => {
+      setupDb(
+        { assigned_to: FIXER },
+        {
+          profiles: [
+            { id: OWNER, balance: 5000, email: 'user@example.com', name: 'Test User' },
+            { id: FIXER, balance: 0, email: 'fixer@example.com', name: 'Fixer User' },
+            { id: 'fixer-2', balance: 0, email: 'second@example.com', name: 'Second Fixer' },
+            { id: 'kid-3', balance: 0, email: 'kid3@ganamos.app', name: 'A Kid' },
+          ],
+          post_assignees: [
+            { id: 'pa1', post_id: 'post-1', user_id: FIXER },
+            { id: 'pa2', post_id: 'post-1', user_id: 'fixer-2' },
+            { id: 'pa3', post_id: 'post-1', user_id: 'kid-3' },
+          ],
+        },
+      )
+
+      await run()
+
+      const sentTo = vi.mocked(transactionEmails.sendPostExpiredFixerEmail).mock.calls.map((c) => c[0].toEmail).sort()
+      expect(sentTo).toEqual(['fixer@example.com', 'second@example.com'])
+      expect(db.row('posts', 'post-1')!.assigned_to).toBeNull()
+      expect(db.rows('post_assignees')).toHaveLength(3)
+    })
+
     it('still succeeds (refund done) when the confirmation email fails', async () => {
       setupDb()
       vi.mocked(transactionEmails.sendPostExpiredConfirmationEmail).mockRejectedValueOnce(new Error('Email failed'))

@@ -52,6 +52,12 @@ export interface Post {
     id: string
     name: string
   } | null
+  /** Who the job was sent to (post_assignees; embedded for signed-in viewers) */
+  assignees?: Array<{
+    user_id: string
+    created_at?: string | null
+    profile?: { id: string; name?: string | null; username?: string | null; avatar_url?: string | null } | null
+  }> | null
   expires_at?: string | null
   expiry_warning_sent_at?: string | null
   // Fraud detection fields

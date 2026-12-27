@@ -1690,6 +1690,8 @@ export async function createPostWithRewardAction(params: {
   reward: number
   groupId?: string | null
   assignedTo?: string | null
+  /** Who the job is for (up to 10); create_post_atomic checks each one */
+  assignees?: string[] | null
   city?: string | null
   createdBy?: string | null
   createdByAvatar?: string | null
@@ -1747,6 +1749,9 @@ export async function createPostWithRewardAction(params: {
       reward,
       groupId: params.groupId,
       assignedTo: params.assignedTo,
+      assignees: Array.isArray(params.assignees)
+        ? params.assignees.filter((id): id is string => typeof id === 'string').slice(0, 11)
+        : null,
       city: params.city,
       createdBy: params.createdBy,
       createdByAvatar: params.createdByAvatar,

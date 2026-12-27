@@ -40,6 +40,7 @@ const mockAuth = {
   user: { id: 'user-1' },
   profile: { name: 'Test User', avatar_url: null, balance: 10000 },
   activeUserId: 'user-1',
+  accountResolved: true,
   updateBalance: vi.fn(),
   refreshProfile,
 }
@@ -75,6 +76,7 @@ vi.mock('@/components/share-group-modal', () => ({ ShareGroupModal: () => null }
 vi.mock('@/components/qr-code', () => ({ default: () => null }))
 
 import NewPostPage from '@/app/post/new/page'
+import { FALLBACK_JOB_REWARD_SATS } from '@/lib/job-reward'
 import { uploadImage } from '@/lib/storage'
 import {
   getPendingPost,
@@ -152,7 +154,7 @@ describe('NewPostPage submit', () => {
 
     await waitFor(() => expect(getPendingPost(postId)?.status).toBe('error'))
     expect(getPendingPost(postId)?.error).toBe('Insufficient balance')
-    expect(peekDraftToRestore()).toMatchObject({ description: 'Graffiti', reward: 2000 })
+    expect(peekDraftToRestore()).toMatchObject({ description: 'Graffiti', reward: FALLBACK_JOB_REWARD_SATS, audience: { kind: 'public' } })
     unmount()
 
     render(<NewPostPage />)

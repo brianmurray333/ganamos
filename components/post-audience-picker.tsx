@@ -14,7 +14,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react"
-import { Globe, Loader2, User, Users, X } from "lucide-react"
+import { Globe, Loader2, Plus, User, Users, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 export type AudiencePerson = {
@@ -45,6 +45,10 @@ export type PostAudiencePickerProps = {
   searchUsers: (query: string) => Promise<AudiencePerson[]>
   /** The poster: never offered */
   excludeUserId?: string | null
+  /** Placeholder while empty (Public) */
+  publicLabel?: string
+  /** Shown as the last suggestion ("Create new group") when given */
+  onCreateGroup?: () => void
   disabled?: boolean
   className?: string
 }
@@ -55,22 +59,22 @@ export function firstName(p: AudiencePerson): string {
   return p.username ? `@${p.username}` : "Someone"
 }
 
-function joinNames(names: string[]): string {
-  if (names.length <= 1) return names[0] ?? ""
-  if (names.length <= 3) return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
-  return `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`
-}
-
-/** The muted line under the field; null for Public */
-export function audienceSummary(value: PostAudience): string | null {
-  if (value.kind === "group") return `Visible to members of ${value.group.name}.`
-  if (value.kind === "people" && value.people.length > 0) {
-    const names = joinNames(value.people.map(firstName))
-    return value.people.length === 1
-      ? `Visible only to ${names}.`
-      : `Visible to ${names}. First approved fix gets the reward.`
+/**
+ * What each pill says: the first name, or @username for people who share a
+ * first name with another pill
+ */
+export function pillLabels(people: AudiencePerson[]): Map<string, string> {
+  const counts = new Map<string, number>()
+  for (const p of people) {
+    const key = firstName(p).toLowerCase()
+    counts.set(key, (counts.get(key) ?? 0) + 1)
   }
-  return null
+  const labels = new Map<string, string>()
+  for (const p of people) {
+    const first = firstName(p)
+    labels.set(p.id, (counts.get(first.toLowerCase()) ?? 0) > 1 && p.username ? `@${p.username}` : first)
+  }
+  return labels
 }
 
 function matches(q: string, ...fields: (string | null | undefined)[]) {
@@ -143,6 +147,8 @@ export function PostAudiencePicker({
   groups,
   searchUsers,
   excludeUserId,
+  onCreateGroup,
+  publicLabel = "Public · anyone can see this job",
   disabled = false,
   className,
 }: PostAudiencePickerProps) {
@@ -274,7 +280,7 @@ export function PostAudiencePicker({
     }
   }
 
-  const summary = audienceSummary(value)
+  const labels = pillLabels(people)
   const isEmpty = value.kind === "public" || (value.kind === "people" && people.length === 0)
   const searching = q.length >= 2 && (search.loading || search.q !== q)
   const showList = open && !disabled
@@ -350,8 +356,8 @@ export function PostAudiencePicker({
             className="flex h-8 max-w-full items-center gap-1.5 rounded-full bg-purple-100 pl-1 pr-1 text-purple-900 dark:bg-purple-500/20 dark:text-purple-100"
           >
             <PersonAvatar person={p} size={24} />
-            <span className="truncate text-phi-sm font-semibold">{firstName(p)}</span>
-            <PillRemove label={`Remove ${firstName(p)}`} onRemove={() => removePerson(p.id)} />
+            <span className="truncate text-phi-sm font-semibold">{labels.get(p.id)}</span>
+            <PillRemove label={`Remove ${labels.get(p.id)}`} onRemove={() => removePerson(p.id)} />
           </span>
         ))}
 
@@ -371,7 +377,7 @@ export function PostAudiencePicker({
           enterKeyHint="done"
           disabled={disabled || atCap}
           value={query}
-          placeholder={isEmpty ? "Public · anyone can see this job" : group ? "" : atCap ? "" : "Add someone"}
+          placeholder={isEmpty ? publicLabel : group ? "" : atCap ? "" : "Add someone"}
           onChange={(e) => {
             setQuery(e.target.value)
             setOpen(true)
@@ -382,10 +388,9 @@ export function PostAudiencePicker({
         />
       </div>
 
-      {(summary || atCap) && (
-        <p className="mt-1.5 px-1 text-phi-sm text-muted-foreground text-pretty" data-testid="audience-summary">
-          {summary}
-          {atCap && <span className="block">Up to {MAX_PEOPLE} people.</span>}
+      {atCap && (
+        <p className="mt-1.5 px-1 text-phi-sm text-muted-foreground" data-testid="audience-hint">
+          Up to {MAX_PEOPLE} people.
         </p>
       )}
 
@@ -422,6 +427,31 @@ export function PostAudiencePicker({
           {!q && options.length === 0 && (
             <li role="presentation" className="px-3 py-3 text-phi-sm text-muted-foreground">
               Type a username to find someone.
+            </li>
+          )}
+          {onCreateGroup && people.length === 0 && (
+            <li
+              role="option"
+              aria-selected={false}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setOpen(false)
+                setQuery("")
+                inputRef.current?.blur()
+                onCreateGroup()
+              }}
+              className="mt-1 flex min-h-[48px] cursor-pointer items-center gap-3 border-t px-3 py-1.5 active:bg-muted"
+            >
+              <span
+                aria-hidden
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-100 text-blue-600 dark:bg-blue-500/20 dark:text-blue-300"
+              >
+                <Plus className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-base font-medium leading-tight">Create new group</div>
+                <div className="truncate text-phi-sm text-muted-foreground">Start a private group</div>
+              </div>
             </li>
           )}
         </ul>

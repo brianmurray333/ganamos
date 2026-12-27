@@ -1,5 +1,6 @@
 "use client"
 
+import { withAssignees } from "@/lib/post-assignees"
 import { useEffect, useState, useRef, useCallback, useMemo } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
@@ -479,7 +480,7 @@ export default function DashboardPage() {
 
         let query = supabase
           .from("posts")
-          .select(`
+          .select(withAssignees(`
             *,
             group:group_id(
               id,
@@ -490,7 +491,7 @@ export default function DashboardPage() {
               id,
               name
             )
-          `, { count: "exact" })
+          `, !!session), { count: "exact" })
           .eq("fixed", false)
           .is("deleted_at", null)
 

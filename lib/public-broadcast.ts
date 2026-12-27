@@ -35,6 +35,14 @@ export async function checkPostBroadcastable(
     if (error) return { allowed: false, status: 500, reason: "lookup_failed" }
     if (!post || post.deleted_at) return { allowed: false, status: 404, reason: "not_found" }
     if (post.group_id || post.assigned_to) return { allowed: false, status: 403, reason: "not_public" }
+    // Sent to people (post_assignees): private, even if assigned_to was cleared
+    const { data: assignees, error: assigneesError } = await db
+      .from("post_assignees")
+      .select("user_id")
+      .eq("post_id", postId)
+      .limit(1)
+    if (assigneesError) return { allowed: false, status: 500, reason: "lookup_failed" }
+    if (assignees && assignees.length > 0) return { allowed: false, status: 403, reason: "not_public" }
     if (!post.user_id) return { allowed: true }
 
     const { data: poster, error: posterError } = await db

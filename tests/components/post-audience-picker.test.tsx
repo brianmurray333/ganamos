@@ -9,7 +9,7 @@ import { it, expect, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import {
   PostAudiencePicker,
-  audienceSummary,
+  pillLabels,
   MAX_PEOPLE,
   type AudiencePerson,
   type PostAudience,
@@ -30,6 +30,7 @@ function Harness(props: {
   searchUsers?: (q: string) => Promise<AudiencePerson[]>
   familyMembers?: AudiencePerson[]
   onValue?: (v: PostAudience) => void
+  onCreateGroup?: () => void
 }) {
   const [value, setValue] = useState<PostAudience>(props.initial ?? { kind: 'public' })
   return (
@@ -43,6 +44,7 @@ function Harness(props: {
       groups={groups}
       searchUsers={props.searchUsers ?? (async () => [])}
       excludeUserId="me"
+      onCreateGroup={props.onCreateGroup}
     />
   )
 }
@@ -72,14 +74,11 @@ it('adds people as pills, hides groups, and removes a pill with ×', () => {
   // Picked people leave the list; groups are hidden while people are picked
   expect(within(list()).queryByText('Mia Smith')).toBeNull()
   expect(within(list()).queryByText('Soccer Team')).toBeNull()
-  expect(screen.getByTestId('audience-summary').textContent).toBe(
-    'Visible to Mia and Leo. First approved fix gets the reward.',
-  )
+  // No "Visible to…" line
+  expect(document.body.textContent).not.toMatch(/Visible to/)
   fireEvent.click(screen.getByRole('button', { name: 'Remove Mia' }))
   expect(screen.queryByRole('button', { name: 'Remove Mia' })).toBeNull()
-  expect(screen.getByTestId('audience-summary').textContent).toBe('Visible only to Leo.')
   fireEvent.click(screen.getByRole('button', { name: 'Remove Leo' }))
-  expect(screen.queryByTestId('audience-summary')).toBeNull()
   expect(input().placeholder).toBe('Public · anyone can see this job')
 })
 
@@ -111,7 +110,6 @@ it('a group is the only pill: people are disabled with a hint, another group rep
   expect(mia.getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(mia)
   expect(onValue).toHaveBeenCalledTimes(1)
-  expect(screen.getByTestId('audience-summary').textContent).toBe('Visible to members of Smith Family.')
   fireEvent.click(option('Soccer Team'))
   expect(onValue).toHaveBeenLastCalledWith({ kind: 'group', group: groups[1] })
   expect(screen.queryByRole('button', { name: 'Remove Smith Family' })).toBeNull()
@@ -125,8 +123,7 @@ it(`caps at ${MAX_PEOPLE} people: the input is disabled with a hint`, () => {
   fireEvent.focus(input())
   for (let i = 0; i < MAX_PEOPLE; i++) fireEvent.click(option(`^Kid${i}\\b`))
   expect(input().disabled).toBe(true)
-  expect(screen.getByTestId('audience-summary').textContent).toContain(`Up to ${MAX_PEOPLE} people.`)
-  expect(screen.getByTestId('audience-summary').textContent).toContain('Kid0, Kid1, Kid2 and 7 more')
+  expect(screen.getByTestId('audience-hint').textContent).toBe(`Up to ${MAX_PEOPLE} people.`)
   expect(screen.getAllByRole('button', { name: /^Remove / })).toHaveLength(MAX_PEOPLE)
 })
 
@@ -154,9 +151,40 @@ it('typing filters locally and an older username search answer is dropped', asyn
   expect(input().value).toBe('')
 })
 
-it('summary copy', () => {
-  expect(audienceSummary({ kind: 'public' })).toBeNull()
-  expect(audienceSummary({ kind: 'people', people: family })).toBe(
-    'Visible to Mia, Leo and Dana. First approved fix gets the reward.',
-  )
+it('pills that share a first name show @username instead', () => {
+  const twins = [
+    { id: 'a', name: 'Mia Smith', username: 'mia' },
+    { id: 'b', name: 'Mia Jones', username: 'miaj' },
+    { id: 'c', name: 'Leo Smith', username: 'leo' },
+  ]
+  expect([...pillLabels(twins).values()]).toEqual(['@mia', '@miaj', 'Leo'])
+  render(<Harness familyMembers={twins} />)
+  fireEvent.focus(input())
+  fireEvent.click(option('Mia Smith'))
+  expect(screen.getByRole('button', { name: 'Remove Mia' })).toBeTruthy()
+  fireEvent.click(option('Mia Jones'))
+  expect(screen.getByRole('button', { name: 'Remove @mia' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Remove @miaj' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove @miaj' }))
+  expect(screen.getByRole('button', { name: 'Remove Mia' })).toBeTruthy()
+})
+
+it('"Create new group" is the last suggestion, hidden once people are picked', () => {
+  const onCreateGroup = vi.fn()
+  render(<Harness onCreateGroup={onCreateGroup} />)
+  fireEvent.focus(input())
+  const opts = within(list()).getAllByRole('option')
+  expect(opts[opts.length - 1].textContent).toContain('Create new group')
+  fireEvent.click(option('Mia Smith'))
+  expect(within(list()).queryByText('Create new group')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Mia' }))
+  fireEvent.click(option('Create new group'))
+  expect(onCreateGroup).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('listbox')).toBeNull()
+})
+
+it('without onCreateGroup there is no "Create new group" row', () => {
+  render(<Harness />)
+  fireEvent.focus(input())
+  expect(within(list()).queryByText('Create new group')).toBeNull()
 })

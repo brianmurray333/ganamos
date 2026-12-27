@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter"
-import { approvedGroupIds, listOpenJobPosts, petJobText, PET_JOB_CARD_CHARS } from "@/lib/device-jobs"
+import { approvedGroupIds, isAssignedJob, listOpenJobPosts, petJobText, PET_JOB_CARD_CHARS } from "@/lib/device-jobs"
 import { getDeviceIdFromRequest, maskDeviceId } from "@/lib/device-identity"
 import { getAskParents } from "@/lib/job-asks"
 
@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
       reward: post.reward,
       location: post.location || "",
       createdAt: post.created_at,
-      groupName: post.assigned_to ? "Assigned to you" : ((post.groups as any)?.name || "")
+      groupName: isAssignedJob(post) ? "Assigned to you" : ((post.groups as any)?.name || "")
     }))
 
     console.log(`[Device Jobs] Returning ${jobs.length} jobs for device ${maskDeviceId(deviceId)}`)

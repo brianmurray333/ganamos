@@ -1,5 +1,6 @@
 "use client"
 
+import { withAssignees } from "@/lib/post-assignees"
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
@@ -58,7 +59,7 @@ export default function UserProfilePage({ params }: { params: { id: string } }) 
         // Fetch posts
         const { data: postsData, error: postsError } = await supabase
           .from("posts")
-          .select(`
+          .select(withAssignees(`
             *,
             group:group_id(
               id,
@@ -69,7 +70,7 @@ export default function UserProfilePage({ params }: { params: { id: string } }) 
               id,
               name
             )
-          `)
+          `, !!user))
           .eq("user_id", userId)
           .is("deleted_at", null)
           .order("created_at", { ascending: false })
@@ -97,7 +98,7 @@ export default function UserProfilePage({ params }: { params: { id: string } }) 
     if (userId) {
       fetchProfileAndPosts()
     }
-  }, [userId, supabase, toast])
+  }, [userId, supabase, toast, !!user])
 
   const handleBack = () => {
     router.back()

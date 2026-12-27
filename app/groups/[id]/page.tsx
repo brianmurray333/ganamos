@@ -1,5 +1,6 @@
 "use client"
 
+import { withAssignees } from "@/lib/post-assignees"
 import { useState, useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
@@ -165,7 +166,7 @@ export default function GroupPage({ params }: { params: { id: string } }) {
             // Always fetch posts
             supabase
               .from("posts")
-              .select(`
+              .select(withAssignees(`
                 *,
                 group:group_id(
                   id,
@@ -176,7 +177,7 @@ export default function GroupPage({ params }: { params: { id: string } }) {
                   id,
                   name
                 )
-              `)
+              `, true))
               .eq("group_id", groupId)
               .is("deleted_at", null)
               .order("created_at", { ascending: false })
