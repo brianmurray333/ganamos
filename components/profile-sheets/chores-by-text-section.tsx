@@ -1,27 +1,38 @@
 "use client"
 
 /**
- * Account settings: verify a phone number so a parent can text chores in
- * (app/api/user/phone). Hidden while viewing as a kid; the API refuses kid
- * accounts regardless.
+ * Account settings: "Text a chore". A parent verifies their phone number
+ * (app/api/user/phone) so chores they text to the Ganamos number post to
+ * their family. Shows the Ganamos number as a sms: link plus "Save to
+ * contacts" (a vCard with the Ganamos name and icon, /api/contact/ganamos).
+ * Hidden while viewing as a kid; the API refuses kid accounts regardless.
+ *
+ * The keyboard covering the inputs on iOS is handled by the bottom sheet
+ * (components/ui/bottom-sheet.tsx), which scrolls a focused field into view.
  */
 
 import { useCallback, useEffect, useState } from "react"
+import { UserPlus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useAuth } from "@/components/auth-provider"
 import { toast } from "@/components/ui/toast"
+import { formatPhoneForDisplay, smsHref } from "@/lib/phone-display"
 
-type Status = { eligible: boolean; phone: string | null; textNumber: string | null; choresEmail: string | null }
+type Status = { eligible: boolean; phone: string | null; textNumber: string | null }
+
+export const GANAMOS_CONTACT_CARD_URL = "/api/contact/ganamos"
 
 export function ChoresByTextSection({ open }: { open: boolean }) {
   const { user, activeUserId } = useAuth()
-  const viewingAsSomeoneElse = !!activeUserId && activeUserId !== user?.id
+  const userId = user?.id
+  const viewingAsSomeoneElse = !!activeUserId && activeUserId !== userId
   const [status, setStatus] = useState<Status | null>(null)
   const [phone, setPhone] = useState("")
   const [code, setCode] = useState("")
   const [codeSent, setCodeSent] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
@@ -32,11 +43,13 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
   }, [])
 
   useEffect(() => {
-    if (!open || viewingAsSomeoneElse || !user) return
+    if (!open || viewingAsSomeoneElse || !userId) return
     setCode("")
     setCodeSent(false)
+    setEditing(false)
+    setPhone("")
     load()
-  }, [open, viewingAsSomeoneElse, user, load])
+  }, [open, viewingAsSomeoneElse, userId, load])
 
   if (viewingAsSomeoneElse || !status?.eligible) return null
 
@@ -64,6 +77,8 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
     if (!data) return
     if (data.alreadyVerified) {
       toast.success("That number is already verified")
+      setEditing(false)
+      setPhone("")
       load()
     } else {
       setCodeSent(true)
@@ -76,6 +91,7 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
     if (!data) return
     toast.success("Phone verified", { description: "You can now text chores to Ganamos." })
     setCodeSent(false)
+    setEditing(false)
     setCode("")
     setPhone("")
     load()
@@ -84,68 +100,104 @@ export function ChoresByTextSection({ open }: { open: boolean }) {
   const remove = async () => {
     if (await call("DELETE")) {
       toast.success("Phone removed")
+      setEditing(false)
+      setCodeSent(false)
+      setPhone("")
       load()
     }
   }
 
-  return (
-    <section className="space-y-phi-2">
-      <Label>Text or email a chore</Label>
-      <p className="text-phi-sm text-muted-foreground">
-        Send a chore like &ldquo;Clean your room&rdquo; or &ldquo;Ava: feed the dog&rdquo; and it posts to your family, paid from your
-        balance.
-        {status.textNumber && (
-          <>
-            {" "}Text it to <span className="font-medium text-foreground">{status.textNumber}</span>; we&rsquo;ll ask how many sats, and you
-            reply 1, 2, 3 or 4.
-          </>
-        )}
-        {status.choresEmail && (
-          <>
-            {" "}Or email it from your account email to <span className="font-medium text-foreground">{status.choresEmail}</span> to post it
-            right away with the default reward.
-          </>
-        )}
-      </p>
+  const cancelEdit = () => {
+    setEditing(false)
+    setCodeSent(false)
+    setCode("")
+    setPhone("")
+  }
 
-      {status.phone && !codeSent ? (
+  const verified = !!status.phone
+  const showVerifyFlow = !verified || editing
+  const textNumber = status.textNumber
+
+  return (
+    <section className="space-y-phi-2" aria-labelledby="text-a-chore-label">
+      <Label id="text-a-chore-label">Text a chore</Label>
+
+      {textNumber && (
+        <div className="space-y-phi-2">
+          <p className="text-phi-sm text-muted-foreground">
+            Text{" "}
+            <a href={smsHref(textNumber)} className="whitespace-nowrap font-medium text-foreground underline-offset-2 hover:underline">
+              {formatPhoneForDisplay(textNumber)}
+            </a>{" "}
+            to post jobs via text.
+          </p>
+          <Button asChild variant="outline" size="sm">
+            {/* No download attribute: iOS then opens the card itself (avatar,
+                "Create New Contact") instead of saving a file */}
+            <a href={GANAMOS_CONTACT_CARD_URL}>
+              <UserPlus aria-hidden="true" />
+              Save to contacts
+            </a>
+          </Button>
+        </div>
+      )}
+
+      {!verified && <p className="text-phi-sm text-muted-foreground">Confirm your number to enable.</p>}
+
+      {verified && !editing ? (
         <div className="flex h-12 items-center justify-between rounded-[13px] bg-muted px-4">
-          <span className="font-medium">{status.phone}</span>
-          <Button variant="ghost" size="sm" onClick={remove} disabled={busy}>
-            Remove
+          <span className="min-w-0 truncate">
+            <span className="sr-only">Your number: </span>
+            <span className="font-medium">{formatPhoneForDisplay(status.phone)}</span>
+          </span>
+          <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+            Edit
           </Button>
         </div>
       ) : null}
 
-      {!codeSent ? (
-        <div className="flex gap-phi-2">
-          <Input
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder={status.phone ? "Use a different number" : "Your mobile number"}
-            className="h-12 text-base"
-            aria-label="Mobile number"
-          />
-          <Button className="h-12" onClick={sendCode} disabled={busy || phone.trim().length < 10}>
-            Send code
+      {showVerifyFlow &&
+        (!codeSent ? (
+          <div className="flex gap-phi-2">
+            <Input
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder={verified ? "New mobile number" : "Your mobile number"}
+              className="h-12 text-base"
+              aria-label="Mobile number"
+            />
+            <Button className="h-12" onClick={sendCode} disabled={busy || phone.trim().length < 10}>
+              Send code
+            </Button>
+          </div>
+        ) : (
+          <div className="flex gap-phi-2">
+            <Input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="6-digit code"
+              className="h-12 text-base tracking-widest"
+              aria-label="Verification code"
+            />
+            <Button className="h-12" onClick={confirm} disabled={busy || code.length !== 6}>
+              Verify
+            </Button>
+          </div>
+        ))}
+
+      {verified && editing && (
+        <div className="flex justify-between">
+          <Button variant="ghost" size="sm" onClick={cancelEdit} disabled={busy}>
+            Cancel
           </Button>
-        </div>
-      ) : (
-        <div className="flex gap-phi-2">
-          <Input
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-            placeholder="6-digit code"
-            className="h-12 text-base tracking-widest"
-            aria-label="Verification code"
-          />
-          <Button className="h-12" onClick={confirm} disabled={busy || code.length !== 6}>
-            Verify
+          <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={remove} disabled={busy}>
+            Remove number
           </Button>
         </div>
       )}

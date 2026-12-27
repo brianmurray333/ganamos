@@ -4,7 +4,7 @@
 import React from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
-import { BottomSheet, BottomSheetContent, BottomSheetTitle } from '@/components/ui/bottom-sheet'
+import { BottomSheet, BottomSheetContent, BottomSheetTitle, revealField, restoreKeyboardPadding, isTextEntry } from '@/components/ui/bottom-sheet'
 
 // jsdom has no PointerEvent; without it clientY/pointerType are dropped
 if (typeof (window as any).PointerEvent === 'undefined') {
@@ -127,7 +127,8 @@ describe('BottomSheet', () => {
     const vv = {
       height: 800,
       offsetTop: 0,
-      addEventListener: (t: string, f: () => void) => { listeners[t] = f },
+      // Several listeners per event (the sheet's position, revealing a focused field)
+      addEventListener: (t: string, f: () => void) => { const prev = listeners[t]; listeners[t] = prev ? () => { prev(); f() } : f },
       removeEventListener: vi.fn(),
     }
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true })
@@ -185,5 +186,96 @@ describe('BottomSheet opening focus', () => {
     render(<Own />)
     await new Promise((r) => setTimeout(r, 0))
     expect(document.activeElement).toBe(screen.getByLabelText('code'))
+  })
+})
+
+// The on-screen keyboard covering a focused field (iOS)
+const rect = (top: number, height: number) =>
+  ({ top, bottom: top + height, height, left: 0, right: 390, width: 390, x: 0, y: top, toJSON() {} }) as DOMRect
+
+function setViewport(height: number) {
+  Object.defineProperty(window, 'visualViewport', {
+    configurable: true,
+    value: Object.assign(new EventTarget(), { height, offsetTop: 0, width: 390 }),
+  })
+}
+
+describe('revealField', () => {
+  function build() {
+    const sheet = document.createElement('div')
+    const body = document.createElement('div')
+    body.style.overflowY = 'auto'
+    const field = document.createElement('input')
+    body.appendChild(field)
+    sheet.appendChild(body)
+    document.body.appendChild(sheet)
+    body.scrollTo = vi.fn() as any
+    return { sheet, body, field }
+  }
+
+  it('centers the field in its scroll body, not the page', () => {
+    setViewport(400)
+    const { sheet, body, field } = build()
+    body.getBoundingClientRect = () => rect(100, 300) // visible 100..400, centre 250
+    field.getBoundingClientRect = () => rect(370, 48) // centre 394
+    body.scrollTop = 20
+    revealField(field, sheet)
+    expect(body.scrollTo).toHaveBeenCalledWith({ top: 20 + 144, behavior: 'smooth' })
+    expect(body.style.paddingBottom).toBe('')
+    sheet.remove()
+  })
+
+  it('pads the scroll body by the part behind the keyboard so it can scroll far enough', () => {
+    setViewport(400) // keyboard covers 400 and below
+    const { sheet, body, field } = build()
+    body.getBoundingClientRect = () => rect(300, 400) // 300..700: 300px behind the keyboard
+    field.getBoundingClientRect = () => rect(600, 40)
+    revealField(field, sheet)
+    expect(body.style.paddingBottom).toContain('300px')
+    // centre of the visible part (300..400) is 350; field centre 620
+    expect(body.scrollTo).toHaveBeenCalledWith({ top: 270, behavior: 'smooth' })
+    restoreKeyboardPadding(sheet)
+    expect(body.style.paddingBottom).toBe('')
+    expect(body.hasAttribute('data-sheet-kb-pad')).toBe(false)
+    sheet.remove()
+  })
+
+  it('knows which elements bring up the keyboard', () => {
+    expect(isTextEntry(document.createElement('textarea'))).toBe(true)
+    const tel = document.createElement('input')
+    tel.type = 'tel'
+    expect(isTextEntry(tel)).toBe(true)
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    expect(isTextEntry(box)).toBe(false)
+    expect(isTextEntry(document.createElement('button'))).toBe(false)
+  })
+
+  it('scrolls a field focused in a sheet into view once the keyboard has settled', async () => {
+    vi.useFakeTimers()
+    setViewport(400)
+    render(
+      <BottomSheet open onOpenChange={() => {}}>
+        <BottomSheetContent aria-describedby={undefined} header={<BottomSheetTitle>Title</BottomSheetTitle>}>
+          <div data-testid="scroll" style={{ overflowY: 'auto' }}>
+            <input aria-label="Mobile number" type="tel" />
+          </div>
+        </BottomSheetContent>
+      </BottomSheet>
+    )
+    const body = screen.getByTestId('scroll')
+    const field = screen.getByLabelText('Mobile number')
+    body.scrollTo = vi.fn() as any
+    body.getBoundingClientRect = () => rect(100, 300)
+    field.getBoundingClientRect = () => rect(380, 40)
+    field.focus()
+    expect(body.scrollTo).not.toHaveBeenCalled() // keyboard still animating
+    await vi.advanceTimersByTimeAsync(400)
+    expect(body.scrollTo).toHaveBeenCalledTimes(1)
+    // The keyboard grows (QuickType bar): reveal again
+    window.visualViewport!.dispatchEvent(new Event('resize'))
+    await vi.advanceTimersByTimeAsync(400)
+    expect(body.scrollTo).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
   })
 })
