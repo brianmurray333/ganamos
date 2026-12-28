@@ -176,22 +176,18 @@ async function checkGroqAPI(): Promise<{
       }
     }
 
-    const { Groq } = await import('groq-sdk')
-    
-    const groq = new Groq({
-      apiKey: serverEnv.groq.apiKey,
-    })
-    
-    // Make a simple test request
-    const response = await groq.chat.completions.create({
+    // Check the model AI fix review actually uses, through the same call
+    const { createChatCompletion } = await import('./groq-wrapper')
+    const { FIX_VERIFICATION_MODEL } = await import('./verify-fix')
+    const response = await createChatCompletion({
       messages: [
         {
           role: "user",
-          content: "Hello, this is a health check. Please respond with 'OK'."
+          content: [{ type: "text", text: "Health check. Reply with OK." }]
         }
       ],
-      model: "llama-3.1-8b-instant",
-      max_completion_tokens: 10,
+      model: FIX_VERIFICATION_MODEL,
+      max_completion_tokens: 16,
       temperature: 0
     })
     

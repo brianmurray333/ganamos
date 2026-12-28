@@ -233,6 +233,16 @@ describe('generateEmailHTML with activity', () => {
       activity,
     }) as any
 
+  it("says why a service is offline, briefly and escaped", async () => {
+    const activity = await collectDailyActivity(seed().client(), { now: NOW })
+    const summary = base(765_230 + 1618, activity)
+    summary.apiHealth.groq = { status: 'offline', error: '404 The model `x` does not exist <or you lack access>' } as any
+    const html = generateEmailHTML(summary, NOW)
+    expect(html).toContain('Groq (AI review) is offline')
+    expect(html).toContain('404 The model `x` does not exist &lt;or you lack access&gt;')
+    expect(html).not.toContain('<or you lack access>')
+  })
+
   it('leads with the verdict, then the day, then attention, lists and treasury', async () => {
     const activity = await collectDailyActivity(seed().client(), { now: NOW })
     const html = generateEmailHTML(base(765_230 + 1618, activity), NOW)
