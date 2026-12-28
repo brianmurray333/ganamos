@@ -30,6 +30,35 @@ export type PetSheetData = {
   updateWaiting: boolean | null
 }
 
+/** The pet's latest check-in, read fresh each time the sheet opens */
+export type PetTelemetry = {
+  last_seen_at: string | null
+  battery_pct: number | null
+  battery_charging: boolean | null
+  firmware_version: string | null
+  coins: number | null
+  pet_name: string | null
+  pet_type: string | null
+}
+
+/** GET /api/device/sheet: the extras, tagged with the pet they're for */
+export type PetSheetResponse = PetSheetData & { deviceId: string; telemetry: PetTelemetry }
+
+export const SHEET_DEVICE_COLUMNS =
+  "id, user_id, pet_type, pet_name, firmware_version, last_seen_at, battery_pct, battery_charging, coins"
+
+export function telemetryOf(d: Partial<PetTelemetry>): PetTelemetry {
+  return {
+    last_seen_at: d.last_seen_at ?? null,
+    battery_pct: d.battery_pct ?? null,
+    battery_charging: d.battery_charging ?? null,
+    firmware_version: d.firmware_version ?? null,
+    coins: d.coins ?? null,
+    pet_name: d.pet_name ?? null,
+    pet_type: d.pet_type ?? null,
+  }
+}
+
 export type SheetDevice = {
   id: string
   user_id: string

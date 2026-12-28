@@ -19,7 +19,7 @@ vi.mock('@/lib/payouts', () => ({
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: deviceRow, error: null }) }) }) }),
   }),
 }))
-vi.mock('@/lib/pet-sheet-data', () => ({ loadPetSheetData }))
+vi.mock('@/lib/pet-sheet-data', async (orig) => ({ ...(await orig<typeof import('@/lib/pet-sheet-data')>()), loadPetSheetData }))
 
 import { GET } from '@/app/api/device/sheet/route'
 
@@ -30,7 +30,7 @@ beforeEach(() => {
   getUser.mockReset()
   rpc.mockReset()
   loadPetSheetData.mockClear()
-  deviceRow = { id: DEVICE, user_id: 'kid', pet_type: 'dog', firmware_version: '0.1.32' }
+  deviceRow = { id: DEVICE, user_id: 'kid', pet_type: 'dog', pet_name: 'Biscuit', firmware_version: '0.1.32', last_seen_at: '2026-12-28T12:00:00Z', battery_pct: 64, battery_charging: false, coins: 12 }
 })
 
 describe('GET /api/device/sheet', () => {
@@ -43,6 +43,9 @@ describe('GET /api/device/sheet', () => {
     getUser.mockResolvedValue({ data: { user: { id: 'kid' } }, error: null })
     const res = await GET(req())
     expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.deviceId).toBe(DEVICE)
+    expect(body.telemetry).toMatchObject({ last_seen_at: '2026-12-28T12:00:00Z', battery_pct: 64, coins: 12, pet_name: 'Biscuit', pet_type: 'dog' })
     expect(rpc).not.toHaveBeenCalled()
     expect(loadPetSheetData).toHaveBeenCalledWith(expect.anything(), deviceRow)
   })

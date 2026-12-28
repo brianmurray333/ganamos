@@ -9,7 +9,7 @@
  * firmware) come read-only from GET /api/device/sheet.
  */
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Trash2, Check, Settings, ChevronRight, ChevronDown } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
@@ -20,7 +20,7 @@ import { PetIcon as AnyPetIcon } from "@/components/icons/pet-icon"
 import { PET_TYPES, isPetType, type PetType } from "@/lib/pet-types"
 import { petStatus } from "@/lib/pet-device-status"
 import type { PetScreenData, PetScreenView } from "@/lib/pet-screen/oled"
-import type { PetSheetData } from "@/lib/pet-sheet-data"
+import type { PetSheetResponse } from "@/lib/pet-sheet-data"
 import { PetDevice } from "@/components/pet-device"
 import { toast } from "@/components/ui/toast"
 import { BottomSheet, BottomSheetContent, BottomSheetDescription, BottomSheetTitle } from "@/components/ui/bottom-sheet"
@@ -69,8 +69,12 @@ export function PetSettingsSheet({
   const [showUnpair, setShowUnpair] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
-  // The screen's extras: undefined while loading, null if they couldn't load
-  const [extras, setExtras] = useState<PetSheetData | null | undefined>(undefined)
+  // The screen's extras for one pet (data null: they couldn't load). Only
+  // used while they belong to the device on show (see `extras` below).
+  const [loaded, setLoaded] = useState<{ deviceId: string; data: PetSheetResponse | null } | undefined>(undefined)
+  const requestSeq = useRef(0)
+  // The clock "online" is judged against, ticking while the sheet is open
+  const [now, setNow] = useState(() => Date.now())
 
   // Start from the saved values each time the sheet opens
   useEffect(() => {
@@ -88,24 +92,38 @@ export function PetSettingsSheet({
     }
   }, [open])
 
-  // The screen's extras (read-only): again when the saved pet type changes
+  // The screen's extras and fresh telemetry (read-only), on each open and
+  // again when the saved pet type changes. A response is kept only if it's
+  // the latest request's and names the device asked about, so another pet's
+  // late answer never shows here.
   const deviceId = device?.id
   const savedType = device?.pet_type
   useEffect(() => {
     if (!open || !deviceId) return
-    let live = true
-    fetch(`/api/device/sheet?deviceId=${encodeURIComponent(deviceId)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (live) setExtras(d?.success ? (d as PetSheetData) : null)
-      })
-      .catch(() => {
-        if (live) setExtras(null)
-      })
-    return () => {
-      live = false
+    const seq = ++requestSeq.current
+    setLoaded((l) => (l && l.deviceId !== deviceId ? undefined : l))
+    setNow(Date.now())
+    const controller = new AbortController()
+    const accept = (data: PetSheetResponse | null) => {
+      if (seq !== requestSeq.current || controller.signal.aborted) return
+      if (data && data.deviceId !== deviceId) data = null
+      setLoaded({ deviceId, data })
     }
+    fetch(`/api/device/sheet?deviceId=${encodeURIComponent(deviceId)}`, { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => accept(d?.success ? (d as PetSheetResponse) : null))
+      .catch(() => accept(null))
+    return () => controller.abort()
   }, [open, deviceId, savedType])
+
+  useEffect(() => {
+    if (!open) return
+    const t = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(t)
+  }, [open])
+
+  // undefined while loading (or while they belong to another pet), null if they couldn't load
+  const extras = loaded && deviceId && loaded.deviceId === deviceId ? loaded.data : undefined
 
   const hasChanges = !!device && (petName !== (device.pet_name || "") || petType !== (device.pet_type || "cat"))
 
@@ -125,6 +143,12 @@ export function PetSettingsSheet({
       if (result.success) {
         toast.success("Settings Saved", { description: "Your pet settings have been updated." })
         onSaved({ ...device, pet_name: petName.trim(), pet_type: petType })
+        // The fresh telemetry predates the save: keep it from showing the old name
+        setLoaded((l) =>
+          l && l.deviceId === device.id && l.data
+            ? { ...l, data: { ...l.data, telemetry: { ...l.data.telemetry, pet_name: petName.trim(), pet_type: petType } } }
+            : l,
+        )
       } else {
         toast.error("Save Failed", { description: result.error || "Failed to update settings." })
       }
@@ -163,16 +187,22 @@ export function PetSettingsSheet({
   }
 
   const busy = isSaving || isUnpairing
+  // The pet as last loaded by the page, updated by the fresh telemetry
+  const live: Partial<PetDevice> = useMemo(() => {
+    const t = extras?.telemetry
+    if (!device || !t) return device ?? {}
+    const merged: Partial<PetDevice> = { ...device }
+    for (const [k, v] of Object.entries(t)) if (v !== undefined) (merged as any)[k] = v
+    return merged
+  }, [device, extras])
   const status = useMemo(
-    () => petStatus(device ?? {}, extras ? extras.updateWaiting : null),
-    // Recomputed when the device or the extras change (and on each open)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [device, extras, open],
+    () => petStatus(live, extras ? extras.updateWaiting : null, new Date(now)),
+    [live, extras, now],
   )
   const screen: PetScreenData = useMemo(
     () => ({
-      name: device?.pet_name || "",
-      coins: typeof device?.coins === "number" ? device.coins : null,
+      name: live.pet_name || "",
+      coins: typeof live.coins === "number" ? live.coins : null,
       balance: typeof balance === "number" ? balance : null,
       btcPrice: btcPrice ?? null,
       battery: status.battery,
@@ -182,7 +212,7 @@ export function PetSettingsSheet({
       job: extras ? extras.job : undefined,
       failed: extras === null,
     }),
-    [device, balance, btcPrice, status, extras],
+    [live, balance, btcPrice, status, extras],
   )
 
   const onHold = (view: PetScreenView) => {

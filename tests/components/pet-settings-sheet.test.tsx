@@ -19,7 +19,7 @@ import { HOLD_MS } from '@/components/pet-device'
 
 const NOW = Date.now()
 const device = (extra: Partial<PetDevice> = {}): PetDevice => ({
-  id: '00000000-0000-4000-8000-000000000001',
+  id: DEVICE_A,
   pet_name: 'Biscuit',
   pet_type: 'dog',
   pairing_code: null,
@@ -31,8 +31,11 @@ const device = (extra: Partial<PetDevice> = {}): PetDevice => ({
   ...extra,
 })
 
-const extras = {
+const DEVICE_A = '00000000-0000-4000-8000-000000000001'
+const extras: any = {
   success: true,
+  deviceId: DEVICE_A,
+  telemetry: {},
   sprite: { x: 60, y: 20, w: 8, h: 1, on: 'ff', mask: '' },
   scores: [{ game: 'pickleball', name: 'Pickleball', score: 2550, rank: 3 }],
   job: { id: 'job-9', title: 'Rake the leaves', reward: 2000, done: false },
@@ -86,7 +89,7 @@ afterEach(() => vi.useRealTimers())
 describe('pet sheet: the screen and its button', () => {
   it('a tap cycles home, best scores, latest job and back home', async () => {
     renderSheet()
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/device/sheet?deviceId=')))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/device/sheet?deviceId='), expect.anything()))
     expect(screenView()).toBe('home')
     tap()
     expect(screenView()).toBe('scores')
@@ -266,5 +269,67 @@ describe('pet sheet: Settings', () => {
     await waitFor(() => expect(onUnpaired).toHaveBeenCalled())
     const call = fetchMock.mock.calls.find(([u]) => String(u) === '/api/device/remove')!
     expect(JSON.parse(call[1].body)).toEqual({ deviceId: device().id, activeUserId: 'kid' })
+  })
+})
+
+describe('pet sheet: answers for the right pet, and fresh', () => {
+  it("another pet's late answer never shows: B gets only B's sprite, scores and job", async () => {
+    const DEVICE_B = '00000000-0000-4000-8000-00000000000b'
+    const pending: Record<string, (v: any) => void> = {}
+    global.fetch = vi.fn((url: any) => {
+      const id = new URL(String(url), 'http://x').searchParams.get('deviceId')!
+      return new Promise((resolve) => {
+        pending[id] = (body: any) => resolve({ ok: true, json: async () => body } as any)
+      })
+    }) as any
+    const bodyFor = (id: string, title: string, score: number) => ({
+      ...extras,
+      deviceId: id,
+      scores: [{ game: 'flappy', name: 'Flappy Pet', score, rank: 1 }],
+      job: { id: `job-${id}`, title, reward: 1, done: false },
+    })
+
+    const { rerender } = renderSheet()
+    await waitFor(() => expect(pending[DEVICE_A]).toBeDefined())
+    // Device B opens while A's request is still out
+    const props = { open: true, onOpenChange: vi.fn(), onSaved: vi.fn(), onUnpaired: vi.fn(), balance: 0, btcPrice: null }
+    rerender(<PetSettingsSheet {...props} device={device({ id: DEVICE_B, pet_name: 'Pip' })} />)
+    await waitFor(() => expect(pending[DEVICE_B]).toBeDefined())
+    // A answers late: ignored
+    await act(async () => pending[DEVICE_A](bodyFor(DEVICE_A, 'Wash the car', 999)))
+    tap()
+    expect(screen.getByRole('img')).toHaveAccessibleName('Best scores, loading')
+    tap()
+    expect(screen.getByRole('img')).toHaveAccessibleName('Latest job, loading')
+    // Holding the job screen opens nothing from A
+    vi.useFakeTimers()
+    fireEvent.pointerDown(petButton())
+    act(() => vi.advanceTimersByTime(HOLD_MS + 10))
+    fireEvent.pointerUp(petButton())
+    expect(push).not.toHaveBeenCalled()
+    vi.useRealTimers()
+    // B's own answer shows
+    await act(async () => pending[DEVICE_B](bodyFor(DEVICE_B, 'Walk the dog', 7)))
+    expect(screen.getByRole('img')).toHaveAccessibleName('Latest job: Walk the dog, 1 sats')
+  })
+
+  it('an answer tagged for another pet is not used', async () => {
+    mockFetch({ ...extras, deviceId: '00000000-0000-4000-8000-0000000000ff' })
+    renderSheet()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    tap()
+    await waitFor(() => expect(screen.getByRole('img')).toHaveAccessibleName('Best scores, loading'))
+  })
+
+  it('status and screen use the fresh check-in, not the page\'s old snapshot', async () => {
+    mockFetch({
+      ...extras,
+      telemetry: { last_seen_at: new Date(Date.now() - 10_000).toISOString(), battery_pct: 57, battery_charging: false, coins: 120, pet_name: 'Biscuit', pet_type: 'dog', firmware_version: '0.1.32' },
+    })
+    renderSheet({ device: device({ last_seen_at: new Date(Date.now() - 10 * 60_000).toISOString(), battery_pct: 90, coins: 33 }) })
+    const status = screen.getByTestId('pet-status')
+    expect(status).toHaveTextContent(/Last seen 10 min ago/) // until the fresh answer arrives
+    await waitFor(() => expect(status).toHaveTextContent('Online·57%·Up to date'))
+    expect(screen.getByRole('img')).toHaveAccessibleName('Biscuit, 120 coins, 2,400 sats')
   })
 })
