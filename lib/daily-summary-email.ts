@@ -247,7 +247,12 @@ function alertsBlock(a: DailyActivity | undefined, apiHealth: DailySummaryLike["
   if (sec?.referralAlerts) amber.push(`<a href="${EMAIL_BASE_URL}/admin/referrals" style="color:#b45309;">${plural(sec.referralAlerts, "referral alert")}</a> (a referrer over the daily limit)`)
   if (a && !sec) amber.push("Security alerts: n/a")
   for (const [name, h] of Object.entries(apiHealth ?? {})) {
-    if (name !== "voltage" && h && h.status !== "online") amber.push(`${name === "groq" ? "Groq (AI review)" : name === "resend" ? "Resend (email)" : escapeHtml(name)} is ${escapeHtml(h.status)}`)
+    if (name !== "voltage" && h && h.status !== "online") {
+      const label = name === "groq" ? "Groq (AI review)" : name === "resend" ? "Resend (email)" : escapeHtml(name)
+      // The reason, short, so the email says what to fix
+      const why = h.error ? ` <span style="color:#9ca3af;">(${escapeHtml(h.error.replace(/\s+/g, " ").slice(0, 140))})</span>` : ""
+      amber.push(`${label} is ${escapeHtml(h.status)}${why}`)
+    }
   }
 
   const parts: string[] = []
