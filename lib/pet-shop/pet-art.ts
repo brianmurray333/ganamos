@@ -134,3 +134,98 @@ export function petWearingArt(petType: unknown, itemId: string | null | undefine
 export function hasItemArt(itemId: string | null | undefined): boolean {
   return !!itemId && !!ITEMS[itemId]
 }
+
+/**
+ * The pet as the home screen draws it (firmware renderPet + shop.cpp
+ * wornDrop / artPosition / drawWornItem), in 128x64 screen pixels, for the
+ * pet sheet's screen. Only the first idle frame, at the top of a breath.
+ *
+ * Only head items (a hat) are drawn: glasses and neck items sit on the face,
+ * where the home screen's small pet reads poorly without the device's own
+ * per-item tweaks. An item without art is left off, as on firmware that
+ * can't draw it.
+ *
+ * `on` is the lit pixels; `mask` the pixels the hat clears first (it covers
+ * whatever is under it). Both are rows of the box (x, y, w, h), XBM order
+ * (low bit first), as hex.
+ */
+export interface HomeSprite {
+  x: number
+  y: number
+  w: number
+  h: number
+  on: string
+  mask: string
+}
+
+/** Feet that may go below the bottom row so a tall hat shows (shop.cpp SHOP_FEET_HIDDEN_MAX) */
+const FEET_HIDDEN_MAX = 2
+
+export function petHomeSprite(petType: unknown, itemId: string | null | undefined): HomeSprite {
+  const kind = petKindFromType(petType)
+  const set = FRAMES[kind].default
+  const { w, h } = set
+  const f = bitmap(set.f[0], w, h)
+  const a = anchors(f, w, h, kind)
+  let bottom = 0
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (f[y * w + x]) bottom = y
+
+  const raw = itemId ? ITEMS[itemId] : undefined
+  const art = raw && raw.wear === "head" ? raw : undefined
+  const mask = art ? bitmap(art.mask, art.w, art.h) : null
+  const on = art ? bitmap(art.on, art.w, art.h) : null
+  let firstRow = 0
+  if (art && mask) {
+    firstRow = art.h
+    for (let j = 0; j < art.h && firstRow === art.h; j++)
+      for (let i = 0; i < art.w; i++) if (mask[j * art.w + i]) { firstRow = j; break }
+  }
+  const hatAt = (petX: number, petY: number) => ({
+    x: petX + a.cx - (art!.w >> 1) + art!.dx,
+    y: petY + a.top - art!.h + 4 + art!.dy,
+  })
+
+  // renderPet: bunny and owl stand further right; the pet stands on the bottom row
+  const petX = kind === "bunny" || kind === "owl" ? 64 : 54
+  let petY = 64 - h
+  if (art) {
+    // A tall hat: the pet stands lower (measured at the top of a breath)
+    const over = -(hatAt(petX, 64 - h - 1).y + firstRow)
+    if (over > 0) petY += Math.min(over, h - 1 - bottom + FEET_HIDDEN_MAX)
+  }
+
+  const screen = new Uint8Array(128 * 64)
+  const cleared = new Uint8Array(128 * 64)
+  const put = (X: number, Y: number, grid: Uint8Array, v = 1) => {
+    if (X >= 0 && X < 128 && Y >= 0 && Y < 64) grid[Y * 128 + X] = v
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (f[y * w + x]) put(petX + x, petY + y, screen)
+  if (art && mask && on) {
+    const pos = hatAt(petX, petY)
+    const hy = Math.max(pos.y, -firstRow) // never above the screen: lower on the head
+    for (let j = 0; j < art.h; j++)
+      for (let i = 0; i < art.w; i++)
+        if (mask[j * art.w + i]) {
+          put(pos.x + i, hy + j, screen, 0)
+          put(pos.x + i, hy + j, cleared, 1)
+        }
+    for (let j = 0; j < art.h; j++) for (let i = 0; i < art.w; i++) if (on[j * art.w + i]) put(pos.x + i, hy + j, screen)
+  }
+
+  let x0 = 128, x1 = -1, y0 = 64, y1 = -1
+  for (let y = 0; y < 64; y++)
+    for (let x = 0; x < 128; x++)
+      if (screen[y * 128 + x] || cleared[y * 128 + x]) {
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x)
+        y0 = Math.min(y0, y); y1 = Math.max(y1, y)
+      }
+  if (x1 < 0) return { x: 0, y: 0, w: 0, h: 0, on: "", mask: "" }
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, rb = (bw + 7) >> 3
+  const pack = (grid: Uint8Array) => {
+    const out = new Uint8Array(rb * bh)
+    for (let y = 0; y < bh; y++)
+      for (let x = 0; x < bw; x++) if (grid[(y0 + y) * 128 + x0 + x]) out[y * rb + (x >> 3)] |= 1 << (x & 7)
+    return Buffer.from(out).toString("hex")
+  }
+  return { x: x0, y: y0, w: bw, h: bh, on: pack(screen), mask: art ? pack(cleared) : "" }
+}
