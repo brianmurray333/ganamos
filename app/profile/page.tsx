@@ -1017,6 +1017,8 @@ export default function ProfilePage() {
         open={showPetSettings}
         onOpenChange={setShowPetSettings}
         device={(connectedDevices[0] as PetDevice) ?? null}
+        balance={profile?.balance ?? cachedBalance ?? null}
+        btcPrice={bitcoinPrice}
         onSaved={(updated) => {
           setConnectedDevices((devices) => devices.map((d, i) => (i === 0 ? { ...d, ...updated } : d)));
           const petData = { pet_type: updated.pet_type, pet_name: updated.pet_name };

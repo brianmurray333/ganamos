@@ -1,19 +1,27 @@
 "use client"
 
 /**
- * Pet settings as a bottom sheet over the profile: rename the pet, pick its
- * type, or unpair it (confirmed in a second sheet). The profile passes the
- * device it already loaded and gets the result back through the callbacks.
+ * The pet sheet over the profile: the pet's own screen and button
+ * (components/pet-device.tsx), its status, and Settings folded under them:
+ * rename the pet, pick its type, or unpair it (confirmed in a second sheet).
+ * The profile passes the device it already loaded and gets the result back
+ * through the callbacks; the screen's extras (hat, scores, latest job,
+ * firmware) come read-only from GET /api/device/sheet.
  */
 
-import { useEffect, useState } from "react"
-import { Trash2, Check } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
+import { Trash2, Check, Settings, ChevronRight, ChevronDown } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PetIcon as AnyPetIcon } from "@/components/icons/pet-icon"
-import { PET_TYPES, isPetType, petLastConnectedLabel, type PetType } from "@/lib/pet-types"
+import { PET_TYPES, isPetType, type PetType } from "@/lib/pet-types"
+import { petStatus } from "@/lib/pet-device-status"
+import type { PetScreenData, PetScreenView } from "@/lib/pet-screen/oled"
+import type { PetSheetData } from "@/lib/pet-sheet-data"
+import { PetDevice } from "@/components/pet-device"
 import { toast } from "@/components/ui/toast"
 import { BottomSheet, BottomSheetContent, BottomSheetDescription, BottomSheetTitle } from "@/components/ui/bottom-sheet"
 
@@ -24,6 +32,10 @@ export type PetDevice = {
   pet_type?: string | null
   pairing_code?: string | null
   last_seen_at?: string | null
+  coins?: number | null
+  battery_pct?: number | null
+  battery_charging?: boolean | null
+  firmware_version?: string | null
 }
 
 function PetIcon({ type, size, color = "white" }: { type: string; size: number; color?: string }) {
@@ -36,19 +48,29 @@ export function PetSettingsSheet({
   device,
   onSaved,
   onUnpaired,
+  balance,
+  btcPrice,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   device: PetDevice | null
   onSaved: (device: PetDevice) => void
   onUnpaired: () => void
+  /** The kid's balance in sats (from the profile the page already has) */
+  balance?: number | null
+  btcPrice?: number | null
 }) {
+  const router = useRouter()
   const { user, activeUserId } = useAuth()
   const [petName, setPetName] = useState("")
   const [petType, setPetType] = useState<PetType>("cat")
   const [isSaving, setIsSaving] = useState(false)
   const [isUnpairing, setIsUnpairing] = useState(false)
   const [showUnpair, setShowUnpair] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  // The screen's extras: undefined while loading, null if they couldn't load
+  const [extras, setExtras] = useState<PetSheetData | null | undefined>(undefined)
 
   // Start from the saved values each time the sheet opens
   useEffect(() => {
@@ -57,6 +79,33 @@ export function PetSettingsSheet({
       setPetType(isPetType(device.pet_type) ? device.pet_type : "cat")
     }
   }, [open, device])
+
+  // Settings start folded each time the sheet opens
+  useEffect(() => {
+    if (open) {
+      setSettingsOpen(false)
+      setPickerOpen(false)
+    }
+  }, [open])
+
+  // The screen's extras (read-only): again when the saved pet type changes
+  const deviceId = device?.id
+  const savedType = device?.pet_type
+  useEffect(() => {
+    if (!open || !deviceId) return
+    let live = true
+    fetch(`/api/device/sheet?deviceId=${encodeURIComponent(deviceId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (live) setExtras(d?.success ? (d as PetSheetData) : null)
+      })
+      .catch(() => {
+        if (live) setExtras(null)
+      })
+    return () => {
+      live = false
+    }
+  }, [open, deviceId, savedType])
 
   const hasChanges = !!device && (petName !== (device.pet_name || "") || petType !== (device.pet_type || "cat"))
 
@@ -114,7 +163,34 @@ export function PetSettingsSheet({
   }
 
   const busy = isSaving || isUnpairing
-  const lastConnected = device ? petLastConnectedLabel(device.last_seen_at) : null
+  const status = useMemo(
+    () => petStatus(device ?? {}, extras ? extras.updateWaiting : null),
+    // Recomputed when the device or the extras change (and on each open)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [device, extras, open],
+  )
+  const screen: PetScreenData = useMemo(
+    () => ({
+      name: device?.pet_name || "",
+      coins: typeof device?.coins === "number" ? device.coins : null,
+      balance: typeof balance === "number" ? balance : null,
+      btcPrice: btcPrice ?? null,
+      battery: status.battery,
+      offline: !status.online,
+      sprite: extras?.sprite ?? null,
+      scores: extras?.scores,
+      job: extras ? extras.job : undefined,
+      failed: extras === null,
+    }),
+    [device, balance, btcPrice, status, extras],
+  )
+
+  const onHold = (view: PetScreenView) => {
+    const href = view === "scores" ? "/satoshi-pet/leaderboard" : view === "job" && extras?.job ? `/post/${extras.job.id}` : null
+    if (!href) return
+    onOpenChange(false)
+    router.push(href)
+  }
 
   return (
     <>
@@ -128,88 +204,132 @@ export function PetSettingsSheet({
             ;(e.currentTarget as HTMLElement | null)?.focus()
           }}
         >
-          <BottomSheetTitle className="sr-only">Pet settings</BottomSheetTitle>
+          <BottomSheetTitle className="sr-only">{device?.pet_name || "Your pet"}</BottomSheetTitle>
           {!device ? (
             <div className="flex justify-center py-phi-5">
               <span className="h-6 w-6 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" aria-label="Loading" />
             </div>
           ) : (
             // Scrolls inside the sheet on short screens or with the keyboard up
-            <div className="flex min-h-0 flex-1 flex-col gap-phi-5 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-phi-2">
-              {/* Pet */}
-              <div className="flex flex-col items-center gap-phi-3">
-                <div className="flex h-[89px] w-[89px] items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-blue-500">
-                  <PetIcon type={petType} size={55} />
-                </div>
-                <div className="text-center">
-                  <p className="text-phi-lg font-semibold">{petName || "Your Pet"}</p>
-                  {device.pairing_code && /^[A-Z0-9]{6}$/.test(device.pairing_code) && (
-                    <p className="text-phi-sm text-muted-foreground">Pairing code {device.pairing_code}</p>
-                  )}
-                  {lastConnected && <p className="text-phi-sm text-muted-foreground">{lastConnected}</p>}
-                </div>
-              </div>
+            <div className="flex min-h-0 flex-1 flex-col gap-phi-4 overflow-y-auto overscroll-contain px-5 pb-phi-4 pt-9">
+              <PetDevice
+                data={screen}
+                status={status}
+                onHold={onHold}
+                canHold={(v) => v === "scores" || (v === "job" && !!extras?.job)}
+              />
 
-              <div className="flex flex-col gap-phi-4">
-                <div className="space-y-phi-2">
-                  <Label htmlFor="petName">Pet name</Label>
-                  <Input
-                    id="petName"
-                    value={petName}
-                    onChange={(e) => setPetName(e.target.value)}
-                    placeholder="Enter your pet's name..."
-                    className="h-12 text-base"
-                    maxLength={30}
-                  />
-                </div>
-
-                <div className="space-y-phi-2">
-                  <div className="flex items-baseline justify-between">
-                    <Label>Pet type</Label>
-                    <span className="text-phi-sm capitalize text-muted-foreground">{petType}</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-phi-2">
-                    {PET_TYPES.map((type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => setPetType(type)}
-                        aria-label={type}
-                        aria-pressed={petType === type}
-                        className={`relative flex aspect-golden items-center justify-center rounded-[13px] border-2 transition-colors ${
-                          petType === type
-                            ? "border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-white"
-                            : "border-border text-foreground hover:border-muted-foreground/40"
-                        }`}
-                      >
-                        <PetIcon type={type} size={34} color="currentColor" />
-                        {petType === type && (
-                          <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-purple-500">
-                            <Check className="h-3 w-3 text-white" />
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-phi-2">
-                {hasChanges && (
-                  <Button size="xl" onClick={handleSave} disabled={busy || !petName.trim()} className="w-full">
-                    {isSaving ? "Saving..." : "Save"}
-                  </Button>
-                )}
-                <Button
-                  size="xl"
-                  variant="outline"
-                  onClick={() => setShowUnpair(true)}
-                  disabled={busy}
-                  className="w-full border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+              {/* Settings, folded away until wanted */}
+              <div className="rounded-[14px] border bg-card">
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen((o) => !o)}
+                  aria-expanded={settingsOpen}
+                  aria-controls="pet-settings-body"
+                  className="flex min-h-[44px] w-full items-center gap-phi-3 rounded-[14px] p-phi-3 text-left"
                 >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Unpair pet
-                </Button>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-purple-500/15 text-purple-600 dark:text-purple-400">
+                    <Settings className="h-[18px] w-[18px]" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-phi-base font-semibold leading-tight">Settings</span>
+                    <span className="block text-phi-sm text-muted-foreground">Name, pet type and&nbsp;unpair</span>
+                  </span>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className={`h-5 w-5 shrink-0 text-muted-foreground motion-safe:transition-transform ${settingsOpen ? "rotate-90" : ""}`}
+                  />
+                </button>
+
+                {settingsOpen && (
+                  <div id="pet-settings-body" className="flex flex-col gap-phi-4 px-phi-3 pb-phi-3 pt-phi-1">
+                    <div className="space-y-phi-2">
+                      <Label htmlFor="petName">Pet name</Label>
+                      <Input
+                        id="petName"
+                        value={petName}
+                        onChange={(e) => setPetName(e.target.value)}
+                        placeholder="Enter your pet's name..."
+                        className="h-12 text-base"
+                        maxLength={30}
+                      />
+                    </div>
+
+                    <div className="space-y-phi-2">
+                      <Label id="petTypeLabel">Pet type</Label>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setPickerOpen((o) => !o)}
+                          aria-expanded={pickerOpen}
+                          aria-controls="pet-type-grid"
+                          aria-labelledby="petTypeLabel petTypeValue petTypeAction"
+                          className={`flex h-[52px] w-full items-center gap-phi-3 border pl-[7px] pr-phi-3 text-left ${
+                            pickerOpen ? "rounded-t-[10px] border-purple-500 border-b-border" : "rounded-[10px]"
+                          }`}
+                        >
+                          <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[9px] bg-purple-500/15 text-purple-700 dark:text-white">
+                            <PetIcon type={petType} size={24} color="currentColor" />
+                          </span>
+                          <span id="petTypeValue" className="flex-1 text-phi-base font-semibold capitalize">{petType}</span>
+                          <span id="petTypeAction" className="inline-flex items-center gap-1 text-phi-sm font-semibold text-purple-600 dark:text-purple-400">
+                            {pickerOpen ? "Done" : (<>Change<ChevronDown className="h-4 w-4" aria-hidden="true" /></>)}
+                          </span>
+                        </button>
+                        {pickerOpen && (
+                          <div
+                            id="pet-type-grid"
+                            role="group"
+                            aria-label="Pet types"
+                            className="grid grid-cols-3 gap-phi-2 rounded-b-[10px] border border-t-0 border-purple-500 p-phi-2"
+                          >
+                            {PET_TYPES.map((type) => (
+                              <button
+                                key={type}
+                                type="button"
+                                onClick={() => setPetType(type)}
+                                aria-label={type}
+                                aria-pressed={petType === type}
+                                className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-[10px] border-2 py-1.5 text-[11px] capitalize transition-colors ${
+                                  petType === type
+                                    ? "border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-white"
+                                    : "border-border text-muted-foreground hover:border-muted-foreground/40"
+                                }`}
+                              >
+                                <PetIcon type={type} size={24} color="currentColor" />
+                                <span aria-hidden="true">{type}</span>
+                                {petType === type && (
+                                  <span className="absolute -right-1.5 -top-1.5 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-purple-500">
+                                    <Check className="h-3 w-3 text-white" />
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {device.pairing_code && /^[A-Z0-9]{6}$/.test(device.pairing_code) && (
+                      <p className="text-phi-sm text-muted-foreground">Pairing code {device.pairing_code}</p>
+                    )}
+
+                    {hasChanges && (
+                      <Button size="xl" onClick={handleSave} disabled={busy || !petName.trim()} className="w-full">
+                        {isSaving ? "Saving..." : "Save"}
+                      </Button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowUnpair(true)}
+                      disabled={busy}
+                      className="mx-auto inline-flex h-11 items-center gap-1.5 rounded-md px-phi-3 text-phi-base font-semibold text-red-600 hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      Unpair pet
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}

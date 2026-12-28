@@ -1,0 +1,270 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The pet sheet: the pet's screen with its one button (a tap shows the next
+ * view, a hold opens it), the status line, and Settings folded under them.
+ * Saving and unpairing still go through the same calls as before.
+ */
+import React from 'react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
+
+const push = vi.fn()
+vi.mock('@/components/auth-provider', () => ({ useAuth: () => ({ user: { id: 'parent' }, activeUserId: 'kid' }) }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, replace: vi.fn() }) }))
+vi.mock('@/components/ui/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }))
+
+import { PetSettingsSheet, type PetDevice } from '@/components/pet-settings-sheet'
+import { HOLD_MS } from '@/components/pet-device'
+
+const NOW = Date.now()
+const device = (extra: Partial<PetDevice> = {}): PetDevice => ({
+  id: '00000000-0000-4000-8000-000000000001',
+  pet_name: 'Biscuit',
+  pet_type: 'dog',
+  pairing_code: null,
+  last_seen_at: new Date(NOW - 60_000).toISOString(),
+  coins: 33,
+  battery_pct: 82,
+  battery_charging: true,
+  firmware_version: '0.1.32',
+  ...extra,
+})
+
+const extras = {
+  success: true,
+  sprite: { x: 60, y: 20, w: 8, h: 1, on: 'ff', mask: '' },
+  scores: [{ game: 'pickleball', name: 'Pickleball', score: 2550, rank: 3 }],
+  job: { id: 'job-9', title: 'Rake the leaves', reward: 2000, done: false },
+  updateWaiting: false,
+}
+
+let fetchMock: ReturnType<typeof vi.fn>
+function mockFetch(sheet: any = extras) {
+  fetchMock = vi.fn(async (url: any) => {
+    const u = String(url)
+    if (u.startsWith('/api/device/sheet')) return { ok: true, json: async () => sheet } as any
+    if (u.startsWith('/api/device/remove') || u.startsWith('/api/device/update')) return { ok: true, json: async () => ({ success: true }) } as any
+    return { ok: false, json: async () => ({}) } as any
+  })
+  global.fetch = fetchMock as any
+}
+
+function renderSheet(props: Partial<React.ComponentProps<typeof PetSettingsSheet>> = {}) {
+  const onUnpaired = vi.fn()
+  const onSaved = vi.fn()
+  const utils = render(
+    <PetSettingsSheet
+      open
+      onOpenChange={vi.fn()}
+      device={device()}
+      onSaved={onSaved}
+      onUnpaired={onUnpaired}
+      balance={2400}
+      btcPrice={95000}
+      {...props}
+    />,
+  )
+  return { ...utils, onUnpaired, onSaved }
+}
+
+const petButton = () => screen.getByRole('button', { name: /Pet button/ })
+const screenView = () => screen.getByRole('img').getAttribute('data-view')
+const tap = () => {
+  fireEvent.pointerDown(petButton())
+  fireEvent.pointerUp(petButton())
+}
+
+beforeEach(() => {
+  push.mockClear()
+  mockFetch()
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as any
+  HTMLCanvasElement.prototype.getContext = vi.fn(() => null) as any
+})
+afterEach(() => vi.useRealTimers())
+
+describe('pet sheet: the screen and its button', () => {
+  it('a tap cycles home, best scores, latest job and back home', async () => {
+    renderSheet()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/device/sheet?deviceId=')))
+    expect(screenView()).toBe('home')
+    tap()
+    expect(screenView()).toBe('scores')
+    tap()
+    expect(screenView()).toBe('job')
+    tap()
+    expect(screenView()).toBe('home')
+  })
+
+  it('a hold opens the view instead of moving on; a quick press does not', async () => {
+    renderSheet()
+    await screen.findByRole('img', { name: /Best scores|Biscuit/ })
+    await waitFor(() => expect(screen.getByRole('img', { name: /Biscuit/ })).toBeInTheDocument())
+    tap() // scores
+    await waitFor(() => expect(screen.getByRole('img')).toHaveAccessibleName(/Pickleball 2550, rank 3/))
+
+    vi.useFakeTimers()
+    fireEvent.pointerDown(petButton())
+    act(() => vi.advanceTimersByTime(HOLD_MS - 100))
+    fireEvent.pointerUp(petButton())
+    expect(push).not.toHaveBeenCalled()
+    expect(screenView()).toBe('job') // that was a tap
+
+    fireEvent.pointerDown(petButton())
+    act(() => vi.advanceTimersByTime(HOLD_MS + 10))
+    fireEvent.pointerUp(petButton())
+    expect(push).toHaveBeenCalledWith('/post/job-9')
+    expect(screenView()).toBe('job') // a hold doesn't move on
+  })
+
+  it('a hold on best scores opens the leaderboard; on home it opens nothing', async () => {
+    renderSheet()
+    await waitFor(() => expect(screen.getByRole('img')).toHaveAccessibleName(/Biscuit/))
+    vi.useFakeTimers()
+    fireEvent.pointerDown(petButton())
+    act(() => vi.advanceTimersByTime(HOLD_MS + 10))
+    fireEvent.pointerUp(petButton())
+    expect(push).not.toHaveBeenCalled()
+    expect(screenView()).toBe('home')
+
+    tap()
+    fireEvent.pointerDown(petButton())
+    act(() => vi.advanceTimersByTime(HOLD_MS + 10))
+    fireEvent.pointerUp(petButton())
+    expect(push).toHaveBeenCalledWith('/satoshi-pet/leaderboard')
+  })
+
+  it('the keyboard works the same: Enter taps, Space held opens', async () => {
+    renderSheet()
+    await waitFor(() => expect(screen.getByRole('img')).toHaveAccessibleName(/Biscuit/))
+    vi.useFakeTimers()
+    fireEvent.keyDown(petButton(), { key: 'Enter' })
+    fireEvent.keyUp(petButton(), { key: 'Enter' })
+    expect(screenView()).toBe('scores')
+    fireEvent.keyDown(petButton(), { key: ' ' })
+    fireEvent.keyDown(petButton(), { key: ' ', repeat: true })
+    act(() => vi.advanceTimersByTime(HOLD_MS + 10))
+    fireEvent.keyUp(petButton(), { key: ' ' })
+    expect(push).toHaveBeenCalledWith('/satoshi-pet/leaderboard')
+    expect(screenView()).toBe('scores')
+  })
+
+  it('a press that is cancelled (finger slides off) does nothing', () => {
+    renderSheet()
+    fireEvent.pointerDown(petButton())
+    fireEvent.pointerCancel(petButton())
+    expect(screenView()).toBe('home')
+  })
+
+  it('the button has a label that says what a hold does', () => {
+    renderSheet()
+    expect(petButton()).toHaveAccessibleName('Pet button: next screen')
+    tap()
+    expect(petButton()).toHaveAccessibleName(/hold to open the leaderboard/)
+  })
+
+  it('shows no hunger or happiness: only coins and the balance', async () => {
+    renderSheet()
+    await waitFor(() => expect(screen.getByRole('img')).toHaveAccessibleName('Biscuit, 33 coins, 2,400 sats'))
+    expect(screen.queryByText(/hunger|happiness|H:|F:/i)).toBeNull()
+  })
+
+  it('says when the scores and job are empty', async () => {
+    mockFetch({ ...extras, scores: [], job: null })
+    renderSheet()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    tap()
+    await waitFor(() => expect(screen.getByRole('img')).toHaveAccessibleName('Best scores: no scores yet'))
+    tap()
+    expect(screen.getByRole('img')).toHaveAccessibleName('Latest job: no jobs yet')
+  })
+})
+
+describe('pet sheet: the status line', () => {
+  const status = () => screen.getByTestId('pet-status')
+
+  it('online and charging, up to date', async () => {
+    renderSheet()
+    await waitFor(() => expect(status()).toHaveTextContent('Online·82%·Up to date'))
+    expect(within(status()).getByLabelText('charging')).toBeInTheDocument()
+  })
+
+  it('an update waiting', async () => {
+    mockFetch({ ...extras, updateWaiting: true })
+    renderSheet()
+    await waitFor(() => expect(status()).toHaveTextContent('Update waiting'))
+  })
+
+  it('offline: when it was last seen, a low battery in red, the screen dimmed', async () => {
+    renderSheet({ device: device({ last_seen_at: new Date(NOW - 3 * 3600_000).toISOString(), battery_pct: 14, battery_charging: true }) })
+    await waitFor(() => expect(status()).toHaveTextContent('Last seen 3 h ago·14%·Up to date'))
+    expect(within(status()).getByText('14%').className).toMatch(/text-red/)
+    expect(within(status()).queryByLabelText('charging')).toBeNull()
+    expect(screen.getByRole('img').className).toMatch(/opacity/)
+    // The button still flips views offline
+    tap()
+    expect(screenView()).toBe('scores')
+  })
+
+  it('hides what is unknown: battery, and the update when versions are unknown', async () => {
+    mockFetch({ ...extras, updateWaiting: null })
+    renderSheet({ device: device({ battery_pct: null }) })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await waitFor(() => expect(status()).toHaveTextContent(/^Online$/))
+  })
+})
+
+describe('pet sheet: Settings', () => {
+  it('is folded until tapped, and folds again', () => {
+    renderSheet()
+    const toggle = screen.getByRole('button', { name: /Settings/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByLabelText('Pet name')).toBeNull()
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByLabelText('Pet name')).toHaveValue('Biscuit')
+    fireEvent.click(toggle)
+    expect(screen.queryByLabelText('Pet name')).toBeNull()
+  })
+
+  it('shows the pet type, and the grid of nine only after Change', () => {
+    renderSheet()
+    fireEvent.click(screen.getByRole('button', { name: /Settings/ }))
+    expect(screen.queryByRole('group', { name: 'Pet types' })).toBeNull()
+    const change = screen.getByRole('button', { name: /Pet type dog Change/ })
+    fireEvent.click(change)
+    const grid = screen.getByRole('group', { name: 'Pet types' })
+    expect(within(grid).getAllByRole('button')).toHaveLength(9)
+    expect(within(grid).getByRole('button', { name: 'dog' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /Pet type dog Done/ })).toBeInTheDocument()
+
+    fireEvent.click(within(grid).getByRole('button', { name: 'owl' }))
+    expect(screen.getByRole('button', { name: /Pet type owl Done/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Pet type owl Done/ }))
+    expect(screen.queryByRole('group', { name: 'Pet types' })).toBeNull()
+  })
+
+  it('saves a new type and name through the same update call', async () => {
+    const { onSaved } = renderSheet()
+    fireEvent.click(screen.getByRole('button', { name: /Settings/ }))
+    fireEvent.change(screen.getByLabelText('Pet name'), { target: { value: 'Pip' } })
+    fireEvent.click(screen.getByRole('button', { name: /Change/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'fox' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ pet_name: 'Pip', pet_type: 'fox' })))
+    const call = fetchMock.mock.calls.find(([u]) => String(u) === '/api/device/update')!
+    expect(JSON.parse(call[1].body)).toEqual({ deviceId: device().id, petName: 'Pip', petType: 'fox', activeUserId: 'kid' })
+  })
+
+  it('unpair still confirms, then calls the same remove handler', async () => {
+    const { onUnpaired } = renderSheet()
+    fireEvent.click(screen.getByRole('button', { name: /Settings/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unpair pet' }))
+    expect(await screen.findByText('Unpair Biscuit?')).toBeInTheDocument()
+    const confirm = screen.getAllByRole('button', { name: 'Unpair pet' }).at(-1)!
+    fireEvent.click(confirm)
+    await waitFor(() => expect(onUnpaired).toHaveBeenCalled())
+    const call = fetchMock.mock.calls.find(([u]) => String(u) === '/api/device/remove')!
+    expect(JSON.parse(call[1].body)).toEqual({ deviceId: device().id, activeUserId: 'kid' })
+  })
+})
