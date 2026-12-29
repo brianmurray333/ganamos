@@ -9,30 +9,20 @@ import { markDevicesUnpaired } from "@/lib/device-unpairs"
 
 export async function POST(request: NextRequest) {
   try {
-    // Debug: Check cookies before creating client
-    const cookieStore = await cookies()
-    const cookieNames = cookieStore.getAll().map(c => c.name)
-    console.log("[Device Register] Available cookies:", cookieNames)
-    
     const supabase = createRouteHandlerClient({ cookies })
 
-    // Debug: Try to get session first
+    // The user comes from getUser(), which checks the access token with the
+    // auth server; the session cookie alone isn't proof of who is calling.
+    // The writes below use the service role, so this check is what stands
+    // between a caller and someone else's account.
     const {
-      data: { session },
-      error: sessionError,
-    } = await supabase.auth.getSession()
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser()
 
-    console.log("[Device Register] Session:", session ? `Found (user: ${session.user?.id})` : "Not found", "Error:", sessionError?.message || sessionError)
-
-    if (sessionError || !session) {
-      console.error("[Device Register] Authentication failed:", sessionError)
-      return NextResponse.json(
-        { success: false, error: "Unauthorized", debug: { sessionError: sessionError?.message } },
-        { status: 401 }
-      )
+    if (userError || !user) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
     }
-
-    const user = session.user
 
     const body = await request.json()
     const { deviceCode: rawDeviceCode, petName, petType, targetUserId, replace } = body
