@@ -642,11 +642,12 @@ export async function GET(request: NextRequest) {
 
     // Leaderboard standing per game (lib/game-bests.ts has the shape): the
     // pet's best, its rank among pets and the next few pets above it, for
-    // "close to your best" cues during play. One query for all games; left
-    // out if it fails (the pet keeps what it had).
+    // "close to your best" cues during play, and each game's #1 (`top`) for
+    // the pre-game "Beat <name>" screen. One query for all games plus the
+    // top lookup; left out if it fails (the pet keeps what it had).
     let bests: GameBests | undefined
     try {
-      bests = await gameBestsForDevice(supabase, device.id)
+      bests = await gameBestsForDevice(supabase, device.id, undefined, { withTop: true })
     } catch (error) {
       console.warn("[Device Config] Could not load game bests:", error)
     }
