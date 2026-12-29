@@ -21,6 +21,7 @@ vi.mock('@supabase/auth-helpers-nextjs', async () => {
         const mockClient = Object.create(client)
         mockClient.auth = {
           getSession: async () => ({ data: { session: null }, error: null }),
+          getUser: async () => ({ data: { user: null }, error: null }),
         }
         return mockClient
       }
@@ -29,6 +30,10 @@ vi.mock('@supabase/auth-helpers-nextjs', async () => {
       const mockClient = Object.create(client)
       mockClient.auth = {
         ...client.auth,
+        getUser: async () => ({
+          data: { user: { id: authState.userId, email: `test-${authState.userId!.slice(0, 8)}@test.local` } },
+          error: null,
+        }),
         getSession: async () => ({
           data: {
             session: {
@@ -384,10 +389,9 @@ describe('POST /api/device/register', () => {
   })
 
   describe('Connected Account Registration', () => {
-    it('should return 500 when parent tries to register device for child (RLS blocks cross-user device creation)', async () => {
-      // Note: While the route logic allows connected accounts to register for each other,
-      // RLS policies on devices table only allow users to create devices for themselves.
-      // The route would need to use service role client to bypass this.
+    it('lets a parent register a pet for their connected child', async () => {
+      // The route checks the parent link itself (isActiveChildOf), then writes
+      // the device with the service role, owned by the child.
       const { id: parentId } = await seedUser({ name: 'Parent' })
       const { id: childId } = await seedUser({ name: 'Child' })
       await seedConnectedAccount(parentId, childId)
@@ -402,8 +406,11 @@ describe('POST /api/device/register', () => {
       })
       const response = await POST(request)
 
-      // RLS blocks creating device for another user
-      expect(response.status).toBe(500)
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.success).toBe(true)
+      const { data: device } = await getServiceClient().from('devices').select('user_id, pet_name').eq('id', data.deviceId).single()
+      expect(device).toMatchObject({ user_id: childId, pet_name: 'ChildPet' })
     })
 
     it('should return 403 when trying to register for non-connected user', async () => {

@@ -9,30 +9,20 @@ import { markDevicesUnpaired } from "@/lib/device-unpairs"
 
 export async function POST(request: NextRequest) {
   try {
-    // Debug: Check cookies before creating client
-    const cookieStore = await cookies()
-    const cookieNames = cookieStore.getAll().map(c => c.name)
-    console.log("[Device Register] Available cookies:", cookieNames)
-    
     const supabase = createRouteHandlerClient({ cookies })
 
-    // Debug: Try to get session first
+    // The user comes from getUser(), which checks the access token with the
+    // auth server; the session cookie alone isn't proof of who is calling.
+    // The writes below use the service role, so this check is what stands
+    // between a caller and someone else's account.
     const {
-      data: { session },
-      error: sessionError,
-    } = await supabase.auth.getSession()
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser()
 
-    console.log("[Device Register] Session:", session ? `Found (user: ${session.user?.id})` : "Not found", "Error:", sessionError?.message || sessionError)
-
-    if (sessionError || !session) {
-      console.error("[Device Register] Authentication failed:", sessionError)
-      return NextResponse.json(
-        { success: false, error: "Unauthorized", debug: { sessionError: sessionError?.message } },
-        { status: 401 }
-      )
+    if (userError || !user) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
     }
-
-    const user = session.user
 
     const body = await request.json()
     const { deviceCode: rawDeviceCode, petName, petType, targetUserId, replace } = body
@@ -101,7 +91,10 @@ export async function POST(request: NextRequest) {
 
     // If device exists for this user, update it instead of creating new
     if (existingDevice && existingDevice.user_id === deviceOwnerId) {
-      const { error: updateError } = await supabase
+      // Status and check-in time are server-written columns (signed-in
+      // clients may only change a pet's settings), so this uses the service
+      // role. The owner check above is what authorizes it.
+      const { error: updateError } = await createAdminClient()
         .from('devices')
         .update({
           pet_name: petName,
@@ -206,8 +199,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Create new device
-    const { data: newDevice, error: createError } = await supabase
+    // Create new device. Signed-in clients can't insert devices directly; the
+    // checks above (owner, code shown by a pet right now, not someone else's)
+    // are what authorize this service-role insert.
+    const { data: newDevice, error: createError } = await createAdminClient()
       .from('devices')
       .insert({
         user_id: deviceOwnerId,

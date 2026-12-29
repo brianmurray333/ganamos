@@ -66,6 +66,18 @@ describe('POST /api/device/register', () => {
     expect((await register({ deviceCode: 'ABC123' })).status).toBe(401)
   })
 
+  it('trusts only a verified user, not a session cookie the server cannot confirm', async () => {
+    // getSession() would believe a cookie naming this account; getUser()
+    // checks the token with the auth server and finds no valid user.
+    setup({ user: null, seen: ['ABC123'] })
+    db.sessionClient.auth.getSession = vi.fn(async () => ({
+      data: { session: { user: { id: PARENT }, access_token: 'forged' } },
+      error: null,
+    }))
+    expect((await register({ deviceCode: 'ABC123' })).status).toBe(401)
+    expect(db.tables.devices).toHaveLength(0)
+  })
+
   it('refuses a code no pet is showing, with a friendly message', async () => {
     setup()
     const { status, body } = await register({ deviceCode: 'ABC123' })
