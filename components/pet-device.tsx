@@ -137,15 +137,17 @@ export function PetDevice({
         data-testid="pet-device"
         data-button={buttonRight ? "right" : "left"}
         className={cn(
-          "relative flex w-full items-center rounded-[28px] border-[1.5px] border-[#d9d3f0] bg-purple-500/[0.03] py-[15px] dark:border-[#3b3560]",
-          buttonRight ? "pl-[22px] pr-2" : "flex-row-reverse pl-2 pr-[22px]",
+          // A slim case: the screen fills it but for a narrow end for the button
+          "relative flex w-full max-w-[340px] items-center rounded-[20px] border-[1.5px] border-[#d9d3f0] bg-purple-500/[0.03] py-2 dark:border-[#3b3560]",
+          buttonRight ? "pl-2.5" : "flex-row-reverse pr-2.5",
         )}
       >
         <div
           ref={screenRef}
-          className="w-[266px] max-w-[calc(100%-56px)] shrink rounded-md border-[1.5px] border-[#d9d3f0] p-[2px] dark:border-[#3b3560]"
+          className="min-w-0 flex-1 rounded-md border-[1.5px] border-[#d9d3f0] p-[2px] dark:border-[#3b3560]"
         >
-          <div className="overflow-hidden rounded-[3px] bg-black px-[2px] py-[3px]">
+          {/* Black inset inside the bezel, so lit pixels never touch its edge */}
+          <div className="overflow-hidden rounded-[3px] bg-black px-[7px] py-[6px]">
             <canvas
               ref={canvasRef}
               width={OLED_W}
@@ -162,7 +164,7 @@ export function PetDevice({
             />
           </div>
         </div>
-        <div className="flex flex-1 justify-center">
+        <div className="flex w-[52px] shrink-0 justify-center">
           <button
             type="button"
             aria-label={BUTTON_LABEL[view]}
