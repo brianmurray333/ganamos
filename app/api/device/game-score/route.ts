@@ -292,7 +292,7 @@ export async function POST(request: NextRequest) {
     // after this score, so the pet can update its cues right away
     let bests: GameBest | null = null
     try {
-      bests = (await gameBestsForDevice(supabase, deviceId, game))[game] ?? null
+      bests = (await gameBestsForDevice(supabase, deviceId, game, { withTop: true }))[game] ?? null
     } catch (error) {
       console.error("[game-score] Failed to load bests:", error)
     }
