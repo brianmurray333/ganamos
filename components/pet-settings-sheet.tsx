@@ -3,7 +3,8 @@
 /**
  * The pet sheet over the profile: the pet's own screen and button
  * (components/pet-device.tsx), its status, and Settings folded under them:
- * rename the pet, pick its type, or unpair it (confirmed in a second sheet).
+ * rename the pet, pick its type, set "Button on the right" for a right-handed
+ * case (the preview flips with it, as the pet's screen does), or unpair it (confirmed in a second sheet).
  * The profile passes the device it already loaded and gets the result back
  * through the callbacks; the screen's extras (hat, scores, latest job,
  * firmware) come read-only from GET /api/device/sheet.
@@ -14,6 +15,7 @@ import { useRouter } from "next/navigation"
 import { Trash2, Check, Settings, ChevronRight, ChevronDown } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PetIcon as AnyPetIcon } from "@/components/icons/pet-icon"
@@ -36,6 +38,8 @@ export type PetDevice = {
   battery_pct?: number | null
   battery_charging?: boolean | null
   firmware_version?: string | null
+  /** Right-handed case: button on the right, screen flipped 180 degrees */
+  button_right?: boolean | null
 }
 
 function PetIcon({ type, size, color = "white" }: { type: string; size: number; color?: string }) {
@@ -64,6 +68,7 @@ export function PetSettingsSheet({
   const { user, activeUserId } = useAuth()
   const [petName, setPetName] = useState("")
   const [petType, setPetType] = useState<PetType>("cat")
+  const [buttonRight, setButtonRight] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [isUnpairing, setIsUnpairing] = useState(false)
   const [showUnpair, setShowUnpair] = useState(false)
@@ -81,6 +86,7 @@ export function PetSettingsSheet({
     if (open && device) {
       setPetName(device.pet_name || "")
       setPetType(isPetType(device.pet_type) ? device.pet_type : "cat")
+      setButtonRight(device.button_right === true)
     }
   }, [open, device])
 
@@ -125,7 +131,11 @@ export function PetSettingsSheet({
   // undefined while loading (or while they belong to another pet), null if they couldn't load
   const extras = loaded && deviceId && loaded.deviceId === deviceId ? loaded.data : undefined
 
-  const hasChanges = !!device && (petName !== (device.pet_name || "") || petType !== (device.pet_type || "cat"))
+  const hasChanges =
+    !!device &&
+    (petName !== (device.pet_name || "") ||
+      petType !== (device.pet_type || "cat") ||
+      buttonRight !== (device.button_right === true))
 
   const handleSave = async () => {
     if (!device || !petName.trim()) {
@@ -137,12 +147,18 @@ export function PetSettingsSheet({
       const response = await fetch("/api/device/update", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deviceId: device.id, petName: petName.trim(), petType, activeUserId: activeUserId || user?.id }),
+        body: JSON.stringify({
+          deviceId: device.id,
+          petName: petName.trim(),
+          petType,
+          buttonRight,
+          activeUserId: activeUserId || user?.id,
+        }),
       })
       const result = await response.json()
       if (result.success) {
         toast.success("Settings Saved", { description: "Your pet settings have been updated." })
-        onSaved({ ...device, pet_name: petName.trim(), pet_type: petType })
+        onSaved({ ...device, pet_name: petName.trim(), pet_type: petType, button_right: buttonRight })
         // The fresh telemetry predates the save: keep it from showing the old name
         setLoaded((l) =>
           l && l.deviceId === device.id && l.data
@@ -245,6 +261,7 @@ export function PetSettingsSheet({
               <PetDevice
                 data={screen}
                 status={status}
+                buttonRight={buttonRight}
                 onHold={onHold}
                 canHold={(v) => v === "scores" || (v === "job" && !!extras?.job)}
               />
@@ -263,7 +280,7 @@ export function PetSettingsSheet({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-phi-base font-semibold leading-tight">Settings</span>
-                    <span className="block text-phi-sm text-muted-foreground">Name, pet type and&nbsp;unpair</span>
+                    <span className="block text-phi-sm text-muted-foreground">Name, pet type, button and&nbsp;unpair</span>
                   </span>
                   <ChevronRight
                     aria-hidden="true"
@@ -338,6 +355,27 @@ export function PetSettingsSheet({
                           </div>
                         )}
                       </div>
+                    </div>
+
+                    <div className="flex min-h-[52px] items-center gap-phi-3 rounded-[10px] border px-phi-3 py-phi-2">
+                      <span className="min-w-0 flex-1">
+                        <span id="buttonRightLabel" className="block text-phi-base font-semibold leading-tight">
+                          Button on the right
+                        </span>
+                        <span id="buttonRightHelp" className="block text-phi-sm text-muted-foreground">
+                          For right-handed&nbsp;cases
+                        </span>
+                      </span>
+                      <Switch
+                        checked={buttonRight}
+                        onCheckedChange={setButtonRight}
+                        disabled={busy}
+                        aria-labelledby="buttonRightLabel"
+                        aria-describedby="buttonRightHelp"
+                        className={`h-6 w-11 [&>span]:h-5 [&>span]:w-5 ${
+                          buttonRight ? "bg-purple-600 [&>span]:translate-x-5" : "bg-muted-foreground/40"
+                        }`}
+                      />
                     </div>
 
                     {device.pairing_code && /^[A-Z0-9]{6}$/.test(device.pairing_code) && (

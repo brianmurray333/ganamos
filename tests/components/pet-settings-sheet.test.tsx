@@ -256,7 +256,34 @@ describe('pet sheet: Settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ pet_name: 'Pip', pet_type: 'fox' })))
     const call = fetchMock.mock.calls.find(([u]) => String(u) === '/api/device/update')!
-    expect(JSON.parse(call[1].body)).toEqual({ deviceId: device().id, petName: 'Pip', petType: 'fox', activeUserId: 'kid' })
+    expect(JSON.parse(call[1].body)).toEqual({ deviceId: device().id, petName: 'Pip', petType: 'fox', buttonRight: false, activeUserId: 'kid' })
+  })
+
+  it('"Button on the right": off by default, moves the button, saves through the same update call', async () => {
+    const { onSaved } = renderSheet()
+    const device_ = screen.getByTestId('pet-device')
+    expect(device_).toHaveAttribute('data-button', 'left')
+    fireEvent.click(screen.getByRole('button', { name: /Settings/ }))
+    const toggle = screen.getByRole('switch', { name: 'Button on the right' })
+    expect(toggle).toHaveAccessibleDescription(/For right-handed\s+cases/)
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    // The preview moves the button at once (the picture reads the same way up)
+    expect(screen.getByTestId('pet-device')).toHaveAttribute('data-button', 'right')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ button_right: true })))
+    const call = fetchMock.mock.calls.find(([u]) => String(u) === '/api/device/update')!
+    expect(JSON.parse(call[1].body)).toEqual({ deviceId: device().id, petName: 'Biscuit', petType: 'dog', buttonRight: true, activeUserId: 'kid' })
+  })
+
+  it('starts from the saved "Button on the right"', () => {
+    renderSheet({ device: device({ button_right: true }) })
+    expect(screen.getByTestId('pet-device')).toHaveAttribute('data-button', 'right')
+    fireEvent.click(screen.getByRole('button', { name: /Settings/ }))
+    expect(screen.getByRole('switch', { name: 'Button on the right' })).toHaveAttribute('aria-checked', 'true')
   })
 
   it('unpair still confirms, then calls the same remove handler', async () => {
