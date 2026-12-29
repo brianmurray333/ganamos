@@ -101,7 +101,10 @@ export async function POST(request: NextRequest) {
 
     // If device exists for this user, update it instead of creating new
     if (existingDevice && existingDevice.user_id === deviceOwnerId) {
-      const { error: updateError } = await supabase
+      // Status and check-in time are server-written columns (signed-in
+      // clients may only change a pet's settings), so this uses the service
+      // role. The owner check above is what authorizes it.
+      const { error: updateError } = await createAdminClient()
         .from('devices')
         .update({
           pet_name: petName,
@@ -206,8 +209,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Create new device
-    const { data: newDevice, error: createError } = await supabase
+    // Create new device. Signed-in clients can't insert devices directly; the
+    // checks above (owner, code shown by a pet right now, not someone else's)
+    // are what authorize this service-role insert.
+    const { data: newDevice, error: createError } = await createAdminClient()
       .from('devices')
       .insert({
         user_id: deviceOwnerId,
