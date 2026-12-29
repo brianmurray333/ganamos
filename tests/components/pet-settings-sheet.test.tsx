@@ -531,6 +531,45 @@ describe('pet sheet: settings save themselves', () => {
     expect(toast.error).toHaveBeenCalled()
   })
 
+  it('reopening the same pet while a save is out keeps the change (no second save of the old settings)', async () => {
+    const answers = manualUpdates()
+    const onSaved = vi.fn()
+    const props = { onOpenChange: vi.fn(), onSaved, onUnpaired: vi.fn(), balance: 0, btcPrice: null }
+    const stale = device() // the page's device, from before the save
+    const { rerender } = render(<PetSettingsSheet {...props} open device={stale} />)
+    openSettings()
+    fireEvent.click(toggle())
+    await waitFor(() => expect(answers).toHaveLength(1))
+    rerender(<PetSettingsSheet {...props} open={false} device={stale} />)
+    rerender(<PetSettingsSheet {...props} open device={stale} />)
+    openSettings()
+    expect(toggle()).toHaveAttribute('aria-checked', 'true')
+    await act(async () => answers[0]({ success: true }))
+    await act(async () => {})
+    expect(updateBodies()).toEqual([{ deviceId: DEVICE_A, petName: 'Biscuit', petType: 'dog', buttonRight: true, activeUserId: 'kid' }])
+    expect(toggle()).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('pet-device')).toHaveAttribute('data-button', 'right')
+  })
+
+  it("another pet's edits go out once the previous pet's pending save answers", async () => {
+    const DEVICE_B = '00000000-0000-4000-8000-00000000000b'
+    const answers = manualUpdates()
+    const props = { open: true, onOpenChange: vi.fn(), onSaved: vi.fn(), onUnpaired: vi.fn(), balance: 0, btcPrice: null }
+    const { rerender } = render(<PetSettingsSheet {...props} device={device()} />)
+    openSettings()
+    fireEvent.click(toggle()) // A's save, left pending
+    await waitFor(() => expect(answers).toHaveLength(1))
+    rerender(<PetSettingsSheet {...props} device={device({ id: DEVICE_B, pet_name: 'Pip', pet_type: 'owl' })} />)
+    fireEvent.click(toggle()) // B's change waits for A's answer
+    expect(answers).toHaveLength(1)
+    await act(async () => answers[0]({ success: true }))
+    await waitFor(() => expect(answers).toHaveLength(2))
+    expect(updateBodies()[1]).toEqual({ deviceId: DEVICE_B, petName: 'Pip', petType: 'owl', buttonRight: true, activeUserId: 'kid' })
+    await act(async () => answers[1]({ success: true }))
+    expect(props.onSaved).toHaveBeenLastCalledWith(expect.objectContaining({ id: DEVICE_B, button_right: true }))
+    expect(screen.getByRole('status')).toHaveTextContent('Saved')
+  })
+
   it('"Saved" fades after a moment', async () => {
     renderSheet()
     openSettings()

@@ -115,6 +115,8 @@ export function PetSettingsSheet({
   const desiredRef = useRef<PetSettings>(confirmedRef.current)
   const failedRef = useRef<PetSettings | null>(null)
   const inFlightRef = useRef(false)
+  // The pet the refs above are about
+  const settingsForRef = useRef<string | null>(null)
   const saveSeq = useRef(0)
   const deviceRef = useRef(device)
   deviceRef.current = device
@@ -128,11 +130,23 @@ export function PetSettingsSheet({
 
   // Start from the saved values each time the sheet opens (or shows another
   // pet), not each time the page hands back the device after a save: that
-  // would wipe a name being typed.
+  // would wipe a name being typed. Reopened on the same pet while a save is
+  // still out or queued, the page's device may predate it: keep what was
+  // asked for (resetting it would send the old settings as a newer change).
   const resetKey = open && device ? device.id : null
   useEffect(() => {
     const d = deviceRef.current
     if (!resetKey || !d) return
+    const pending = inFlightRef.current || !sameSettings(desiredRef.current, confirmedRef.current)
+    if (settingsForRef.current === d.id && pending) {
+      const want = desiredRef.current
+      setPetName(want.name)
+      setPetType(want.type)
+      setButtonRight(want.buttonRight)
+      setNameError(null)
+      return
+    }
+    settingsForRef.current = d.id
     const s = settingsOf(d)
     confirmedRef.current = s
     desiredRef.current = s
@@ -210,6 +224,7 @@ export function PetSettingsSheet({
     const d = deviceRef.current
     if (inFlightRef.current || !d) return
     inFlightRef.current = true
+    let stale = false
     try {
       while (!sameSettings(desiredRef.current, confirmedRef.current)) {
         const seq = ++saveSeq.current
@@ -236,7 +251,10 @@ export function PetSettingsSheet({
           console.error("Error saving settings:", e)
         }
         // Another pet on show now: this answer is not about it
-        if (deviceRef.current?.id !== d.id) return
+        if (deviceRef.current?.id !== d.id) {
+          stale = true
+          return
+        }
         if (ok) {
           confirmedRef.current = want
           failedRef.current = null
@@ -263,6 +281,8 @@ export function PetSettingsSheet({
       }
     } finally {
       inFlightRef.current = false
+      // Edits to the pet now on show waited for that answer: send them
+      if (stale) void flush()
     }
   }
 
