@@ -5,6 +5,12 @@
  * (components/pet-device.tsx), its status, and Settings folded under them:
  * rename the pet, pick its type, set "Button on the right" for a right-handed
  * case (the preview flips with it, as the pet's screen does), or unpair it (confirmed in a second sheet).
+ * Settings save themselves, as in iOS Settings: the switch and the pet type at
+ * once (shown at once, put back if the save fails), the name when the field
+ * is left (blur, Enter, or closing the sheet). Saves go one at a time, each
+ * with the full current settings, so an older answer never undoes a newer
+ * change. A small status by the Settings header says Saving, Saved, or
+ * Couldn't save with a retry.
  * The profile passes the device it already loaded and gets the result back
  * through the callbacks; the screen's extras (hat, scores, latest job,
  * firmware) come read-only from GET /api/device/sheet.
@@ -12,7 +18,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Trash2, Check, Settings, ChevronRight, ChevronDown } from "lucide-react"
+import { Trash2, Check, Settings, ChevronRight, ChevronDown, AlertCircle } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
@@ -42,6 +48,23 @@ export type PetDevice = {
   button_right?: boolean | null
 }
 
+/** What the update call saves */
+type PetSettings = { name: string; type: PetType; buttonRight: boolean }
+
+const settingsOf = (d: PetDevice): PetSettings => ({
+  name: d.pet_name || "",
+  type: isPetType(d.pet_type) ? d.pet_type : "cat",
+  buttonRight: d.button_right === true,
+})
+
+const sameSettings = (a: PetSettings, b: PetSettings) =>
+  a.name === b.name && a.type === b.type && a.buttonRight === b.buttonRight
+
+/** How long "Saved" shows before it fades */
+export const SAVED_MS = 1500
+
+type SaveState = "idle" | "saving" | "saved" | "error"
+
 function PetIcon({ type, size, color = "white" }: { type: string; size: number; color?: string }) {
   return <AnyPetIcon type={type} size={size} color={color} strokeWidth={1.5} />
 }
@@ -69,7 +92,11 @@ export function PetSettingsSheet({
   const [petName, setPetName] = useState("")
   const [petType, setPetType] = useState<PetType>("cat")
   const [buttonRight, setButtonRight] = useState(false)
-  const [isSaving, setIsSaving] = useState(false)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [saveState, setSaveState] = useState<SaveState>("idle")
+  // "Saved" shows for SAVED_MS, then fades (the text stays while it fades)
+  const [savedShown, setSavedShown] = useState(false)
+  const [savedTick, setSavedTick] = useState(0)
   const [isUnpairing, setIsUnpairing] = useState(false)
   const [showUnpair, setShowUnpair] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -81,14 +108,48 @@ export function PetSettingsSheet({
   // The clock "online" is judged against, ticking while the sheet is open
   const [now, setNow] = useState(() => Date.now())
 
-  // Start from the saved values each time the sheet opens
+  // Saving. confirmed: what the server last took; desired: the latest
+  // settings asked for (the field's text counts once it's left). One save is
+  // out at a time; when it answers, a newer wish goes out next, whole.
+  const confirmedRef = useRef<PetSettings>({ name: "", type: "cat", buttonRight: false })
+  const desiredRef = useRef<PetSettings>(confirmedRef.current)
+  const failedRef = useRef<PetSettings | null>(null)
+  const inFlightRef = useRef(false)
+  const saveSeq = useRef(0)
+  const deviceRef = useRef(device)
+  deviceRef.current = device
+  const openRef = useRef(open)
+  openRef.current = open
+  const onSavedRef = useRef(onSaved)
+  onSavedRef.current = onSaved
+  const ownerId = activeUserId || user?.id
+  const ownerRef = useRef(ownerId)
+  ownerRef.current = ownerId
+
+  // Start from the saved values each time the sheet opens (or shows another
+  // pet), not each time the page hands back the device after a save: that
+  // would wipe a name being typed.
+  const resetKey = open && device ? device.id : null
   useEffect(() => {
-    if (open && device) {
-      setPetName(device.pet_name || "")
-      setPetType(isPetType(device.pet_type) ? device.pet_type : "cat")
-      setButtonRight(device.button_right === true)
-    }
-  }, [open, device])
+    const d = deviceRef.current
+    if (!resetKey || !d) return
+    const s = settingsOf(d)
+    confirmedRef.current = s
+    desiredRef.current = s
+    failedRef.current = null
+    setPetName(s.name)
+    setPetType(s.type)
+    setButtonRight(s.buttonRight)
+    setNameError(null)
+    setSaveState("idle")
+    setSavedShown(false)
+  }, [resetKey])
+
+  useEffect(() => {
+    if (!savedTick) return
+    const t = setTimeout(() => setSavedShown(false), SAVED_MS)
+    return () => clearTimeout(t)
+  }, [savedTick])
 
   // Settings start folded each time the sheet opens
   useEffect(() => {
@@ -131,49 +192,108 @@ export function PetSettingsSheet({
   // undefined while loading (or while they belong to another pet), null if they couldn't load
   const extras = loaded && deviceId && loaded.deviceId === deviceId ? loaded.data : undefined
 
-  const hasChanges =
-    !!device &&
-    (petName !== (device.pet_name || "") ||
-      petType !== (device.pet_type || "cat") ||
-      buttonRight !== (device.button_right === true))
+  /** The server took these: hand them to the page, and keep the fresh
+   *  telemetry (which predates the save) from showing the old name or type */
+  const applySaved = (deviceId: string, saved: PetSettings) => {
+    const d = deviceRef.current
+    if (!d || d.id !== deviceId) return
+    onSavedRef.current({ ...d, pet_name: saved.name, pet_type: saved.type, button_right: saved.buttonRight })
+    setLoaded((l) =>
+      l && l.deviceId === deviceId && l.data
+        ? { ...l, data: { ...l.data, telemetry: { ...l.data.telemetry, pet_name: saved.name, pet_type: saved.type } } }
+        : l,
+    )
+  }
 
-  const handleSave = async () => {
-    if (!device || !petName.trim()) {
-      toast.error("Invalid Name", { description: "Please enter a pet name." })
+  /** Send the latest settings until the server has them, one save at a time */
+  const flush = async () => {
+    const d = deviceRef.current
+    if (inFlightRef.current || !d) return
+    inFlightRef.current = true
+    try {
+      while (!sameSettings(desiredRef.current, confirmedRef.current)) {
+        const seq = ++saveSeq.current
+        const want = desiredRef.current
+        setSaveState("saving")
+        let ok = false
+        let error: string | undefined
+        try {
+          const response = await fetch("/api/device/update", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              deviceId: d.id,
+              petName: want.name,
+              petType: want.type,
+              buttonRight: want.buttonRight,
+              activeUserId: ownerRef.current,
+            }),
+          })
+          const result = await response.json()
+          ok = !!result?.success
+          error = result?.error
+        } catch (e) {
+          console.error("Error saving settings:", e)
+        }
+        // Another pet on show now: this answer is not about it
+        if (deviceRef.current?.id !== d.id) return
+        if (ok) {
+          confirmedRef.current = want
+          failedRef.current = null
+          applySaved(d.id, want)
+        }
+        // Only the newest request's answer sets the status
+        if (seq !== saveSeq.current) continue
+        if (!sameSettings(desiredRef.current, want)) continue // a newer change goes out next, whole
+        if (ok) {
+          setSaveState("saved")
+          setSavedShown(true)
+          setSavedTick((t) => t + 1)
+        } else {
+          // Put back what the server still has; the retry asks again
+          const back = confirmedRef.current
+          failedRef.current = want
+          desiredRef.current = back
+          setPetType(back.type)
+          setButtonRight(back.buttonRight)
+          setSaveState("error")
+          if (!openRef.current) toast.error("Couldn't save pet settings", { description: error || "Please try again." })
+          break
+        }
+      }
+    } finally {
+      inFlightRef.current = false
+    }
+  }
+
+  const save = (change: Partial<PetSettings>) => {
+    desiredRef.current = { ...desiredRef.current, ...change }
+    void flush()
+  }
+
+  const retry = () => {
+    const f = failedRef.current
+    if (!f) return
+    setPetType(f.type)
+    setButtonRight(f.buttonRight)
+    save(f)
+  }
+
+  /** The name field was left: save its text if it's new and valid */
+  const commitName = () => {
+    const name = petName.trim()
+    if (!name) {
+      setNameError("Please enter a pet name.")
       return
     }
-    setIsSaving(true)
-    try {
-      const response = await fetch("/api/device/update", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          deviceId: device.id,
-          petName: petName.trim(),
-          petType,
-          buttonRight,
-          activeUserId: activeUserId || user?.id,
-        }),
-      })
-      const result = await response.json()
-      if (result.success) {
-        toast.success("Settings Saved", { description: "Your pet settings have been updated." })
-        onSaved({ ...device, pet_name: petName.trim(), pet_type: petType, button_right: buttonRight })
-        // The fresh telemetry predates the save: keep it from showing the old name
-        setLoaded((l) =>
-          l && l.deviceId === device.id && l.data
-            ? { ...l, data: { ...l.data, telemetry: { ...l.data.telemetry, pet_name: petName.trim(), pet_type: petType } } }
-            : l,
-        )
-      } else {
-        toast.error("Save Failed", { description: result.error || "Failed to update settings." })
-      }
-    } catch (error) {
-      console.error("Error saving settings:", error)
-      toast.error("Error", { description: "Failed to save settings. Please try again." })
-    } finally {
-      setIsSaving(false)
-    }
+    setNameError(null)
+    if (name !== petName) setPetName(name)
+    if (name !== desiredRef.current.name) save({ name })
+  }
+
+  const close = () => {
+    commitName()
+    onOpenChange(false)
   }
 
   const handleUnpair = async () => {
@@ -202,7 +322,8 @@ export function PetSettingsSheet({
     }
   }
 
-  const busy = isSaving || isUnpairing
+  // Saves carry on in the background; only an unpair holds the sheet
+  const busy = isUnpairing
   // The pet as last loaded by the page, updated by the fresh telemetry
   const live: Partial<PetDevice> = useMemo(() => {
     const t = extras?.telemetry
@@ -234,15 +355,15 @@ export function PetSettingsSheet({
   const onHold = (view: PetScreenView) => {
     const href = view === "scores" ? "/satoshi-pet/leaderboard" : view === "job" && extras?.job ? `/post/${extras.job.id}` : null
     if (!href) return
-    onOpenChange(false)
+    close()
     router.push(href)
   }
 
   return (
     <>
-      <BottomSheet open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
+      <BottomSheet open={open} onOpenChange={(o) => !busy && (o ? onOpenChange(true) : close())}>
         <BottomSheetContent
-          onDismiss={() => onOpenChange(false)}
+          onDismiss={close}
           dismissible={!busy}
           onOpenAutoFocus={(e) => {
             // Don't pop the keyboard by focusing the name field
@@ -279,7 +400,24 @@ export function PetSettingsSheet({
                     <Settings className="h-[18px] w-[18px]" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-phi-base font-semibold leading-tight">Settings</span>
+                    <span className="flex items-baseline gap-phi-2">
+                      <span className="text-phi-base font-semibold leading-tight">Settings</span>
+                      {/* Seen here; read out by the status region below */}
+                      <span
+                        aria-hidden="true"
+                        data-testid="save-indicator"
+                        data-state={saveState}
+                        className={`text-phi-sm motion-safe:transition-opacity motion-safe:duration-500 ${
+                          saveState === "error"
+                            ? "font-medium text-red-600 dark:text-red-400"
+                            : "text-muted-foreground"
+                        } ${saveState === "saved" && !savedShown ? "opacity-0" : "opacity-100"}`}
+                      >
+                        {saveState === "saving" ? "Saving…" : saveState === "saved" ? (
+                          <span className="inline-flex items-center gap-1">Saved<Check className="h-3.5 w-3.5" /></span>
+                        ) : saveState === "error" ? "Not saved" : null}
+                      </span>
+                    </span>
                     <span className="block text-phi-sm text-muted-foreground">Name, pet type, button and&nbsp;unpair</span>
                   </span>
                   <ChevronRight
@@ -288,6 +426,26 @@ export function PetSettingsSheet({
                   />
                 </button>
 
+                <span role="status" className="sr-only">
+                  {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : ""}
+                </span>
+                {saveState === "error" && (
+                  <div
+                    role="alert"
+                    className="mx-phi-3 mb-phi-2 flex items-center gap-phi-2 rounded-[10px] bg-red-500/10 py-1 pl-phi-3 pr-1 text-phi-sm text-red-700 dark:text-red-300"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="flex-1">Couldn&rsquo;t save.</span>
+                    <button
+                      type="button"
+                      onClick={retry}
+                      className="h-9 rounded-md px-phi-3 font-semibold hover:bg-red-500/10"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+
                 {settingsOpen && (
                   <div id="pet-settings-body" className="flex flex-col gap-phi-4 px-phi-3 pb-phi-3 pt-phi-1">
                     <div className="space-y-phi-2">
@@ -295,11 +453,30 @@ export function PetSettingsSheet({
                       <Input
                         id="petName"
                         value={petName}
-                        onChange={(e) => setPetName(e.target.value)}
+                        onChange={(e) => {
+                          setPetName(e.target.value)
+                          if (nameError) setNameError(null)
+                        }}
+                        onBlur={commitName}
+                        onKeyDown={(e) => {
+                          if (e.key !== "Enter") return
+                          e.preventDefault()
+                          commitName()
+                          e.currentTarget.blur()
+                        }}
+                        enterKeyHint="done"
+                        autoComplete="off"
+                        aria-invalid={nameError ? true : undefined}
+                        aria-describedby={nameError ? "petNameError" : undefined}
                         placeholder="Enter your pet's name..."
-                        className="h-12 text-base"
+                        className={`h-12 text-base ${nameError ? "border-red-500 focus-visible:ring-red-500" : ""}`}
                         maxLength={30}
                       />
+                      {nameError && (
+                        <p id="petNameError" className="text-phi-sm text-red-600 dark:text-red-400">
+                          {nameError}
+                        </p>
+                      )}
                     </div>
 
                     <div className="space-y-phi-2">
@@ -334,7 +511,11 @@ export function PetSettingsSheet({
                               <button
                                 key={type}
                                 type="button"
-                                onClick={() => setPetType(type)}
+                                onClick={() => {
+                                  if (type === petType) return
+                                  setPetType(type)
+                                  save({ type })
+                                }}
                                 aria-label={type}
                                 aria-pressed={petType === type}
                                 className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-[10px] border-2 py-1.5 text-[11px] capitalize transition-colors ${
@@ -368,7 +549,10 @@ export function PetSettingsSheet({
                       </span>
                       <Switch
                         checked={buttonRight}
-                        onCheckedChange={setButtonRight}
+                        onCheckedChange={(v) => {
+                          setButtonRight(v)
+                          save({ buttonRight: v })
+                        }}
                         disabled={busy}
                         aria-labelledby="buttonRightLabel"
                         aria-describedby="buttonRightHelp"
@@ -382,11 +566,6 @@ export function PetSettingsSheet({
                       <p className="text-phi-sm text-muted-foreground">Pairing code {device.pairing_code}</p>
                     )}
 
-                    {hasChanges && (
-                      <Button size="xl" onClick={handleSave} disabled={busy || !petName.trim()} className="w-full">
-                        {isSaving ? "Saving..." : "Save"}
-                      </Button>
-                    )}
                     <button
                       type="button"
                       onClick={() => setShowUnpair(true)}
