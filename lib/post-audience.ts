@@ -1,5 +1,5 @@
 /**
- * Who a new job is for, as the "Post to" picker holds it, and how it maps to
+ * Who a new job is for, as the "Who can see this?" picker holds it, and how it maps to
  * the create request and the saved draft. Pure helpers (no I/O).
  *
  * The database decides who may see and take the job (posts RLS,
@@ -65,4 +65,40 @@ export function familyForPicker(
 /** Escape LIKE wildcards in a username search */
 export function likePattern(query: string): string {
   return `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+}
+
+type MemberRow = {
+  group_id: string
+  user_id: string
+  profile?: { id?: string; name?: string | null; username?: string | null; avatar_url?: string | null } | null
+}
+
+/** Approved members per group, from group_members rows (already filtered to approved) */
+export function groupMemberCounts(rows: MemberRow[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  const seen = new Set<string>()
+  for (const r of rows) {
+    const key = `${r.group_id}:${r.user_id}`
+    if (!r?.group_id || seen.has(key)) continue
+    seen.add(key)
+    counts.set(r.group_id, (counts.get(r.group_id) ?? 0) + 1)
+  }
+  return counts
+}
+
+/** The family group's members as avatars for the picker's Family card */
+export function familyGroupPeople(rows: MemberRow[], familyGroupId: string): AudiencePerson[] {
+  const seen = new Set<string>()
+  const out: AudiencePerson[] = []
+  for (const r of rows) {
+    if (r.group_id !== familyGroupId || !r.user_id || seen.has(r.user_id)) continue
+    seen.add(r.user_id)
+    out.push({
+      id: r.user_id,
+      name: r.profile?.name ?? null,
+      username: r.profile?.username ?? null,
+      avatar_url: r.profile?.avatar_url ?? null,
+    })
+  }
+  return out
 }

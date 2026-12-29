@@ -1,8 +1,12 @@
 /**
  * @vitest-environment jsdom
  *
- * "Post to" picker: pills for people, one exclusive group pill, Backspace
- * removal, the 10-person cap, and stale username results being dropped.
+ * "Who can see this?" picker: one row on the form (only the choice, no
+ * counts) that opens a sheet with Public, the family group once, the other
+ * groups, and people with checkboxes. Public/Family/group pick and close;
+ * people keep the sheet open with "Done (N)"; switching between a group and
+ * people clears the other with a note; the search isn't auto-focused and an
+ * older username answer is dropped.
  */
 import React, { useState } from 'react'
 import { it, expect, vi } from 'vitest'
@@ -10,25 +14,37 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import {
   PostAudiencePicker,
   pillLabels,
+  audienceLabel,
+  splitGroups,
   MAX_PEOPLE,
+  type AudienceGroup,
   type AudiencePerson,
   type PostAudience,
 } from '@/components/post-audience-picker'
+import { audienceRequest } from '@/lib/post-audience'
 
 const family: AudiencePerson[] = [
-  { id: 'k1', name: 'Mia Smith', username: 'mia', role: 'kid' },
-  { id: 'k2', name: 'Leo Smith', username: 'leo', role: 'kid' },
-  { id: 'p2', name: 'Dana Smith', username: 'dana', role: 'parent' },
+  { id: 'k1', name: 'Kit Rivera', username: 'kit_r', role: 'kid' },
+  { id: 'k2', name: 'Pip Rivera', username: 'pip_r', role: 'kid' },
+  { id: 'p2', name: 'Sam Rivera', username: 'sam_r', role: 'parent' },
 ]
-const groups = [
-  { id: 'g1', name: 'Smith Family' },
-  { id: 'g2', name: 'Soccer Team' },
+const groups: AudienceGroup[] = [
+  { id: 'fam', name: 'Rivera family', kind: 'family', memberCount: 4 },
+  { id: 'g1', name: 'Soccer team', kind: 'group', memberCount: 14 },
+  { id: 'g2', name: 'Neighbors', kind: 'group', memberCount: 9 },
+]
+const familyGroupMembers: AudiencePerson[] = [
+  { id: 'me', name: 'Alex Rivera' },
+  { id: 'p2', name: 'Sam Rivera' },
+  { id: 'k1', name: 'Kit Rivera' },
+  { id: 'k2', name: 'Pip Rivera' },
 ]
 
 function Harness(props: {
   initial?: PostAudience
   searchUsers?: (q: string) => Promise<AudiencePerson[]>
   familyMembers?: AudiencePerson[]
+  groups?: AudienceGroup[]
   onValue?: (v: PostAudience) => void
   onCreateGroup?: () => void
 }) {
@@ -41,7 +57,8 @@ function Harness(props: {
         props.onValue?.(v)
       }}
       familyMembers={props.familyMembers ?? family}
-      groups={groups}
+      groups={props.groups ?? groups}
+      familyGroupMembers={familyGroupMembers}
       searchUsers={props.searchUsers ?? (async () => [])}
       excludeUserId="me"
       onCreateGroup={props.onCreateGroup}
@@ -49,142 +66,202 @@ function Harness(props: {
   )
 }
 
-const input = () => screen.getByRole('combobox', { name: 'Post to' }) as HTMLInputElement
-const list = () => screen.getByRole('listbox')
-const option = (name: RegExp | string) => within(list()).getByRole('option', { name: new RegExp(name) })
+const row = () => screen.getByTestId('audience-row')
+const rowValue = () => screen.getByTestId('audience-value').textContent
+const sheet = () => screen.getByRole('dialog')
+const openSheet = () => {
+  fireEvent.click(row())
+  return sheet()
+}
+const radio = (name: RegExp | string) => within(sheet()).getByRole('radio', { name: new RegExp(name) })
+const box = (name: RegExp | string) => within(sheet()).getByRole('checkbox', { name: new RegExp(name) })
+const section = (name: string) => within(sheet()).getByRole('region', { name })
 
-it('empty is Public; focusing lists family (co-parent first) then groups', () => {
+it('the row says Public with a globe, and has no text field', () => {
   render(<Harness />)
-  expect(input().placeholder).toBe('Public · anyone can see this job')
-  fireEvent.focus(input())
-  const names = within(list()).getAllByRole('option').map((o) => o.textContent)
-  expect(names[0]).toContain('Dana Smith')
-  expect(names.slice(1, 3).join()).toMatch(/Mia Smith.*Leo Smith/)
-  expect(names[3]).toContain('Smith Family')
-  expect(names[3]).toContain('Group members only')
+  expect(rowValue()).toBe('Public')
+  expect(row().querySelector('[data-icon="public"]')).toBeTruthy()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(document.body.textContent).not.toMatch(/Everyone/)
 })
 
-it('adds people as pills, hides groups, and removes a pill with ×', () => {
+it('the sheet has a centred title and the standard sheet X', () => {
   render(<Harness />)
-  fireEvent.focus(input())
-  fireEvent.click(option('Mia Smith'))
-  fireEvent.click(option('Leo Smith'))
-  expect(screen.getByRole('button', { name: 'Remove Mia' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Remove Leo' })).toBeTruthy()
-  // Picked people leave the list; groups are hidden while people are picked
-  expect(within(list()).queryByText('Mia Smith')).toBeNull()
-  expect(within(list()).queryByText('Soccer Team')).toBeNull()
-  // No "Visible to…" line
-  expect(document.body.textContent).not.toMatch(/Visible to/)
-  fireEvent.click(screen.getByRole('button', { name: 'Remove Mia' }))
-  expect(screen.queryByRole('button', { name: 'Remove Mia' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Remove Leo' }))
-  expect(input().placeholder).toBe('Public · anyone can see this job')
+  openSheet()
+  const title = within(sheet()).getByRole('heading', { name: 'Who can see this job?' })
+  expect(title.className).toContain('text-center')
+  expect(within(sheet()).getByRole('button', { name: 'Close' })).toBeTruthy()
+  fireEvent.click(within(sheet()).getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('Backspace on an empty input removes the last pill, not while typing', () => {
+it('the family group shows once, in the Family card, and never under Groups', () => {
+  render(<Harness />)
+  openSheet()
+  expect(within(sheet()).getAllByText('Rivera family')).toHaveLength(1)
+  const card = within(sheet()).getByTestId('family-card')
+  expect(card.textContent).toContain('Rivera family')
+  expect(card.closest('button')!.querySelector('[data-icon="family"]')).toBeTruthy()
+  expect(within(section('Groups')).queryByText('Rivera family')).toBeNull()
+})
+
+it('kind=group groups are listed under Groups, with a count inside the sheet', () => {
+  render(<Harness />)
+  openSheet()
+  const g = section('Groups')
+  expect(within(g).getByText('Soccer team')).toBeTruthy()
+  expect(within(g).getByText('14 people')).toBeTruthy()
+  expect(within(g).getByText('Neighbors')).toBeTruthy()
+})
+
+it('no family group, no Family card; two family groups still show one', () => {
+  const { unmount } = render(<Harness groups={groups.filter((g) => g.kind !== 'family')} />)
+  openSheet()
+  expect(within(sheet()).queryByTestId('family-card')).toBeNull()
+  unmount()
+  const two = [...groups, { id: 'fam2', name: 'Other family', kind: 'family' as const }]
+  expect(splitGroups(two).family?.id).toBe('fam')
+  expect(splitGroups(two).others.map((g) => g.id)).toEqual(['g1', 'g2'])
+})
+
+it('tapping Family or a group picks it and closes; the row shows only the name', () => {
   const onValue = vi.fn()
   render(<Harness onValue={onValue} />)
-  fireEvent.focus(input())
-  fireEvent.click(option('Mia Smith'))
-  fireEvent.click(option('Leo Smith'))
-  fireEvent.change(input(), { target: { value: 'x' } })
-  fireEvent.keyDown(input(), { key: 'Backspace' })
-  expect(screen.getByRole('button', { name: 'Remove Leo' })).toBeTruthy()
-  fireEvent.change(input(), { target: { value: '' } })
-  fireEvent.keyDown(input(), { key: 'Backspace' })
-  expect(screen.queryByRole('button', { name: 'Remove Leo' })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Remove Mia' })).toBeTruthy()
-  fireEvent.keyDown(input(), { key: 'Backspace' })
-  expect(onValue).toHaveBeenLastCalledWith({ kind: 'public' })
+  openSheet()
+  fireEvent.click(radio('Rivera family'))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(rowValue()).toBe('Rivera family')
+  expect(row().querySelector('[data-icon="family"]')).toBeTruthy()
+  expect(row().textContent).not.toMatch(/\d|people|person/)
+  // Family is an ordinary group in the request
+  expect(audienceRequest(onValue.mock.lastCall![0])).toEqual({ groupId: 'fam', assignees: [] })
+
+  openSheet()
+  fireEvent.click(radio('Soccer team'))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(rowValue()).toBe('Soccer team')
+  expect(row().querySelector('[data-icon="group"]')).toBeTruthy()
+  expect(row().textContent).not.toMatch(/14|people/)
+
+  openSheet()
+  expect(radio('Soccer team').getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(radio('^Public'))
+  expect(rowValue()).toBe('Public')
 })
 
-it('a group is the only pill: people are disabled with a hint, another group replaces it', () => {
+it('ticking people keeps the sheet open with Done (N); the row shows only names', () => {
+  render(<Harness />)
+  openSheet()
+  fireEvent.click(box('Kit Rivera'))
+  fireEvent.click(box('Pip Rivera'))
+  expect(screen.getByRole('dialog')).toBeTruthy()
+  expect(box('Kit Rivera').getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(within(sheet()).getByRole('button', { name: 'Done (2)' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(rowValue()).toBe('Kit, Pip')
+  expect(row().textContent).not.toMatch(/2 people|people/)
+})
+
+it('people -> group clears the people and shows a note; group -> people clears the group', () => {
   const onValue = vi.fn()
   render(<Harness onValue={onValue} />)
-  fireEvent.focus(input())
-  fireEvent.click(option('Smith Family'))
-  expect(screen.getByRole('button', { name: 'Remove Smith Family' })).toBeTruthy()
-  expect(within(list()).getByText('Remove the group to pick people.')).toBeTruthy()
-  const mia = option('Mia Smith')
-  expect(mia.getAttribute('aria-disabled')).toBe('true')
-  fireEvent.click(mia)
-  expect(onValue).toHaveBeenCalledTimes(1)
-  fireEvent.click(option('Soccer Team'))
-  expect(onValue).toHaveBeenLastCalledWith({ kind: 'group', group: groups[1] })
-  expect(screen.queryByRole('button', { name: 'Remove Smith Family' })).toBeNull()
-  fireEvent.keyDown(input(), { key: 'Backspace' })
-  expect(onValue).toHaveBeenLastCalledWith({ kind: 'public' })
+  openSheet()
+  fireEvent.click(box('Kit Rivera'))
+  fireEvent.click(radio('Soccer team'))
+  expect(onValue).toHaveBeenLastCalledWith({ kind: 'group', group: { id: 'g1', name: 'Soccer team', kind: 'group' } })
+  // Stays open so the note is seen; nothing is disabled
+  expect(within(sheet()).getByTestId('audience-note').textContent).toMatch(/^Kit removed/)
+  expect(box('Kit Rivera').getAttribute('aria-checked')).toBe('false')
+  expect(within(sheet()).queryAllByRole('checkbox', { hidden: false }).every((b) => !b.hasAttribute('disabled'))).toBe(true)
+  fireEvent.click(within(sheet()).getByRole('button', { name: 'Done' }))
+  expect(rowValue()).toBe('Soccer team')
+
+  openSheet()
+  fireEvent.click(box('Pip Rivera'))
+  expect(onValue).toHaveBeenLastCalledWith({ kind: 'people', people: [family[1]] })
+  expect(within(sheet()).getByTestId('audience-note').textContent).toMatch(/^Soccer team removed/)
+  expect(radio('Soccer team').getAttribute('aria-checked')).toBe('false')
+  expect(within(sheet()).getByRole('button', { name: 'Done (1)' })).toBeTruthy()
 })
 
-it(`caps at ${MAX_PEOPLE} people: the input is disabled with a hint`, () => {
+it('the search field is not focused when the sheet opens', () => {
+  render(<Harness />)
+  openSheet()
+  const search = within(sheet()).getByRole('searchbox', { name: 'Search by username' })
+  expect(document.activeElement).not.toBe(search)
+  expect(search.hasAttribute('autofocus')).toBe(false)
+})
+
+it('lists co-parents before kids and never the poster', () => {
+  render(<Harness familyMembers={[...family, { id: 'me', name: 'Alex Rivera', role: 'parent' }]} />)
+  openSheet()
+  const names = within(section('People'))
+    .getAllByRole('checkbox')
+    .map((b) => b.textContent)
+  expect(names[0]).toContain('Sam Rivera')
+  expect(names.slice(1).join()).toMatch(/Kit Rivera.*Pip Rivera/)
+  expect(names.join()).not.toContain('Alex')
+})
+
+it(`caps at ${MAX_PEOPLE} people with a note, without greying anyone out`, () => {
   const many = Array.from({ length: MAX_PEOPLE + 1 }, (_, i) => ({ id: `k${i}`, name: `Kid${i}`, username: `kid${i}` }))
-  render(<Harness familyMembers={many} />)
-  fireEvent.focus(input())
-  for (let i = 0; i < MAX_PEOPLE; i++) fireEvent.click(option(`^Kid${i}\\b`))
-  expect(input().disabled).toBe(true)
-  expect(screen.getByTestId('audience-hint').textContent).toBe(`Up to ${MAX_PEOPLE} people.`)
-  expect(screen.getAllByRole('button', { name: /^Remove / })).toHaveLength(MAX_PEOPLE)
+  const onValue = vi.fn()
+  render(<Harness familyMembers={many} onValue={onValue} />)
+  openSheet()
+  for (let i = 0; i < MAX_PEOPLE; i++) fireEvent.click(box(`^Kid${i}\\b`))
+  fireEvent.click(box(`^Kid${MAX_PEOPLE}\\b`))
+  expect(onValue).toHaveBeenCalledTimes(MAX_PEOPLE)
+  expect(box(`^Kid${MAX_PEOPLE}\\b`).getAttribute('aria-checked')).toBe('false')
+  expect(within(sheet()).getByTestId('audience-note').textContent).toMatch(`Up to ${MAX_PEOPLE} people`)
+  expect(within(sheet()).getByRole('button', { name: `Done (${MAX_PEOPLE})` })).toBeTruthy()
 })
 
 it('typing filters locally and an older username search answer is dropped', async () => {
   const pending: Record<string, (r: AudiencePerson[]) => void> = {}
   const searchUsers = vi.fn((q: string) => new Promise<AudiencePerson[]>((res) => (pending[q] = res)))
   render(<Harness searchUsers={searchUsers} />)
-  fireEvent.focus(input())
-  fireEvent.change(input(), { target: { value: 'le' } })
-  // Local filter is instant
-  expect(within(list()).getByText('Leo Smith')).toBeTruthy()
-  expect(within(list()).queryByText('Mia Smith')).toBeNull()
-  await waitFor(() => expect(searchUsers).toHaveBeenCalledWith('le'))
-  fireEvent.change(input(), { target: { value: '@leon' } })
-  await waitFor(() => expect(searchUsers).toHaveBeenCalledWith('leon'))
-  // Newer answer first, then the stale one arrives
-  pending['leon']([{ id: 'u2', name: 'Leon Park', username: 'leonp' }])
-  await within(list()).findByText('Leon Park')
-  pending['le']([{ id: 'u1', name: 'Lexi Old', username: 'lexi' }, { id: 'me', name: 'Me', username: 'me' }])
+  openSheet()
+  const search = within(sheet()).getByRole('searchbox', { name: 'Search by username' })
+  fireEvent.change(search, { target: { value: 'pi' } })
+  expect(within(sheet()).getByText('Pip Rivera')).toBeTruthy()
+  expect(within(sheet()).queryByText('Kit Rivera')).toBeNull()
+  await waitFor(() => expect(searchUsers).toHaveBeenCalledWith('pi'))
+  fireEvent.change(search, { target: { value: '@jordan' } })
+  await waitFor(() => expect(searchUsers).toHaveBeenCalledWith('jordan'))
+  pending['jordan']([{ id: 'u2', name: 'Jordan Lee', username: 'jordanl' }])
+  await within(sheet()).findByText('Jordan Lee')
+  pending['pi']([{ id: 'u1', name: 'Piper Old', username: 'piper' }, { id: 'me', name: 'Me', username: 'me' }])
   await new Promise((r) => setTimeout(r, 20))
-  expect(within(list()).queryByText('Lexi Old')).toBeNull()
-  expect(within(list()).getByText('Leon Park')).toBeTruthy()
-  fireEvent.click(option('Leon Park'))
-  expect(screen.getByRole('button', { name: 'Remove Leon' })).toBeTruthy()
-  expect(input().value).toBe('')
+  expect(within(sheet()).queryByText('Piper Old')).toBeNull()
+  fireEvent.click(box('Jordan Lee'))
+  fireEvent.change(search, { target: { value: '' } })
+  // Someone found by search stays listed (ticked) once the search is cleared
+  expect(box('Jordan Lee').getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(within(sheet()).getByRole('button', { name: 'Done (1)' }))
+  expect(rowValue()).toBe('Jordan')
 })
 
-it('pills that share a first name show @username instead', () => {
+it('people who share a first name show @username', () => {
   const twins = [
-    { id: 'a', name: 'Mia Smith', username: 'mia' },
-    { id: 'b', name: 'Mia Jones', username: 'miaj' },
-    { id: 'c', name: 'Leo Smith', username: 'leo' },
+    { id: 'a', name: 'Kit Rivera', username: 'kit' },
+    { id: 'b', name: 'Kit Jones', username: 'kitj' },
+    { id: 'c', name: 'Pip Rivera', username: 'pip' },
   ]
-  expect([...pillLabels(twins).values()]).toEqual(['@mia', '@miaj', 'Leo'])
-  render(<Harness familyMembers={twins} />)
-  fireEvent.focus(input())
-  fireEvent.click(option('Mia Smith'))
-  expect(screen.getByRole('button', { name: 'Remove Mia' })).toBeTruthy()
-  fireEvent.click(option('Mia Jones'))
-  expect(screen.getByRole('button', { name: 'Remove @mia' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Remove @miaj' })).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Remove @miaj' }))
-  expect(screen.getByRole('button', { name: 'Remove Mia' })).toBeTruthy()
+  expect([...pillLabels(twins).values()]).toEqual(['@kit', '@kitj', 'Pip'])
+  expect(audienceLabel({ kind: 'people', people: twins })).toBe('@kit, @kitj, Pip')
+  expect(audienceLabel({ kind: 'people', people: [] })).toBe('Public')
 })
 
-it('"Create new group" is the last suggestion, hidden once people are picked', () => {
+it('"New group" closes the sheet and starts the create flow; hidden without onCreateGroup', () => {
   const onCreateGroup = vi.fn()
-  render(<Harness onCreateGroup={onCreateGroup} />)
-  fireEvent.focus(input())
-  const opts = within(list()).getAllByRole('option')
-  expect(opts[opts.length - 1].textContent).toContain('Create new group')
-  fireEvent.click(option('Mia Smith'))
-  expect(within(list()).queryByText('Create new group')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Remove Mia' }))
-  fireEvent.click(option('Create new group'))
+  const { unmount } = render(<Harness onCreateGroup={onCreateGroup} />)
+  openSheet()
+  fireEvent.click(within(section('Groups')).getByRole('button', { name: 'New group' }))
   expect(onCreateGroup).toHaveBeenCalledTimes(1)
-  expect(screen.queryByRole('listbox')).toBeNull()
-})
-
-it('without onCreateGroup there is no "Create new group" row', () => {
+  expect(screen.queryByRole('dialog')).toBeNull()
+  unmount()
   render(<Harness />)
-  fireEvent.focus(input())
-  expect(within(list()).queryByText('Create new group')).toBeNull()
+  openSheet()
+  expect(within(sheet()).queryByText('New group')).toBeNull()
 })

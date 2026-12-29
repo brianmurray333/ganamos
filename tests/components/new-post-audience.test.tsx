@@ -1,10 +1,12 @@
 /**
  * @vitest-environment jsdom
  *
- * /post/new "Post to": the picker's family (co-parents first, then kids),
- * groups and username search (narrowed by assignable_user_ids), and what a
- * job sent to several people submits: assignees, no group, one job-assigned
- * email per person, nothing broadcast. Plus the legacy draft shapes.
+ * /post/new "Who can see this?": the row and its sheet with the page's data
+ * (the family group once, from groups.kind, with member counts and avatars;
+ * co-parents first, then kids; username search narrowed by
+ * assignable_user_ids), and what each choice submits: a job for several
+ * people sends assignees, no group, one job-assigned email per person,
+ * nothing broadcast; the family is just a group. Plus the legacy draft shapes.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
@@ -70,7 +72,7 @@ vi.mock('@/components/qr-code', () => ({ default: () => null }))
 
 // A tiny Supabase stand-in: each table/RPC answers from `db`
 const db = vi.hoisted(() => ({
-  tables: {} as Record<string, any[]>,
+  tables: {} as Record<string, any[] | ((filters: any[]) => any[])>,
   rpc: {} as Record<string, (args: any) => any>,
   calls: [] as Array<{ table: string; filters: any[] }>,
 }))
@@ -85,7 +87,9 @@ vi.mock('@/lib/supabase', () => {
       }
     b.then = (res: any, rej: any) => {
       db.calls.push({ table, filters })
-      return Promise.resolve({ data: db.tables[table] ?? [], error: null }).then(res, rej)
+      const t = db.tables[table]
+      const data = typeof t === 'function' ? t(filters) : t ?? []
+      return Promise.resolve({ data, error: null }).then(res, rej)
     }
     return b
   }
@@ -99,7 +103,14 @@ vi.mock('@/lib/supabase', () => {
 
 import NewPostPage from '@/app/post/new/page'
 import { getPendingPost, watchPendingPost, __resetPendingPostStore } from '@/lib/pending-post-store'
-import { audienceFromDraft, audienceRequest, familyForPicker, likePattern } from '@/lib/post-audience'
+import {
+  audienceFromDraft,
+  audienceRequest,
+  familyForPicker,
+  familyGroupPeople,
+  groupMemberCounts,
+  likePattern,
+} from '@/lib/post-audience'
 
 beforeEach(() => {
   __resetPendingPostStore()
@@ -109,7 +120,20 @@ beforeEach(() => {
   db.calls = []
   db.tables = {
     connected_accounts: [{ connected_user_id: 'kid-1' }, { connected_user_id: 'kid-2' }],
-    group_members: [{ group_id: 'g1', groups: { id: 'g1', name: 'Soccer Team' } }],
+    // The poster's groups (eq user_id), then their approved members (in group_id)
+    group_members: (filters: any[]) =>
+      filters.some((f) => f[0] === 'in')
+        ? [
+            { group_id: 'fam', user_id: 'parent-1', profile: { id: 'parent-1', name: 'Test Parent' } },
+            { group_id: 'fam', user_id: 'kid-1', profile: { id: 'kid-1', name: 'Mia Smith' } },
+            { group_id: 'fam', user_id: 'coparent-1', profile: { id: 'coparent-1', name: 'Dana Smith' } },
+            { group_id: 'g1', user_id: 'parent-1', profile: null },
+            { group_id: 'g1', user_id: 'adult-9', profile: null },
+          ]
+        : [
+            { group_id: 'fam', groups: { id: 'fam', name: 'Smith family', kind: 'family' } },
+            { group_id: 'g1', groups: { id: 'g1', name: 'Soccer Team', kind: 'group' } },
+          ],
     profiles: [
       { id: 'adult-9', name: 'Lena Ortiz', username: 'lena_o' },
       { id: 'kid-x', name: 'Lexi Other', username: 'lexi' },
@@ -128,49 +152,83 @@ beforeEach(() => {
   global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ success: true }) })) as any
 })
 
-const input = () => screen.getByRole('combobox', { name: 'Post to' })
-const list = () => screen.getByRole('listbox')
+const row = () => screen.getByTestId('audience-row')
+const sheet = () => screen.getByRole('dialog')
+const radio = (name: string) => within(sheet()).getByRole('radio', { name: new RegExp(name) })
+const box = (name: string) => within(sheet()).getByRole('checkbox', { name: new RegExp(name) })
 
 async function openDetails() {
   render(<NewPostPage />)
   fireEvent.click(screen.getByText('Skip photo'))
   fireEvent.change(await screen.findByPlaceholderText('Describe the issue...'), { target: { value: 'Rake the leaves' } })
-  // Family loaded
-  fireEvent.focus(input())
-  await within(list()).findByText('Dana Smith')
+  fireEvent.click(row())
+  // Family and groups loaded
+  await within(sheet()).findByText('Dana Smith')
+  await within(sheet()).findByText('Soccer Team')
 }
 
-describe('/post/new Post to', () => {
-  it('lists co-parents, then kids, then groups, and "Create new group" last', async () => {
+async function post() {
+  fireEvent.click(screen.getByRole('button', { name: 'Post' }))
+  const postId = (mockRouter.push.mock.calls[0][0] as string).split('/').pop()!
+  watchPendingPost(postId)
+  await waitFor(() => expect(getPendingPost(postId)?.status).toBe('success'))
+  return postId
+}
+
+describe('/post/new Who can see this?', () => {
+  it('one row, Public by default, no text field on the form', async () => {
+    render(<NewPostPage />)
+    fireEvent.click(screen.getByText('Skip photo'))
+    await screen.findByPlaceholderText('Describe the issue...')
+    expect(screen.getByTestId('audience-value').textContent).toBe('Public')
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+
+  it('selects groups with kind and counts approved members; the family shows once with its avatars', async () => {
     await openDetails()
-    const rows = within(list()).getAllByRole('option').map((o) => o.textContent || '')
-    expect(rows[0]).toContain('Dana Smith')
-    expect(rows[1]).toContain('Mia Smith')
-    expect(rows[2]).toContain('Leo Smith')
-    expect(rows[3]).toContain('Soccer Team')
-    expect(rows[rows.length - 1]).toContain('Create new group')
-    expect(rows.join()).not.toContain('Test Parent')
-    fireEvent.click(within(list()).getByText('Create new group'))
+    const groupsQuery = db.calls.find((c) => c.table === 'group_members' && c.filters.some((f) => f[0] === 'eq' && f[1] === 'user_id'))!
+    expect(String(groupsQuery.filters.find((f) => f[0] === 'select')[1])).toMatch(/\bkind\b/)
+    const membersQuery = db.calls.find((c) => c.table === 'group_members' && c.filters.some((f) => f[0] === 'in'))!
+    expect(membersQuery.filters).toContainEqual(['in', 'group_id', ['fam', 'g1']])
+    expect(membersQuery.filters).toContainEqual(['eq', 'status', 'approved'])
+
+    expect(within(sheet()).getAllByText('Smith family')).toHaveLength(1)
+    const card = within(sheet()).getByTestId('family-card')
+    expect(card.textContent).toContain('3 people')
+    const groups = within(sheet()).getByRole('region', { name: 'Groups' })
+    expect(within(groups).queryByText('Smith family')).toBeNull()
+    expect(within(groups).getByText('2 people')).toBeTruthy()
+  })
+
+  it('lists co-parents, then kids, never the poster; "New group" opens the create dialog', async () => {
+    await openDetails()
+    const people = within(within(sheet()).getByRole('region', { name: 'People' }))
+      .getAllByRole('checkbox')
+      .map((o) => o.textContent || '')
+    expect(people[0]).toContain('Dana Smith')
+    expect(people[1]).toContain('Mia Smith')
+    expect(people[2]).toContain('Leo Smith')
+    expect(people.join()).not.toContain('Test Parent')
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'New group' }))
     expect(screen.getByText('Create group dialog')).toBeTruthy()
   })
 
   it('username search only offers people the database allows', async () => {
     await openDetails()
-    fireEvent.change(input(), { target: { value: 'le' } })
-    await within(list()).findByText('Lena Ortiz')
-    expect(within(list()).queryByText('Lexi Other')).toBeNull()
+    fireEvent.change(within(sheet()).getByRole('searchbox', { name: 'Search by username' }), { target: { value: 'le' } })
+    await within(sheet()).findByText('Lena Ortiz')
+    expect(within(sheet()).queryByText('Lexi Other')).toBeNull()
     const search = db.calls.find((c) => c.table === 'profiles')!
     expect(search.filters).toContainEqual(['ilike', 'username', '%le%'])
   })
 
   it('a job for two people sends their ids as assignees, emails each, and is not broadcast', async () => {
     await openDetails()
-    fireEvent.click(within(list()).getByText('Mia Smith'))
-    fireEvent.click(within(list()).getByText('Dana Smith'))
-    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-    const postId = (mockRouter.push.mock.calls[0][0] as string).split('/').pop()!
-    watchPendingPost(postId)
-    await waitFor(() => expect(getPendingPost(postId)?.status).toBe('success'))
+    fireEvent.click(box('Mia Smith'))
+    fireEvent.click(box('Dana Smith'))
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Done (2)' }))
+    expect(screen.getByTestId('audience-value').textContent).toBe('Mia, Dana')
+    const postId = await post()
 
     expect(createPostWithRewardAction).toHaveBeenCalledWith(
       expect.objectContaining({ postId, userId: 'parent-1', groupId: null, assignees: ['kid-1', 'coparent-1'] }),
@@ -183,15 +241,21 @@ describe('/post/new Post to', () => {
     expect(urls).not.toContain('/api/sphinx/publish-post')
   })
 
-  it('a group job sends the group and no assignees; a public job is broadcast', async () => {
+  it('a group job sends the group and no assignees', async () => {
     await openDetails()
-    fireEvent.click(within(list()).getByText('Soccer Team'))
-    fireEvent.click(screen.getByRole('button', { name: 'Post' }))
-    const postId = (mockRouter.push.mock.calls[0][0] as string).split('/').pop()!
-    watchPendingPost(postId)
-    await waitFor(() => expect(getPendingPost(postId)?.status).toBe('success'))
+    fireEvent.click(radio('Soccer Team'))
+    expect(screen.getByTestId('audience-value').textContent).toBe('Soccer Team')
+    await post()
     expect(createPostWithRewardAction).toHaveBeenCalledWith(expect.objectContaining({ groupId: 'g1', assignees: [] }))
     expect((global.fetch as any).mock.calls.map((c: any[]) => c[0])).not.toContain('/api/email/job-assigned')
+  })
+
+  it('the family is just a group in the request', async () => {
+    await openDetails()
+    fireEvent.click(radio('Smith family'))
+    expect(screen.getByTestId('audience-value').textContent).toBe('Smith family')
+    await post()
+    expect(createPostWithRewardAction).toHaveBeenCalledWith(expect.objectContaining({ groupId: 'fam', assignees: [] }))
   })
 })
 
@@ -199,6 +263,10 @@ describe('lib/post-audience', () => {
   it('maps an audience to the request', () => {
     expect(audienceRequest({ kind: 'public' })).toEqual({ groupId: null, assignees: [] })
     expect(audienceRequest({ kind: 'group', group: { id: 'g', name: 'G' } })).toEqual({ groupId: 'g', assignees: [] })
+    expect(audienceRequest({ kind: 'group', group: { id: 'f', name: 'F', kind: 'family', memberCount: 4 } })).toEqual({
+      groupId: 'f',
+      assignees: [],
+    })
     expect(audienceRequest({ kind: 'people', people: [{ id: 'a' }, { id: 'b' }] })).toEqual({ groupId: null, assignees: ['a', 'b'] })
   })
 
@@ -232,6 +300,20 @@ describe('lib/post-audience', () => {
     expect(fam.map((p) => [p.id, p.role])).toEqual([
       ['cp', 'parent'],
       ['k1', 'kid'],
+    ])
+  })
+
+  it('counts approved members per group and lists the family group\'s people', () => {
+    const rows = [
+      { group_id: 'f', user_id: 'a', profile: { name: 'Alex Rivera', username: 'alexr' } },
+      { group_id: 'f', user_id: 'b', profile: null },
+      { group_id: 'f', user_id: 'b', profile: null },
+      { group_id: 'g', user_id: 'a' },
+    ]
+    expect(Object.fromEntries(groupMemberCounts(rows))).toEqual({ f: 2, g: 1 })
+    expect(familyGroupPeople(rows, 'f')).toEqual([
+      { id: 'a', name: 'Alex Rivera', username: 'alexr', avatar_url: null },
+      { id: 'b', name: null, username: null, avatar_url: null },
     ])
   })
 
