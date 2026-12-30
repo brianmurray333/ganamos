@@ -2,15 +2,16 @@ import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
 import { createServerSupabaseClient } from "@/lib/supabase"
-import { GAME_BONUS_MINUTES, GAME_LIMIT_CHOICES, isUsableGameDay } from "@/lib/game-time"
+import { GAME_BONUS_GAMES, isGameLimitChoice, isUsableGameDay } from "@/lib/game-time"
 import { isValidQuietHours } from "@/lib/quiet-hours"
 
 export const dynamic = "force-dynamic"
 
 /**
- * A parent sets the family's game time:
- * - { familyId, action: "limit", minutes: 15 | 30 | 45 | 60 | 90 | null }
- * - { familyId, action: "bonus", kidId, day }: +15 minutes for that kid that day
+ * A parent sets the family's game limit and quiet hours:
+ * - { familyId, action: "limit", games: 3 | 5 | 10 | 20 | null }: games a
+ *   day for the kids' pets (null = no limit)
+ * - { familyId, action: "bonus", kidId, day }: +3 games for that kid that day
  * - { familyId, action: "quiet", startHour, endHour }: the pets' quiet hours
  *   (0-23 each; equal means no quiet hours)
  * Only an approved parent (admin) of that family can.
@@ -66,16 +67,16 @@ export async function POST(request: Request) {
   }
 
   if (action === "limit") {
-    const minutes = body.minutes === null ? null : Number(body.minutes)
-    if (minutes !== null && !(GAME_LIMIT_CHOICES as readonly number[]).includes(minutes) && !(Number.isInteger(minutes) && minutes >= 5 && minutes <= 300)) {
-      return NextResponse.json({ success: false, error: "Pick a limit between 5 and 300 minutes" }, { status: 400 })
+    const games = body.games
+    if (games !== null && !isGameLimitChoice(games)) {
+      return NextResponse.json({ success: false, error: "Pick 3, 5, 10 or 20 games, or no limit" }, { status: 400 })
     }
-    const { error } = await admin.from("groups").update({ game_minutes_per_day: minutes } as any).eq("id", familyId)
+    const { error } = await admin.from("groups").update({ games_per_day: games } as any).eq("id", familyId)
     if (error) {
       console.error("[family/game-time] limit failed:", error)
       return NextResponse.json({ success: false, error: "Couldn't save the limit" }, { status: 500 })
     }
-    return NextResponse.json({ success: true, limitMinutes: minutes })
+    return NextResponse.json({ success: true, gamesPerDay: games })
   }
 
   const { kidId, day } = body
@@ -91,14 +92,14 @@ export async function POST(request: Request) {
   if (!kid || kid.status !== "approved") {
     return NextResponse.json({ success: false, error: "They're not in your family" }, { status: 404 })
   }
-  const { data: bonus, error } = await admin.rpc("ganamos_add_game_bonus" as any, {
+  const { data: bonus, error } = await admin.rpc("ganamos_add_bonus_games" as any, {
     p_user_id: kidId,
     p_day: day,
-    p_minutes: GAME_BONUS_MINUTES,
+    p_games: GAME_BONUS_GAMES,
   })
   if (error) {
     console.error("[family/game-time] bonus failed:", error)
-    return NextResponse.json({ success: false, error: "Couldn't add the time" }, { status: 500 })
+    return NextResponse.json({ success: false, error: "Couldn't add the games" }, { status: 500 })
   }
-  return NextResponse.json({ success: true, bonusMinutes: bonus })
+  return NextResponse.json({ success: true, bonusGames: bonus })
 }

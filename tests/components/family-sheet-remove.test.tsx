@@ -38,7 +38,7 @@ function mockServer(previews: Record<string, { status: number; body: any }>) {
         success: true,
         family: {
           id: 'fam', isAdmin: true, inviteCode: null, pending: [], activity: [],
-          gameTime: { limitMinutes: null, day: null, kids: {} },
+          games: { perDay: null, day: null, kids: {} },
           members: [member('me', 'Pat Lee', 'parent', { isYou: true, isCreator: true }), member('toots', 'Toots', 'parent'), member('sam', 'Sam Lee', 'parent')],
         },
       }),

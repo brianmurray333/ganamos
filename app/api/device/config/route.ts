@@ -742,24 +742,24 @@ export async function GET(request: NextRequest) {
 
     if (gameSecretAccepted !== undefined) config.gameSecretAccepted = gameSecretAccepted
 
-    // Game time: the family's daily limit and this kid's total for the pet's
-    // local day (X-Game-Day). Sent only when the family has a limit, so a pet
-    // without one (or older firmware) behaves as before.
+    // Games per day: the family's daily limit (0 = none) and, with a limit,
+    // this kid's bonus and count of games started on the pet's local day
+    // (X-Game-Day). gameLimitMin is always 0: firmware from before games per
+    // day reads it as "no time limit" and drops any limit it had saved.
+    config.gameLimitMin = 0
     let kidFamily: Awaited<ReturnType<typeof familyGameLimitFor>> | undefined
     try {
       const limit = await familyGameLimitFor(supabase, device.user_id)
       kidFamily = limit
-      if (limit?.minutes) {
+      config.gameLimitGames = limit?.games ?? 0
+      if (limit?.games) {
         const gameDay = request.headers.get("x-game-day")
         const today = isUsableGameDay(gameDay) ? await gameDayFor(supabase, device.user_id, gameDay) : null
-        config.gameLimitMin = limit.minutes
-        config.gameBonusMin = today?.bonusMinutes ?? 0
-        config.gameSecondsToday = today?.seconds ?? 0
-      } else {
-        config.gameLimitMin = 0
+        config.gameBonusGames = today?.bonusGames ?? 0
+        config.gamesToday = today?.gamesPlayed ?? 0
       }
     } catch (e) {
-      console.error("[Device Config] game time lookup failed:", e)
+      console.error("[Device Config] game limit lookup failed:", e)
     }
 
     // Quiet hours: when the pet stays silent (its local time). Always sent;
