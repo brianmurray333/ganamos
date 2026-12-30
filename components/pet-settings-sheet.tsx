@@ -3,10 +3,9 @@
 /**
  * The pet sheet over the profile: the pet's own screen and button
  * (components/pet-device.tsx), its status, and Settings folded under them:
- * rename the pet, pick its type, set "Button on the right" for a right-handed
- * case (the preview flips with it, as the pet's screen does), or unpair it (confirmed in a second sheet).
- * Settings save themselves, as in iOS Settings: the switch and the pet type at
- * once (shown at once, put back if the save fails), the name when the field
+ * rename the pet, pick its type, or unpair it (confirmed in a second sheet).
+ * Settings save themselves, as in iOS Settings: the pet type at once (shown
+ * at once, put back if the save fails), the name when the field
  * is left (blur, Enter, or closing the sheet). Saves go one at a time, each
  * with the full current settings, so an older answer never undoes a newer
  * change. A small status by the Settings header says Saving, Saved, or
@@ -21,7 +20,6 @@ import { useRouter } from "next/navigation"
 import { Trash2, Check, Settings, ChevronRight, ChevronDown, AlertCircle } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 import { Button } from "@/components/ui/button"
-import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PetIcon as AnyPetIcon } from "@/components/icons/pet-icon"
@@ -44,21 +42,18 @@ export type PetDevice = {
   battery_pct?: number | null
   battery_charging?: boolean | null
   firmware_version?: string | null
-  /** Right-handed case: button on the right, screen flipped 180 degrees */
-  button_right?: boolean | null
 }
 
 /** What the update call saves */
-type PetSettings = { name: string; type: PetType; buttonRight: boolean }
+type PetSettings = { name: string; type: PetType }
 
 const settingsOf = (d: PetDevice): PetSettings => ({
   name: d.pet_name || "",
   type: isPetType(d.pet_type) ? d.pet_type : "cat",
-  buttonRight: d.button_right === true,
 })
 
 const sameSettings = (a: PetSettings, b: PetSettings) =>
-  a.name === b.name && a.type === b.type && a.buttonRight === b.buttonRight
+  a.name === b.name && a.type === b.type
 
 /** How long "Saved" shows before it fades */
 export const SAVED_MS = 1500
@@ -91,7 +86,6 @@ export function PetSettingsSheet({
   const { user, activeUserId } = useAuth()
   const [petName, setPetName] = useState("")
   const [petType, setPetType] = useState<PetType>("cat")
-  const [buttonRight, setButtonRight] = useState(false)
   const [nameError, setNameError] = useState<string | null>(null)
   const [saveState, setSaveState] = useState<SaveState>("idle")
   // "Saved" shows for SAVED_MS, then fades (the text stays while it fades)
@@ -111,7 +105,7 @@ export function PetSettingsSheet({
   // Saving. confirmed: what the server last took; desired: the latest
   // settings asked for (the field's text counts once it's left). One save is
   // out at a time; when it answers, a newer wish goes out next, whole.
-  const confirmedRef = useRef<PetSettings>({ name: "", type: "cat", buttonRight: false })
+  const confirmedRef = useRef<PetSettings>({ name: "", type: "cat" })
   const desiredRef = useRef<PetSettings>(confirmedRef.current)
   const failedRef = useRef<PetSettings | null>(null)
   const inFlightRef = useRef(false)
@@ -142,7 +136,6 @@ export function PetSettingsSheet({
       const want = desiredRef.current
       setPetName(want.name)
       setPetType(want.type)
-      setButtonRight(want.buttonRight)
       setNameError(null)
       return
     }
@@ -153,7 +146,6 @@ export function PetSettingsSheet({
     failedRef.current = null
     setPetName(s.name)
     setPetType(s.type)
-    setButtonRight(s.buttonRight)
     setNameError(null)
     setSaveState("idle")
     setSavedShown(false)
@@ -211,7 +203,7 @@ export function PetSettingsSheet({
   const applySaved = (deviceId: string, saved: PetSettings) => {
     const d = deviceRef.current
     if (!d || d.id !== deviceId) return
-    onSavedRef.current({ ...d, pet_name: saved.name, pet_type: saved.type, button_right: saved.buttonRight })
+    onSavedRef.current({ ...d, pet_name: saved.name, pet_type: saved.type })
     setLoaded((l) =>
       l && l.deviceId === deviceId && l.data
         ? { ...l, data: { ...l.data, telemetry: { ...l.data.telemetry, pet_name: saved.name, pet_type: saved.type } } }
@@ -240,7 +232,6 @@ export function PetSettingsSheet({
               deviceId: d.id,
               petName: want.name,
               petType: want.type,
-              buttonRight: want.buttonRight,
               activeUserId: ownerRef.current,
             }),
           })
@@ -273,7 +264,6 @@ export function PetSettingsSheet({
           failedRef.current = want
           desiredRef.current = back
           setPetType(back.type)
-          setButtonRight(back.buttonRight)
           setSaveState("error")
           if (!openRef.current) toast.error("Couldn't save pet settings", { description: error || "Please try again." })
           break
@@ -295,7 +285,6 @@ export function PetSettingsSheet({
     const f = failedRef.current
     if (!f) return
     setPetType(f.type)
-    setButtonRight(f.buttonRight)
     save(f)
   }
 
@@ -402,7 +391,6 @@ export function PetSettingsSheet({
               <PetDevice
                 data={screen}
                 status={status}
-                buttonRight={buttonRight}
                 onHold={onHold}
                 canHold={(v) => v === "scores" || (v === "job" && !!extras?.job)}
               />
@@ -438,7 +426,7 @@ export function PetSettingsSheet({
                         ) : saveState === "error" ? "Not saved" : null}
                       </span>
                     </span>
-                    <span className="block text-phi-sm text-muted-foreground">Name, pet type, button and&nbsp;unpair</span>
+                    <span className="block text-phi-sm text-muted-foreground">Name, pet type and&nbsp;unpair</span>
                   </span>
                   <ChevronRight
                     aria-hidden="true"
@@ -556,30 +544,6 @@ export function PetSettingsSheet({
                           </div>
                         )}
                       </div>
-                    </div>
-
-                    <div className="flex min-h-[52px] items-center gap-phi-3 rounded-[10px] border px-phi-3 py-phi-2">
-                      <span className="min-w-0 flex-1">
-                        <span id="buttonRightLabel" className="block text-phi-base font-semibold leading-tight">
-                          Button on the right
-                        </span>
-                        <span id="buttonRightHelp" className="block text-phi-sm text-muted-foreground">
-                          For right-handed&nbsp;cases
-                        </span>
-                      </span>
-                      <Switch
-                        checked={buttonRight}
-                        onCheckedChange={(v) => {
-                          setButtonRight(v)
-                          save({ buttonRight: v })
-                        }}
-                        disabled={busy}
-                        aria-labelledby="buttonRightLabel"
-                        aria-describedby="buttonRightHelp"
-                        className={`h-6 w-11 [&>span]:h-5 [&>span]:w-5 ${
-                          buttonRight ? "bg-purple-600 [&>span]:translate-x-5" : "bg-muted-foreground/40"
-                        }`}
-                      />
                     </div>
 
                     {device.pairing_code && /^[A-Z0-9]{6}$/.test(device.pairing_code) && (

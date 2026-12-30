@@ -28,7 +28,8 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json()
-    const { deviceId, petName, petType, activeUserId, buttonRight } = body
+    // Any other field (e.g. buttonRight from an older app) is ignored
+    const { deviceId, petName, petType, activeUserId } = body
 
     if (!deviceId || !petName || !petType) {
       return NextResponse.json(
@@ -46,18 +47,6 @@ export async function POST(request: Request) {
         {
           success: false,
           error: "Invalid pet type",
-        },
-        { status: 400 }
-      )
-    }
-
-    // "Button on the right" (right-handed case): optional, and only a real
-    // boolean. Anything else ("true", 1, null) is refused, not coerced.
-    if (buttonRight !== undefined && typeof buttonRight !== "boolean") {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Invalid buttonRight",
         },
         { status: 400 }
       )
@@ -86,7 +75,6 @@ export async function POST(request: Request) {
       .update({
         pet_name: petName.trim(),
         pet_type: petType,
-        ...(typeof buttonRight === "boolean" ? { button_right: buttonRight } : {}),
         updated_at: new Date().toISOString(),
       })
       .eq("id", deviceId)
