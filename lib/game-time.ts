@@ -1,6 +1,6 @@
 /**
  * Games per day: a family-wide daily limit on how many games the kids' pets
- * start. See supabase/migrations/20261230000000_games_per_day.sql.
+ * start. See supabase/migrations/20261230020000_games_per_day.sql.
  *
  * Every round started counts as one game ("Play again" included; a
  * multiplayer match once per kid; demos and practice never). The pet checks
