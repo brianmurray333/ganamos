@@ -3,10 +3,7 @@
 /**
  * The pet in the pet sheet, as the device: its 128x64 screen in a thin
  * outline of the case, with the one button at the left end, like the real
- * thing, or at the right end for a right-handed case ("Button on the right").
- * That case is the same case turned round and the pet flips its screen to
- * match, so the picture reads the same way up either way: only the button
- * moves. A quick press shows the next view (home, best scores, latest job);
+ * thing. A quick press shows the next view (home, best scores, latest job);
  * a press held for HOLD_MS opens what the view is about. Keyboard: Enter or
  * Space, held the same way. Everything shown is app-side data, so the button
  * works when the pet is offline too (the screen is dimmed: its last known
@@ -41,7 +38,6 @@ export function PetDevice({
   status,
   onHold,
   canHold,
-  buttonRight = false,
 }: {
   data: PetScreenData
   status: PetStatus
@@ -49,8 +45,6 @@ export function PetDevice({
   onHold: (view: PetScreenView) => void
   /** Whether a hold on this view opens something */
   canHold?: (view: PetScreenView) => boolean
-  /** Right-handed case: the button at the right end */
-  buttonRight?: boolean
 }) {
   const [view, setView] = useState<PetScreenView>("home")
   const [pressed, setPressed] = useState(false)
@@ -135,12 +129,9 @@ export function PetDevice({
     <div className="flex flex-col items-center gap-phi-3">
       <div
         data-testid="pet-device"
-        data-button={buttonRight ? "right" : "left"}
-        className={cn(
-          // A slim case: the screen fills it but for a narrow end for the button
-          "relative flex w-full max-w-[340px] items-center rounded-[20px] border-[1.5px] border-[#d9d3f0] bg-purple-500/[0.03] py-2 dark:border-[#3b3560]",
-          buttonRight ? "pl-2.5" : "flex-row-reverse pr-2.5",
-        )}
+        // A slim case: the screen fills it but for a narrow end for the button,
+        // on the left (the button comes after the screen, so flex-row-reverse)
+        className="relative flex w-full max-w-[340px] flex-row-reverse items-center rounded-[20px] border-[1.5px] border-[#d9d3f0] bg-purple-500/[0.03] py-2 pr-2.5 dark:border-[#3b3560]"
       >
         <div
           ref={screenRef}

@@ -671,9 +671,10 @@ export async function GET(request: NextRequest) {
       deviceId: device.id,
       petName: device.pet_name,
       petType: device.pet_type,
-      // Right-handed case: the pet flips its screen 180 degrees. Older
-      // firmware ignores it.
-      buttonRight: device.button_right === true,
+      // Always false. Firmware 0.1.35-0.1.36 keeps a screen flip it was once
+      // sent ("Button on the right", since removed) until told otherwise, so
+      // this un-flips any such pet. Keep it until no pets run 0.1.35-0.1.36.
+      buttonRight: false,
       // The shop item the pet wears (lib/pet-shop), or null
       wearing: await getWornItem(supabase, device.user_id),
       userId: device.user_id,

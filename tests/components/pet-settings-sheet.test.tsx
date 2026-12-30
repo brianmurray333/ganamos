@@ -251,32 +251,17 @@ describe('pet sheet: Settings', () => {
     expect(screen.queryByRole('group', { name: 'Pet types' })).toBeNull()
   })
 
-  it('"Button on the right": off by default, moves the button, saves at once through the same update call', async () => {
-    const { onSaved } = renderSheet()
-    const device_ = screen.getByTestId('pet-device')
-    expect(device_).toHaveAttribute('data-button', 'left')
+  it('no "Button on the right": the button is on the left, and Settings has no switch', () => {
+    renderSheet()
+    // The button comes after the screen in the markup, reversed onto the left
+    expect(screen.getByTestId('pet-device')).not.toHaveAttribute('data-button')
+    expect(screen.getByTestId('pet-device').className).toMatch(/\bflex-row-reverse\b/)
     fireEvent.click(screen.getByRole('button', { name: /Settings/ }))
-    const toggle = screen.getByRole('switch', { name: 'Button on the right' })
-    expect(toggle).toHaveAccessibleDescription(/For right-handed\s+cases/)
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByRole('button', { name: /Settings/ })).toHaveTextContent(/Name, pet type and\s+unpair/)
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByText(/Button on the right/)).toBeNull()
     // There is no Save button: settings save themselves
     expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull()
-
-    fireEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-checked', 'true')
-    // The preview moves the button at once (the picture reads the same way up)
-    expect(screen.getByTestId('pet-device')).toHaveAttribute('data-button', 'right')
-    expect(screen.getByRole('status')).toHaveTextContent('Saving…')
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ button_right: true })))
-    expect(updateBodies()).toEqual([{ deviceId: device().id, petName: 'Biscuit', petType: 'dog', buttonRight: true, activeUserId: 'kid' }])
-    expect(screen.getByRole('status')).toHaveTextContent('Saved')
-  })
-
-  it('starts from the saved "Button on the right"', () => {
-    renderSheet({ device: device({ button_right: true }) })
-    expect(screen.getByTestId('pet-device')).toHaveAttribute('data-button', 'right')
-    fireEvent.click(screen.getByRole('button', { name: /Settings/ }))
-    expect(screen.getByRole('switch', { name: 'Button on the right' })).toHaveAttribute('aria-checked', 'true')
   })
 
   it('unpair still confirms, then calls the same remove handler', async () => {
@@ -367,44 +352,49 @@ describe('pet sheet: settings save themselves', () => {
     return answers
   }
   const openSettings = () => fireEvent.click(screen.getByRole('button', { name: /Settings/ }))
-  const toggle = () => screen.getByRole('switch', { name: 'Button on the right' })
+  /** Pick a pet type, opening the picker if it's folded */
+  const pickType = (type: string) => {
+    if (!screen.queryByRole('group', { name: 'Pet types' })) fireEvent.click(screen.getByRole('button', { name: /^Pet type \w+ Change/ }))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Pet types' })).getByRole('button', { name: type }))
+  }
+  /** The pet type on show */
+  const expectType = (type: string) => expect(screen.getByRole('button', { name: new RegExp(`^Pet type ${type} `) })).toBeInTheDocument()
   const nameField = () => screen.getByLabelText('Pet name') as HTMLInputElement
 
-  it('the switch saves at once; a failed save puts it back, says so, and retries', async () => {
+  it('a failed save puts the pet type back, says so, and retries', async () => {
     const answers = manualUpdates()
     const { onSaved } = renderSheet()
     openSettings()
-    fireEvent.click(toggle())
-    expect(toggle()).toHaveAttribute('aria-checked', 'true')
+    pickType('owl')
+    expectType('owl')
     await waitFor(() => expect(answers).toHaveLength(1))
     await act(async () => answers[0]({ success: false, error: 'Failed to update device' }))
     // Back to what the server has, with an inline error
-    expect(toggle()).toHaveAttribute('aria-checked', 'false')
-    expect(screen.getByTestId('pet-device')).toHaveAttribute('data-button', 'left')
+    expectType('dog')
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn’t save.")
     expect(screen.getByTestId('save-indicator')).toHaveTextContent('Not saved')
     expect(onSaved).not.toHaveBeenCalled()
     expect(toast.error).not.toHaveBeenCalled() // the sheet is open: the inline error is enough
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(toggle()).toHaveAttribute('aria-checked', 'true')
+    expectType('owl')
     await waitFor(() => expect(answers).toHaveLength(2))
     await act(async () => answers[1]({ success: true }))
-    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ button_right: true }))
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ pet_type: 'owl' }))
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(updateBodies()[1]).toEqual({ deviceId: device().id, petName: 'Biscuit', petType: 'dog', buttonRight: true, activeUserId: 'kid' })
+    expect(updateBodies()[1]).toEqual({ deviceId: device().id, petName: 'Biscuit', petType: 'owl', activeUserId: 'kid' })
   })
 
-  it('a network error puts the switch back too', async () => {
+  it('a network error puts the pet type back too', async () => {
     global.fetch = fetchMock = vi.fn(async (url: any) => {
       if (String(url).startsWith('/api/device/sheet')) return { ok: true, json: async () => extras } as any
       throw new Error('offline')
     }) as any
     renderSheet()
     openSettings()
-    fireEvent.click(toggle())
+    pickType('owl')
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
-    expect(toggle()).toHaveAttribute('aria-checked', 'false')
+    expectType('dog')
   })
 
   it('the pet type saves at once, with the full settings', async () => {
@@ -415,7 +405,7 @@ describe('pet sheet: settings save themselves', () => {
     expect(updateBodies()).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: 'fox' }))
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ pet_type: 'fox', pet_name: 'Biscuit' })))
-    expect(updateBodies()).toEqual([{ deviceId: device().id, petName: 'Biscuit', petType: 'fox', buttonRight: false, activeUserId: 'kid' }])
+    expect(updateBodies()).toEqual([{ deviceId: device().id, petName: 'Biscuit', petType: 'fox', activeUserId: 'kid' }])
   })
 
   it('the name saves when the field is left, only if it changed and is valid', async () => {
@@ -441,7 +431,7 @@ describe('pet sheet: settings save themselves', () => {
     expect(screen.queryByText('Please enter a pet name.')).toBeNull()
     fireEvent.blur(nameField())
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ pet_name: 'Pip' })))
-    expect(updateBodies()).toEqual([{ deviceId: device().id, petName: 'Pip', petType: 'dog', buttonRight: false, activeUserId: 'kid' }])
+    expect(updateBodies()).toEqual([{ deviceId: device().id, petName: 'Pip', petType: 'dog', activeUserId: 'kid' }])
     // Leaving it again unchanged sends nothing more
     fireEvent.blur(nameField())
     expect(updateBodies()).toHaveLength(1)
@@ -462,21 +452,21 @@ describe('pet sheet: settings save themselves', () => {
     const answers = manualUpdates()
     const { onSaved } = renderSheet()
     openSettings()
-    fireEvent.click(toggle()) // save 1: button right
+    pickType('owl') // save 1
     await waitFor(() => expect(answers).toHaveLength(1))
-    fireEvent.click(screen.getByRole('button', { name: /Change/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'owl' })) // waits for save 1
-    fireEvent.click(toggle()) // and back off
+    pickType('fox') // waits for save 1
+    fireEvent.change(nameField(), { target: { value: 'Pip' } })
+    fireEvent.blur(nameField()) // and so does this
     expect(answers).toHaveLength(1)
     // Save 1 fails late: the newer changes stand, and go out whole next
     await act(async () => answers[0]({ success: false }))
-    expect(toggle()).toHaveAttribute('aria-checked', 'false')
-    expect(screen.getByRole('button', { name: /Pet type owl/ })).toBeInTheDocument()
+    expectType('fox')
+    expect(nameField()).toHaveValue('Pip')
     expect(screen.queryByRole('alert')).toBeNull()
     await waitFor(() => expect(answers).toHaveLength(2))
-    expect(updateBodies()[1]).toEqual({ deviceId: device().id, petName: 'Biscuit', petType: 'owl', buttonRight: false, activeUserId: 'kid' })
+    expect(updateBodies()[1]).toEqual({ deviceId: device().id, petName: 'Pip', petType: 'fox', activeUserId: 'kid' })
     await act(async () => answers[1]({ success: true }))
-    expect(onSaved).toHaveBeenLastCalledWith(expect.objectContaining({ pet_type: 'owl', button_right: false }))
+    expect(onSaved).toHaveBeenLastCalledWith(expect.objectContaining({ pet_type: 'fox', pet_name: 'Pip' }))
     expect(screen.getByRole('status')).toHaveTextContent('Saved')
     expect(updateBodies()).toHaveLength(2)
   })
@@ -487,14 +477,14 @@ describe('pet sheet: settings save themselves', () => {
     const props = { open: true, onOpenChange: vi.fn(), onUnpaired: vi.fn(), balance: 0, btcPrice: null }
     const { rerender } = render(<PetSettingsSheet {...props} device={device()} onSaved={onSaved} />)
     openSettings()
-    fireEvent.click(toggle())
+    pickType('owl')
     fireEvent.change(nameField(), { target: { value: 'Pi' } })
     await waitFor(() => expect(answers).toHaveLength(1))
     await act(async () => answers[0]({ success: true }))
     // The page hands back the saved device, as the profile does
     rerender(<PetSettingsSheet {...props} device={{ ...device(), ...onSaved.mock.calls[0][0] }} onSaved={onSaved} />)
     expect(nameField()).toHaveValue('Pi')
-    expect(toggle()).toHaveAttribute('aria-checked', 'true')
+    expectType('owl')
   })
 
   it('closing the sheet saves a name being typed', async () => {
@@ -505,7 +495,7 @@ describe('pet sheet: settings save themselves', () => {
     fireEvent.click(screen.getByRole('button', { name: /close/i }))
     expect(onOpenChange).toHaveBeenCalledWith(false)
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ pet_name: 'Pip' })))
-    expect(updateBodies()).toEqual([{ deviceId: device().id, petName: 'Pip', petType: 'dog', buttonRight: false, activeUserId: 'kid' }])
+    expect(updateBodies()).toEqual([{ deviceId: device().id, petName: 'Pip', petType: 'dog', activeUserId: 'kid' }])
   })
 
   it('closing with an empty name sends nothing', () => {
@@ -538,17 +528,16 @@ describe('pet sheet: settings save themselves', () => {
     const stale = device() // the page's device, from before the save
     const { rerender } = render(<PetSettingsSheet {...props} open device={stale} />)
     openSettings()
-    fireEvent.click(toggle())
+    pickType('owl')
     await waitFor(() => expect(answers).toHaveLength(1))
     rerender(<PetSettingsSheet {...props} open={false} device={stale} />)
     rerender(<PetSettingsSheet {...props} open device={stale} />)
     openSettings()
-    expect(toggle()).toHaveAttribute('aria-checked', 'true')
+    expectType('owl')
     await act(async () => answers[0]({ success: true }))
     await act(async () => {})
-    expect(updateBodies()).toEqual([{ deviceId: DEVICE_A, petName: 'Biscuit', petType: 'dog', buttonRight: true, activeUserId: 'kid' }])
-    expect(toggle()).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByTestId('pet-device')).toHaveAttribute('data-button', 'right')
+    expect(updateBodies()).toEqual([{ deviceId: DEVICE_A, petName: 'Biscuit', petType: 'owl', activeUserId: 'kid' }])
+    expectType('owl')
   })
 
   it("another pet's edits go out once the previous pet's pending save answers", async () => {
@@ -557,16 +546,16 @@ describe('pet sheet: settings save themselves', () => {
     const props = { open: true, onOpenChange: vi.fn(), onSaved: vi.fn(), onUnpaired: vi.fn(), balance: 0, btcPrice: null }
     const { rerender } = render(<PetSettingsSheet {...props} device={device()} />)
     openSettings()
-    fireEvent.click(toggle()) // A's save, left pending
+    pickType('owl') // A's save, left pending
     await waitFor(() => expect(answers).toHaveLength(1))
     rerender(<PetSettingsSheet {...props} device={device({ id: DEVICE_B, pet_name: 'Pip', pet_type: 'owl' })} />)
-    fireEvent.click(toggle()) // B's change waits for A's answer
+    pickType('cat') // B's change waits for A's answer
     expect(answers).toHaveLength(1)
     await act(async () => answers[0]({ success: true }))
     await waitFor(() => expect(answers).toHaveLength(2))
-    expect(updateBodies()[1]).toEqual({ deviceId: DEVICE_B, petName: 'Pip', petType: 'owl', buttonRight: true, activeUserId: 'kid' })
+    expect(updateBodies()[1]).toEqual({ deviceId: DEVICE_B, petName: 'Pip', petType: 'cat', activeUserId: 'kid' })
     await act(async () => answers[1]({ success: true }))
-    expect(props.onSaved).toHaveBeenLastCalledWith(expect.objectContaining({ id: DEVICE_B, button_right: true }))
+    expect(props.onSaved).toHaveBeenLastCalledWith(expect.objectContaining({ id: DEVICE_B, pet_type: 'cat' }))
     expect(screen.getByRole('status')).toHaveTextContent('Saved')
   })
 
@@ -574,7 +563,7 @@ describe('pet sheet: settings save themselves', () => {
     renderSheet()
     openSettings()
     vi.useFakeTimers()
-    fireEvent.click(toggle())
+    pickType('owl')
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0)
     })
