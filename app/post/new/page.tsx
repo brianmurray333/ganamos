@@ -19,7 +19,16 @@ import { isBase64Image } from "@/lib/storage"
 import { startPendingPost, isPendingPostWatched, consumePendingPost, peekDraftToRestore, clearDraftToRestore } from "@/lib/pending-post-store"
 import type { PostDraft } from "@/lib/pending-post-store"
 import { PostAudiencePicker, type AudiencePerson, type PostAudience } from "@/components/post-audience-picker"
-import { audienceFromDraft, audienceRequest, familyForPicker, isPublicAudience, likePattern } from "@/lib/post-audience"
+import {
+  audienceFromDraft,
+  audienceRequest,
+  familyForPicker,
+  familyGroupPeople,
+  audienceCounts,
+  FAMILY_AVATAR_LIMIT,
+  isPublicAudience,
+  likePattern,
+} from "@/lib/post-audience"
 import { primeImageUpload, takeImageUpload, discardImageUpload } from "@/lib/early-image-upload"
 import {
   createPostFundingInvoiceAction,
@@ -70,13 +79,14 @@ export default function NewPostPage() {
   const [pendingPlaceName, setPendingPlaceName] = useState<string | null>(null)
   const [userGroups, setUserGroups] = useState<Group[]>([])
   const [loadingGroups, setLoadingGroups] = useState(true)
-  // Who the job is for ("Post to"): public, one group, or up to 10 people
+  // Who the job is for ("Who can see this?"): public, one group, or up to 10 people
   const [restoredAudience] = useState(() => audienceFromDraft(restoredDraft))
   const [audience, setAudience] = useState<PostAudience>(restoredAudience.audience)
   // A group picked by id only (an older draft, or a group page's "Post a job"):
   // applied once the poster's groups have loaded, if they're in it
   const [pendingGroupId, setPendingGroupId] = useState<string | null>(restoredAudience.groupId)
   const [familyMembers, setFamilyMembers] = useState<AudiencePerson[]>([])
+  const [familyGroupMembers, setFamilyGroupMembers] = useState<AudiencePerson[]>([])
   const router = useRouter()
   const { user, profile, updateBalance, activeUserId, refreshProfile, accountResolved, isConnectedAccount } = useAuth()
   // Signed in but a restored "viewing as" account isn't verified yet: we
@@ -175,7 +185,8 @@ export default function NewPostPage() {
               created_by,
               created_at,
               updated_at,
-              invite_code
+              invite_code,
+              kind
             )
           `)
           .eq("user_id", userId)
@@ -191,7 +202,41 @@ export default function NewPostPage() {
           .filter((item: any) => item.groups) // Filter out any null groups
           .map((item: any) => item.groups as Group)
 
-        setUserGroups(transformedGroups)
+        // Exact approved-member counts, counted in the database for groups
+        // the poster (or their child) is in; a group with no answer shows no
+        // count rather than a wrong one.
+        const ids = transformedGroups.map((g) => g.id)
+        let withCounts = transformedGroups
+        let familyAvatars: AudiencePerson[] = []
+        if (ids.length) {
+          const familyGroup = transformedGroups.find((g) => g.kind === "family")
+          const [countsRes, familyRes] = await Promise.all([
+            supabase.rpc("get_audience_group_counts", { p_group_ids: ids }),
+            // The family's faces: that group only, bounded
+            familyGroup
+              ? supabase
+                  .from("group_members")
+                  .select("group_id, user_id, profile:user_id(id, name, username, avatar_url)")
+                  .eq("group_id", familyGroup.id)
+                  .eq("status", "approved")
+                  .limit(FAMILY_AVATAR_LIMIT)
+              : Promise.resolve({ data: [], error: null }),
+          ])
+          if (countsRes.error) {
+            console.error("Error fetching group member counts:", countsRes.error)
+          } else {
+            const counted = audienceCounts((countsRes.data as any[]) || [])
+            withCounts = transformedGroups.map((g) => ({ ...g, memberCount: counted.get(g.id) }))
+          }
+          if (familyRes.error) {
+            console.error("Error fetching family members:", familyRes.error)
+          } else if (familyGroup) {
+            familyAvatars = familyGroupPeople((familyRes.data as any[]) || [], familyGroup.id)
+          }
+        }
+
+        setUserGroups(withCounts)
+        setFamilyGroupMembers(familyAvatars)
       } catch (error) {
         console.error("Error in fetchUserGroups:", error)
         toast.error("Error", {
@@ -204,7 +249,7 @@ export default function NewPostPage() {
     fetchUserGroups()
   }, [posterId, supabase, toast, step])
 
-  // The family for "Post to" when on the details step: the caller's linked
+  // The family for "Who can see this?" when on the details step: the caller's linked
   // kids and co-parents (get_my_profiles), co-parents first
   useEffect(() => {
     if (step !== "details") return
@@ -235,7 +280,7 @@ export default function NewPostPage() {
   useEffect(() => {
     if (!pendingGroupId || loadingGroups) return
     const group = userGroups.find((g) => g.id === pendingGroupId)
-    if (group) setAudience({ kind: "group", group: { id: group.id, name: group.name } })
+    if (group) setAudience({ kind: "group", group: { id: group.id, name: group.name, kind: group.kind } })
     setPendingGroupId(null)
   }, [pendingGroupId, loadingGroups, userGroups])
 
@@ -252,7 +297,7 @@ export default function NewPostPage() {
     setAudience({ kind: "people", people: [kid] })
   }, [familyMembers, restoredDraft])
 
-  // "Post to" username search: matching usernames (not deleted, not the
+  // "Who can see this?" username search: matching usernames (not deleted, not the
   // poster), narrowed to people create_post_atomic will accept
   // (assignable_user_ids: same rule). The database checks again on post.
   const searchAssignableUsers = async (query: string): Promise<AudiencePerson[]> => {
@@ -1076,10 +1121,11 @@ export default function NewPostPage() {
                       value={audience}
                       onChange={setAudience}
                       familyMembers={familyMembers}
-                      groups={userGroups.map((g: Group) => ({ id: g.id, name: g.name }))}
+                      groups={userGroups.map((g: Group) => ({ id: g.id, name: g.name, kind: g.kind, memberCount: g.memberCount }))}
+                      familyGroupMembers={familyGroupMembers}
                       searchUsers={searchAssignableUsers}
                       excludeUserId={posterId}
-                      publicLabel={postingAsKid ? "Public · anyone on Ganamos can see this job" : undefined}
+                      publicDescription={postingAsKid ? "Anyone on Ganamos can see this job" : undefined}
                       // Kids don't create groups
                       onCreateGroup={isConnectedAccount ? undefined : () => setShowCreateGroupDialog(true)}
                     />

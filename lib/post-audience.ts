@@ -1,5 +1,5 @@
 /**
- * Who a new job is for, as the "Post to" picker holds it, and how it maps to
+ * Who a new job is for, as the "Who can see this?" picker holds it, and how it maps to
  * the create request and the saved draft. Pure helpers (no I/O).
  *
  * The database decides who may see and take the job (posts RLS,
@@ -65,4 +65,44 @@ export function familyForPicker(
 /** Escape LIKE wildcards in a username search */
 export function likePattern(query: string): string {
   return `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+}
+
+type MemberRow = {
+  group_id: string
+  user_id: string
+  profile?: { id?: string; name?: string | null; username?: string | null; avatar_url?: string | null } | null
+}
+
+/** At most this many family members are loaded for the Family card's avatars */
+export const FAMILY_AVATAR_LIMIT = 50
+
+/**
+ * get_audience_group_counts rows as a map. Groups it didn't answer for are
+ * absent, so the sheet shows no count for them rather than a wrong one.
+ */
+export function audienceCounts(rows: Array<{ group_id: string; member_count: number | string | null }>): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const r of rows) {
+    if (!r?.group_id || r.member_count === null || r.member_count === undefined) continue
+    const n = Number(r.member_count)
+    if (Number.isInteger(n) && n >= 0) counts.set(r.group_id, n)
+  }
+  return counts
+}
+
+/** The family group's members as avatars for the picker's Family card */
+export function familyGroupPeople(rows: MemberRow[], familyGroupId: string): AudiencePerson[] {
+  const seen = new Set<string>()
+  const out: AudiencePerson[] = []
+  for (const r of rows) {
+    if (r.group_id !== familyGroupId || !r.user_id || seen.has(r.user_id)) continue
+    seen.add(r.user_id)
+    out.push({
+      id: r.user_id,
+      name: r.profile?.name ?? null,
+      username: r.profile?.username ?? null,
+      avatar_url: r.profile?.avatar_url ?? null,
+    })
+  }
+  return out
 }
