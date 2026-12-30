@@ -14,11 +14,18 @@
 
 CREATE OR REPLACE FUNCTION public.get_audience_group_counts(p_group_ids UUID[])
 RETURNS TABLE (group_id UUID, member_count BIGINT)
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
+BEGIN
+  -- Refuse outright when signed out (anon also has no EXECUTE, below)
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'not authenticated' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
   WITH ids AS (
     SELECT DISTINCT x.id
     FROM unnest((COALESCE(p_group_ids, '{}'::UUID[]))[1:100]) AS x(id)
@@ -27,8 +34,7 @@ AS $$
   allowed AS (
     SELECT ids.id
     FROM ids
-    WHERE auth.uid() IS NOT NULL
-      AND EXISTS (
+    WHERE EXISTS (
         SELECT 1
         FROM group_members v
         WHERE v.group_id = ids.id
@@ -49,6 +55,7 @@ AS $$
   SELECT a.id,
          (SELECT COUNT(*) FROM group_members m WHERE m.group_id = a.id AND m.status = 'approved')
   FROM allowed a;
+END;
 $$;
 
 REVOKE ALL ON FUNCTION public.get_audience_group_counts(UUID[]) FROM PUBLIC, anon;

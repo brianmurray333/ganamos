@@ -78,8 +78,12 @@ BEGIN
   RESET ROLE;
   PERFORM set_config('request.jwt.claim.sub', '', true);
   PERFORM set_config('request.jwt.claims', '', true);
-  SELECT count(*) INTO c FROM get_audience_group_counts(ARRAY[g_parent]);
-  IF c <> 0 THEN RAISE EXCEPTION 'no caller saw % row(s)', c; END IF;
+  BEGIN
+    SELECT count(*) INTO c FROM get_audience_group_counts(ARRAY[g_parent]);
+    RAISE EXCEPTION 'no caller was answered with % row(s)', c;
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;  -- refused, as it should be
+  END;
 
   -- anon may not call it at all
   IF has_function_privilege('anon', 'public.get_audience_group_counts(uuid[])', 'EXECUTE') THEN
