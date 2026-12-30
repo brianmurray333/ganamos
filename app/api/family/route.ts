@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { isUsableGameDay } from "@/lib/game-time"
+import { isGameLimitChoice, isUsableGameDay } from "@/lib/game-time"
 import { quietHoursFromRow } from "@/lib/quiet-hours"
 import { cookies } from "next/headers"
 import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs"
@@ -70,7 +70,7 @@ export async function GET(request: Request) {
   }
 
   // ?only=roles: just who's a parent and who's a kid (pet setup's "Who's this
-  // pet for?"), without the stats, activity and game time below. Same members
+  // pet for?"), without the stats, activity and games below. Same members
   // and roles as the full answer, nothing more; fewer round trips.
   if (url.searchParams.get("only") === "roles") {
     const { data: rows } = await admin
@@ -111,14 +111,16 @@ export async function GET(request: Request) {
 
   const { data: family } = await admin
     .from("groups")
-    .select("id, name, created_by, invite_code, game_minutes_per_day")
+    .select("id, name, created_by, invite_code")
     .eq("id", familyId)
     .single()
   if (!family) {
     return NextResponse.json({ success: false, error: "Family not found" }, { status: 404 })
   }
-  // Read on its own so the page still loads before the quiet-hours migration
+  // Read on their own so the page still loads before the quiet-hours and
+  // games-per-day migrations
   const { data: quietRow } = await admin.from("groups").select("quiet_start_hour, quiet_end_hour").eq("id", familyId).maybeSingle()
+  const { data: limitRow } = await admin.from("groups").select("games_per_day").eq("id", familyId).maybeSingle()
 
   const { data: memberRows } = await admin
     .from("group_members")
@@ -209,19 +211,21 @@ export async function GET(request: Request) {
 
   const nameOf = new Map(members.map((m: any) => [m.id, m.name]))
 
-  // Game time for the phone's local day (?day=YYYY-MM-DD): each kid's minutes
-  // played and any "+15 min today"
+  // Games for the phone's local day (?day=YYYY-MM-DD): each kid's games
+  // started and any "+3 today"
   const day = url.searchParams.get("day")
   const { data: gameRows } =
     kidIds.length && isUsableGameDay(day)
-      ? await admin.from("game_time_daily").select("user_id, seconds, bonus_minutes").in("user_id", kidIds).eq("day", day)
+      ? await admin.from("game_time_daily").select("user_id, games_played, bonus_games").in("user_id", kidIds).eq("day", day)
       : { data: [] as any[] }
   const gameToday = Object.fromEntries(
     kidIds.map((id) => {
       const r = (gameRows || []).find((g: any) => g.user_id === id)
-      return [id, { seconds: r?.seconds ?? 0, bonusMinutes: r?.bonus_minutes ?? 0 }]
+      return [id, { played: r?.games_played ?? 0, bonus: r?.bonus_games ?? 0 }]
     }),
   )
+  const gamesPerDay = (limitRow as any)?.games_per_day
+
 
   const activityVerb: Record<string, string> = {
     post: "posted a job",
@@ -239,7 +243,7 @@ export async function GET(request: Request) {
       // The family link lets someone ask to join; only parents can share it
       inviteCode: isAdmin ? family.invite_code : null,
       members,
-      gameTime: { limitMinutes: (family as any).game_minutes_per_day ?? null, day: isUsableGameDay(day) ? day : null, kids: gameToday },
+      games: { perDay: isGameLimitChoice(gamesPerDay) ? gamesPerDay : null, day: isUsableGameDay(day) ? day : null, kids: gameToday },
       quietHours: quietHoursFromRow(quietRow),
       // Parents waiting to join, for a parent to approve or decline
       pending: isAdmin

@@ -8,7 +8,7 @@
  *   account. Tap anyone for their card: send sats, or remove them (removing
  *   a kid deletes their account: their sats go to you, see lib/remove-kid).
  * - Activity: the family's recent jobs and fixes.
- * - Settings: the daily game time for the kids' pets, and sharing the
+ * - Settings: games per day for the kids' pets, and sharing the
  *   family link. A family can't be renamed or deleted.
  */
 
@@ -26,6 +26,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { Switch } from "@/components/ui/switch"
 import { QUIET_DEFAULT, hourLabel } from "@/lib/quiet-hours"
+import { GAME_BONUS_GAMES, GAME_LIMIT_CHOICES } from "@/lib/game-time"
 import { ActivityIcon } from "@/components/activity-feed"
 import { cn, formatSatsValue, formatShortAgo } from "@/lib/utils"
 import { kidRemovalBlocker, kidRemovalLines, kidRemovedToast, type KidRemovalPreviewView } from "@/lib/remove-kid-text"
@@ -54,18 +55,15 @@ type Family = {
   members: Member[]
   pending: { requestId: string; name: string | null; avatarUrl: string | null }[]
   activity: { id: string; type: string; who: string | null; verb: string; title: string | null; reward: number | null; postId: string | null; at: string }[]
-  gameTime: { limitMinutes: number | null; day: string | null; kids: Record<string, { seconds: number; bonusMinutes: number }> }
+  /** Games a day for the kids' pets (null = no limit), and each kid's games started and bonus today */
+  games: { perDay: number | null; day: string | null; kids: Record<string, { played: number; bonus: number }> }
   /** When the pets stay silent; start = end means off */
   quietHours?: { startHour: number; endHour: number }
 }
 
-const GAME_CHOICES: { minutes: number | null; label: string }[] = [
-  { minutes: null, label: "No limit" },
-  { minutes: 15, label: "15 min" },
-  { minutes: 30, label: "30 min" },
-  { minutes: 45, label: "45 min" },
-  { minutes: 60, label: "1 hour" },
-  { minutes: 90, label: "1.5 hours" },
+const GAME_CHOICES: { games: number | null; label: string }[] = [
+  ...GAME_LIMIT_CHOICES.map((n) => ({ games: n, label: String(n) })),
+  { games: null, label: "No limit" },
 ]
 
 type Tab = "members" | "activity" | "settings"
@@ -224,20 +222,20 @@ export function FamilySheet({
     }
   }
 
-  const setGameLimit = async (minutes: number | null) => {
+  const setGameLimit = async (games: number | null) => {
     if (!family) return
     setBusy(true)
     try {
       const res = await fetch("/api/family/game-time", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ familyId: family.id, action: "limit", minutes }),
+        body: JSON.stringify({ familyId: family.id, action: "limit", games }),
       })
       const data = await res.json()
       if (!data.success) throw new Error(data.error)
-      setFamily((f) => (f ? { ...f, gameTime: { ...f.gameTime, limitMinutes: minutes } } : f))
+      setFamily((f) => (f ? { ...f, games: { ...f.games, perDay: games } } : f))
     } catch (e: any) {
-      toast.error("Couldn't save game time", { description: e?.message })
+      toast.error("Couldn't save the limit", { description: e?.message })
     } finally {
       setBusy(false)
     }
@@ -279,16 +277,16 @@ export function FamilySheet({
         f
           ? {
               ...f,
-              gameTime: {
-                ...f.gameTime,
-                kids: { ...f.gameTime.kids, [kid.id]: { seconds: f.gameTime.kids[kid.id]?.seconds ?? 0, bonusMinutes: data.bonusMinutes } },
+              games: {
+                ...f.games,
+                kids: { ...f.games.kids, [kid.id]: { played: f.games.kids[kid.id]?.played ?? 0, bonus: data.bonusGames } },
               },
             }
           : f,
       )
-      toast.success(`+15 min for ${firstName(kid.name)} today`)
+      toast.success(`+${GAME_BONUS_GAMES} games for ${firstName(kid.name)} today`)
     } catch (e: any) {
-      toast.error("Couldn't add time", { description: e?.message })
+      toast.error("Couldn't add games", { description: e?.message })
     } finally {
       setBusy(false)
     }
@@ -395,21 +393,21 @@ export function FamilySheet({
     </>
   )
 
-  const limit = family?.gameTime.limitMinutes ?? null
+  const limit = family?.games.perDay ?? null
   const quiet = family?.quietHours ?? { ...QUIET_DEFAULT }
   const quietOff = quiet.startHour === quiet.endHour
   const settingsTab = family && (
     <>
       <section className="space-y-phi-2">
-      <SectionTitle title="Daily game time" />
+      <SectionTitle title="Games per day" />
       {kids.length === 0 ? (
         <p className="text-phi-sm text-muted-foreground">Add a kid to set limits for their pet.</p>
       ) : (
         <>
           {family.isAdmin ? (
-            <div role="radiogroup" aria-label="Daily game time" className="grid grid-cols-3 gap-2">
+            <div role="radiogroup" aria-label="Games per day" className="grid grid-cols-5 gap-2">
               {GAME_CHOICES.map((c) => {
-                const on = limit === c.minutes
+                const on = limit === c.games
                 return (
                   <button
                     key={c.label}
@@ -417,9 +415,9 @@ export function FamilySheet({
                     role="radio"
                     aria-checked={on}
                     disabled={busy}
-                    onClick={() => setGameLimit(c.minutes)}
+                    onClick={() => setGameLimit(c.games)}
                     className={cn(
-                      "h-12 rounded-[13px] border-2 text-sm font-semibold transition-colors",
+                      "h-12 rounded-[13px] border-2 px-1 text-sm font-semibold leading-tight transition-colors",
                       on ? "border-primary bg-primary/10 text-primary" : "border-border hover:border-muted-foreground/40",
                     )}
                   >
@@ -429,16 +427,15 @@ export function FamilySheet({
               })}
             </div>
           ) : (
-            <p className="font-medium">{GAME_CHOICES.find((c) => c.minutes === limit)?.label ?? `${limit} min`}</p>
+            <p className="font-medium">{limit === null ? "No limit" : `${limit} games a day`}</p>
           )}
 
           {limit !== null && (
             <ListBlock className="mt-phi-3">
               {kids.map((k) => {
-                const t = family.gameTime.kids[k.id] ?? { seconds: 0, bonusMinutes: 0 }
-                const allowed = limit + t.bonusMinutes
-                const used = Math.min(Math.round(t.seconds / 60), allowed)
-                const pct = allowed > 0 ? Math.min(100, (t.seconds / 60 / allowed) * 100) : 0
+                const t = family.games.kids[k.id] ?? { played: 0, bonus: 0 }
+                const allowed = limit + t.bonus
+                const pct = allowed > 0 ? Math.min(100, (t.played / allowed) * 100) : 0
                 return (
                   <ListRow
                     key={k.id}
@@ -448,12 +445,12 @@ export function FamilySheet({
                       <span className="flex items-center gap-2">
                         <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
                           <span
-                            className={cn("block h-full rounded-full", pct >= 85 ? "bg-amber-500" : "bg-primary")}
+                            className={cn("block h-full rounded-full", pct >= 80 ? "bg-amber-500" : "bg-primary")}
                             style={{ width: `${pct}%` }}
                           />
                         </span>
                         <span className="whitespace-nowrap">
-                          {used}/{allowed} min today
+                          {t.played} of {allowed} today
                         </span>
                       </span>
                     }
@@ -463,10 +460,10 @@ export function FamilySheet({
                           type="button"
                           disabled={busy}
                           onClick={() => addGameBonus(k)}
-                          aria-label={`Give ${firstName(k.name)} 15 more minutes today`}
+                          aria-label={`Give ${firstName(k.name)} ${GAME_BONUS_GAMES} more games today`}
                           className="h-9 shrink-0 whitespace-nowrap rounded-full bg-muted px-3 text-sm font-medium transition-colors hover:bg-muted/70"
                         >
-                          +15 min
+                          +{GAME_BONUS_GAMES} today
                         </button>
                       ) : undefined
                     }
