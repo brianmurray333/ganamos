@@ -75,6 +75,8 @@ const db = vi.hoisted(() => ({
   tables: {} as Record<string, any[] | ((filters: any[]) => any[])>,
   rpc: {} as Record<string, (args: any) => any>,
   calls: [] as Array<{ table: string; filters: any[] }>,
+  rpcCalls: [] as Array<{ name: string; args: any }>,
+  rpcError: {} as Record<string, boolean>,
 }))
 vi.mock('@/lib/supabase', () => {
   const builder = (table: string) => {
@@ -95,7 +97,11 @@ vi.mock('@/lib/supabase', () => {
   }
   const client = {
     from: (t: string) => builder(t),
-    rpc: async (name: string, args: any) => ({ data: db.rpc[name] ? db.rpc[name](args) : null, error: null }),
+    rpc: async (name: string, args: any) => {
+      db.rpcCalls.push({ name, args })
+      if (db.rpcError[name]) return { data: null, error: { message: 'boom' } }
+      return { data: db.rpc[name] ? db.rpc[name](args) : null, error: null }
+    },
     auth: { getSession: async () => ({ data: { session: null } }) },
   }
   return { createBrowserSupabaseClient: () => client }
@@ -108,7 +114,7 @@ import {
   audienceRequest,
   familyForPicker,
   familyGroupPeople,
-  groupMemberCounts,
+  audienceCounts,
   likePattern,
 } from '@/lib/post-audience'
 
@@ -118,21 +124,22 @@ beforeEach(() => {
   checkPostSafetyCapsAction.mockReset().mockResolvedValue({ allowed: true })
   createPostWithRewardAction.mockReset().mockResolvedValue({ success: true })
   db.calls = []
+  db.rpcCalls = []
+  db.rpcError = {}
   db.tables = {
     connected_accounts: [{ connected_user_id: 'kid-1' }, { connected_user_id: 'kid-2' }],
-    // The poster's groups (eq user_id), then their approved members (in group_id)
+    // The poster's groups (eq user_id), then the family group's members
+    // (eq group_id, bounded): only some rows, as RLS may show a parent
     group_members: (filters: any[]) =>
-      filters.some((f) => f[0] === 'in')
+      filters.some((f) => f[0] === 'eq' && f[1] === 'group_id')
         ? [
             { group_id: 'fam', user_id: 'parent-1', profile: { id: 'parent-1', name: 'Test Parent' } },
             { group_id: 'fam', user_id: 'kid-1', profile: { id: 'kid-1', name: 'Mia Smith' } },
-            { group_id: 'fam', user_id: 'coparent-1', profile: { id: 'coparent-1', name: 'Dana Smith' } },
-            { group_id: 'g1', user_id: 'parent-1', profile: null },
-            { group_id: 'g1', user_id: 'adult-9', profile: null },
           ]
         : [
             { group_id: 'fam', groups: { id: 'fam', name: 'Smith family', kind: 'family' } },
             { group_id: 'g1', groups: { id: 'g1', name: 'Soccer Team', kind: 'group' } },
+            { group_id: 'g2', groups: { id: 'g2', name: 'Book Club', kind: 'group' } },
           ],
     profiles: [
       { id: 'adult-9', name: 'Lena Ortiz', username: 'lena_o' },
@@ -145,6 +152,11 @@ beforeEach(() => {
       { id: 'kid-1', name: 'Mia Smith', username: 'mia' },
       { id: 'kid-2', name: 'Leo Smith', username: 'leo' },
       { id: 'coparent-1', name: 'Dana Smith', username: 'dana' },
+    ],
+    // Exact counts from the database; Book Club gets no answer
+    get_audience_group_counts: () => [
+      { group_id: 'fam', member_count: 4 },
+      { group_id: 'g1', member_count: 37 },
     ],
     // The unrelated kid is filtered out, as the database would
     assignable_user_ids: ({ p_ids }: { p_ids: string[] }) => p_ids.filter((id) => id !== 'kid-x'),
@@ -184,20 +196,34 @@ describe('/post/new Who can see this?', () => {
     expect(screen.queryByRole('combobox')).toBeNull()
   })
 
-  it('selects groups with kind and counts approved members; the family shows once with its avatars', async () => {
+  it('selects groups with kind; counts come exact from the database; the family shows once with its avatars', async () => {
     await openDetails()
     const groupsQuery = db.calls.find((c) => c.table === 'group_members' && c.filters.some((f) => f[0] === 'eq' && f[1] === 'user_id'))!
     expect(String(groupsQuery.filters.find((f) => f[0] === 'select')[1])).toMatch(/\bkind\b/)
-    const membersQuery = db.calls.find((c) => c.table === 'group_members' && c.filters.some((f) => f[0] === 'in'))!
-    expect(membersQuery.filters).toContainEqual(['in', 'group_id', ['fam', 'g1']])
-    expect(membersQuery.filters).toContainEqual(['eq', 'status', 'approved'])
+    expect(db.rpcCalls).toContainEqual({ name: 'get_audience_group_counts', args: { p_group_ids: ['fam', 'g1', 'g2'] } })
+    // The family's avatars: that group only, bounded; no roster-wide query
+    const familyQuery = db.calls.find((c) => c.table === 'group_members' && c.filters.some((f) => f[1] === 'group_id'))!
+    expect(familyQuery.filters).toContainEqual(['eq', 'group_id', 'fam'])
+    expect(familyQuery.filters).toContainEqual(['eq', 'status', 'approved'])
+    expect(familyQuery.filters).toContainEqual(['limit', 50])
+    expect(db.calls.some((c) => c.table === 'group_members' && c.filters.some((f) => f[0] === 'in'))).toBe(false)
 
     expect(within(sheet()).getAllByText('Smith family')).toHaveLength(1)
     const card = within(sheet()).getByTestId('family-card')
-    expect(card.textContent).toContain('3 people')
+    // The database's count, not the 2 rows readable here
+    expect(card.textContent).toContain('4 people')
     const groups = within(sheet()).getByRole('region', { name: 'Groups' })
     expect(within(groups).queryByText('Smith family')).toBeNull()
-    expect(within(groups).getByText('2 people')).toBeTruthy()
+    expect(within(groups).getByText('37 people')).toBeTruthy()
+    // No answer for Book Club: no count rather than a wrong one
+    expect(within(groups).getByRole('radio', { name: /Book Club/ }).textContent).not.toMatch(/\d|people|person/)
+  })
+
+  it('when the counts call fails, no group shows a count', async () => {
+    db.rpcError = { get_audience_group_counts: true }
+    await openDetails()
+    expect(within(sheet()).getByTestId('family-card').textContent).not.toMatch(/\d|people|person/)
+    expect(within(within(sheet()).getByRole('region', { name: 'Groups' })).queryByText(/people|person/)).toBeNull()
   })
 
   it('lists co-parents, then kids, never the poster; "New group" opens the create dialog', async () => {
@@ -303,14 +329,18 @@ describe('lib/post-audience', () => {
     ])
   })
 
-  it('counts approved members per group and lists the family group\'s people', () => {
+  it('reads the database counts and lists the family group\'s people', () => {
+    expect(Object.fromEntries(audienceCounts([
+      { group_id: 'f', member_count: '4' },
+      { group_id: 'g', member_count: 0 },
+      { group_id: 'x', member_count: null },
+    ]))).toEqual({ f: 4, g: 0 })
     const rows = [
       { group_id: 'f', user_id: 'a', profile: { name: 'Alex Rivera', username: 'alexr' } },
       { group_id: 'f', user_id: 'b', profile: null },
       { group_id: 'f', user_id: 'b', profile: null },
       { group_id: 'g', user_id: 'a' },
     ]
-    expect(Object.fromEntries(groupMemberCounts(rows))).toEqual({ f: 2, g: 1 })
     expect(familyGroupPeople(rows, 'f')).toEqual([
       { id: 'a', name: 'Alex Rivera', username: 'alexr', avatar_url: null },
       { id: 'b', name: null, username: null, avatar_url: null },

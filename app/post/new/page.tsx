@@ -24,7 +24,8 @@ import {
   audienceRequest,
   familyForPicker,
   familyGroupPeople,
-  groupMemberCounts,
+  audienceCounts,
+  FAMILY_AVATAR_LIMIT,
   isPublicAudience,
   likePattern,
 } from "@/lib/post-audience"
@@ -201,25 +202,36 @@ export default function NewPostPage() {
           .filter((item: any) => item.groups) // Filter out any null groups
           .map((item: any) => item.groups as Group)
 
-        // Approved members of those groups: each group's count, and the
-        // family group's avatars. Best effort: without it the sheet just
-        // shows no counts.
+        // Exact approved-member counts, counted in the database for groups
+        // the poster (or their child) is in; a group with no answer shows no
+        // count rather than a wrong one.
         const ids = transformedGroups.map((g) => g.id)
         let withCounts = transformedGroups
         let familyAvatars: AudiencePerson[] = []
         if (ids.length) {
-          const { data: members, error: membersError } = await supabase
-            .from("group_members")
-            .select("group_id, user_id, profile:user_id(id, name, username, avatar_url)")
-            .in("group_id", ids)
-            .eq("status", "approved")
-          if (membersError) {
-            console.error("Error fetching group member counts:", membersError)
+          const familyGroup = transformedGroups.find((g) => g.kind === "family")
+          const [countsRes, familyRes] = await Promise.all([
+            supabase.rpc("get_audience_group_counts", { p_group_ids: ids }),
+            // The family's faces: that group only, bounded
+            familyGroup
+              ? supabase
+                  .from("group_members")
+                  .select("group_id, user_id, profile:user_id(id, name, username, avatar_url)")
+                  .eq("group_id", familyGroup.id)
+                  .eq("status", "approved")
+                  .limit(FAMILY_AVATAR_LIMIT)
+              : Promise.resolve({ data: [], error: null }),
+          ])
+          if (countsRes.error) {
+            console.error("Error fetching group member counts:", countsRes.error)
           } else {
-            const counted = groupMemberCounts((members as any[]) || [])
-            withCounts = transformedGroups.map((g) => ({ ...g, memberCount: counted.get(g.id) ?? 0 }))
-            const familyGroup = transformedGroups.find((g) => g.kind === "family")
-            if (familyGroup) familyAvatars = familyGroupPeople((members as any[]) || [], familyGroup.id)
+            const counted = audienceCounts((countsRes.data as any[]) || [])
+            withCounts = transformedGroups.map((g) => ({ ...g, memberCount: counted.get(g.id) }))
+          }
+          if (familyRes.error) {
+            console.error("Error fetching family members:", familyRes.error)
+          } else if (familyGroup) {
+            familyAvatars = familyGroupPeople((familyRes.data as any[]) || [], familyGroup.id)
           }
         }
 

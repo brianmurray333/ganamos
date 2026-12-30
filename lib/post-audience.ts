@@ -73,15 +73,19 @@ type MemberRow = {
   profile?: { id?: string; name?: string | null; username?: string | null; avatar_url?: string | null } | null
 }
 
-/** Approved members per group, from group_members rows (already filtered to approved) */
-export function groupMemberCounts(rows: MemberRow[]): Map<string, number> {
+/** At most this many family members are loaded for the Family card's avatars */
+export const FAMILY_AVATAR_LIMIT = 50
+
+/**
+ * get_audience_group_counts rows as a map. Groups it didn't answer for are
+ * absent, so the sheet shows no count for them rather than a wrong one.
+ */
+export function audienceCounts(rows: Array<{ group_id: string; member_count: number | string | null }>): Map<string, number> {
   const counts = new Map<string, number>()
-  const seen = new Set<string>()
   for (const r of rows) {
-    const key = `${r.group_id}:${r.user_id}`
-    if (!r?.group_id || seen.has(key)) continue
-    seen.add(key)
-    counts.set(r.group_id, (counts.get(r.group_id) ?? 0) + 1)
+    if (!r?.group_id || r.member_count === null || r.member_count === undefined) continue
+    const n = Number(r.member_count)
+    if (Number.isInteger(n) && n >= 0) counts.set(r.group_id, n)
   }
   return counts
 }

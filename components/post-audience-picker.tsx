@@ -46,7 +46,7 @@ export type AudienceGroup = {
   name: string
   /** groups.kind: the household is 'family'; everything else 'group' */
   kind?: "group" | "family"
-  /** Approved members, when known (shown in the sheet only) */
+  /** Exact approved members, when known; unknown shows no count (sheet only) */
   memberCount?: number
 }
 
@@ -468,7 +468,7 @@ export function PostAudiencePicker({
                     <span className="min-w-0 flex-1" data-testid="family-card">
                       <span className="block truncate text-[17px] font-semibold leading-tight">{family.name}</span>
                       <span className="mt-0.5 block text-phi-sm text-muted-foreground">
-                        {["Family", peopleCount(family.memberCount ?? (familyGroupMembers.length || undefined))]
+                        {["Family", peopleCount(family.memberCount)]
                           .filter(Boolean)
                           .join(" · ")}
                       </span>
