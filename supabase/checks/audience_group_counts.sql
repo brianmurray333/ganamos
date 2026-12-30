@@ -33,7 +33,7 @@ BEGIN
   INSERT INTO connected_accounts (primary_user_id, connected_user_id) VALUES (v_parent, v_kid), (v_parent, v_gone_kid);
 
   INSERT INTO groups (id, name, created_by, invite_code, group_code)
-  SELECT g, 'Audience test', v_member, 'aud' || replace(g::text, '-', ''), 'AUD' || upper(left(replace(g::text, '-', ''), 10))
+  SELECT g, 'Audience test', v_member, 'aud' || left(replace(g::text, '-', ''), 16), upper(left(md5(g::text), 4))
   FROM unnest(ARRAY[g_parent, g_kid, g_gone, g_other]) g;
   INSERT INTO group_members (group_id, user_id, role, status) VALUES
     (g_parent, v_parent, 'admin', 'approved'), (g_parent, v_member, 'member', 'approved'),
