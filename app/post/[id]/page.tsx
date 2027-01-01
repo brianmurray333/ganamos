@@ -3223,7 +3223,9 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                   variant="outline"
                   onClick={() => {
                     setShowCloseIssueDialog(false)
-                    setShowDeleteConfirm(true)
+                    // Open once the close sheet has slid away, so the two
+                    // sheets don't fight over focus and the page's pointer lock
+                    setTimeout(() => setShowDeleteConfirm(true), 250)
                   }}
                   className="w-full"
                 >
@@ -3235,38 +3237,36 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         </BottomSheetContent>
       </BottomSheet>
 
-      {/* Delete Confirmation Dialog */}
-      {showDeleteConfirm && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-lg p-6 w-full max-w-sm">
-            <div className="space-y-4">
-              <h3 className="text-lg font-semibold">Delete Post?</h3>
-              <p className="text-sm text-muted-foreground">
-                This will remove the post. Your {formatSatsValue(post?.reward || 0)} reward will be refunded to your wallet.
-              </p>
-              <div className="flex flex-col gap-3">
-                <Button
-                  size="xl"
-                  onClick={handleDeletePost}
-                  disabled={isDeletingPost}
-                  className="w-full bg-red-600 hover:bg-red-700 text-white"
-                >
-                  {isDeletingPost ? "Deleting..." : "Delete post"}
-                </Button>
-                <Button
-                  size="xl"
-                  variant="outline"
-                  onClick={() => setShowDeleteConfirm(false)}
-                  className="w-full"
-                  disabled={isDeletingPost}
-                >
-                  Cancel
-                </Button>
-              </div>
+      {/* Delete: confirm in a bottom sheet */}
+      <BottomSheet open={showDeleteConfirm} onOpenChange={(open) => !isDeletingPost && setShowDeleteConfirm(open)}>
+        <BottomSheetContent
+          onDismiss={() => setShowDeleteConfirm(false)}
+          dismissible={!isDeletingPost}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault()
+            ;(e.currentTarget as HTMLElement | null)?.focus()
+          }}
+          header={
+            <div className="px-5 pb-phi-2 pt-1 text-left lg:pt-6">
+              <BottomSheetTitle className="pr-10 text-xl font-bold">Delete this post?</BottomSheetTitle>
+            </div>
+          }
+        >
+          <div className="space-y-phi-4 px-5 pb-phi-4 pt-phi-1">
+            <BottomSheetDescription className="text-phi-base text-muted-foreground">
+              Your {formatSatsValue(post?.reward || 0)} reward goes back to your wallet.
+            </BottomSheetDescription>
+            <div className="space-y-phi-2">
+              <Button size="xl" variant="destructive" onClick={handleDeletePost} disabled={isDeletingPost} className="w-full">
+                {isDeletingPost ? "Deleting..." : "Delete post"}
+              </Button>
+              <Button size="xl" variant="outline" onClick={() => setShowDeleteConfirm(false)} disabled={isDeletingPost} className="w-full">
+                Cancel
+              </Button>
             </div>
           </div>
-        </div>
-      )}
+        </BottomSheetContent>
+      </BottomSheet>
 
       {/* Fullscreen Image Viewer */}
       {showFullscreenImage && fullscreenImageSrc && (
